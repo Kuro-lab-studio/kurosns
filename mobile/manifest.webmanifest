@@ -12,7 +12,7 @@
   "theme_color": "#4F46E5",
   "icons": [
     {
-      "src": "/assets/brand/logo/kurolab_icon_maru_800.png",
+      "src": "/logo/kurolab_icon_maru_800.png",
       "sizes": "800x800",
       "type": "image/png",
       "purpose": "any maskable"

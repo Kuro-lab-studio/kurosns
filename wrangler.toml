@@ -4,7 +4,7 @@ compatibility_date = "2026-12-03"
 workers_dev = false
 
 [vars]
-ALLOWED_ORIGIN = "https://kurosns.cc.cd,https://www.kurosns.cc.cd,https://kurolab.cc.cd"
+ALLOWED_ORIGIN = "https://kurosns.cc.cd,https://www.kurosns.cc.cd,https://kurolab.cc.cd,https://kuro2.cc.cd"
 
 [[d1_databases]]
 binding = "DB_POSTS"

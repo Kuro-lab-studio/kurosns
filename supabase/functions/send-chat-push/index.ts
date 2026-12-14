@@ -9,7 +9,7 @@ const ALLOWED_ORIGINS = new Set([
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const corsHeaders = (origin: string | null) => ({
   ...(origin && ALLOWED_ORIGINS.has(origin) ? { "Access-Control-Allow-Origin": origin } : {}),
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "authorization, apikey, x-client-info, content-type, x-supabase-api-version, accept, accept-profile, content-profile, range",
   "Access-Control-Max-Age": "86400",
   "Vary": "Origin"
@@ -50,7 +50,11 @@ async function resolveEvent(admin: any, userId: string, event: Record<string, un
       throw Object.assign(new Error("通話相手の参加状態を確認できません。"), { status: verification.status === 401 ? 401 : verification.status === 403 ? 403 : 503, code: "CALL_RECIPIENT_VERIFICATION_FAILED" });
     }
     const verified = await verification.json().catch(() => ({}));
-    const recipientIds = uniqueIds(Array.isArray(verified?.recipientIds) ? verified.recipientIds : []).filter(id => id !== userId);
+    const verifiedRecipientIds = uniqueIds(Array.isArray(verified?.recipientIds) ? verified.recipientIds : []).filter(id => id !== userId);
+    const requestedRecipientIds = Array.isArray(event.allowedRecipientIds)
+      ? uniqueIds(event.allowedRecipientIds)
+      : verifiedRecipientIds;
+    const recipientIds = verifiedRecipientIds.filter(id => requestedRecipientIds.includes(id));
     if (verified?.verified !== true) {
       throw Object.assign(new Error("通話相手の確認に失敗しました。"), { status: 403, code: "CALL_RECIPIENT_VERIFICATION_FAILED" });
     }
@@ -190,8 +194,13 @@ Deno.serve(async (req: Request) => {
     if (origin && !ALLOWED_ORIGINS.has(origin)) return new Response(null, { status: 403 });
     return new Response(null, { status: 204, headers: corsHeaders(origin) });
   }
-  if (req.method !== "POST") return reply({ error: "Method not allowed" }, 405, origin);
   if (origin && !ALLOWED_ORIGINS.has(origin)) return reply({ error: "Origin not allowed" }, 403, origin);
+  if (req.method === "GET") {
+    const publicKey = Deno.env.get("VAPID_PUBLIC_KEY");
+    if (!publicKey) return reply({ error: "Push configuration missing", missing: ["VAPID_PUBLIC_KEY"] }, 503, origin);
+    return reply({ publicKey }, 200, origin);
+  }
+  if (req.method !== "POST") return reply({ error: "Method not allowed" }, 405, origin);
 
   const url = Deno.env.get("SUPABASE_URL");
   const anon = Deno.env.get("SUPABASE_ANON_KEY");
@@ -238,7 +247,7 @@ Deno.serve(async (req: Request) => {
     const resolved = signedCall
       ? await verifySnsSignedCall(admin, user.id, body, rawBody, signedTimestamp, signedSignature)
       : await resolveEvent(admin, user.id, body, authorization);
-    const recipientIds = uniqueIds(resolved.recipientIds).filter(id => id !== user.id);
+    const recipientIds = uniqueIds(resolved.recipientIds).filter(id => body.type === "test" ? id === user.id : id !== user.id);
     if (!recipientIds.length) {
       return reply({ sent: 0, registered: 0, skipped: "No push subscription for recipient", source: "supabase" }, 200, origin);
     }

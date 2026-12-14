@@ -150,28 +150,47 @@ test("public avatar GET works without an Origin header", async t => {
   assert.equal(captured.pathname, "/storage/v1/object/public/avatars/" + user + "/" + file);
 });
 
-test("PC, legacy and mobile frontends use the dedicated KURO SNS Supabase proxy", () => {
+test("PC, legacy and mobile frontends use the domain-appropriate KURO SNS Supabase proxy", () => {
+  const configSource = fs.readFileSync(new URL("../kuro-sns-config.js", import.meta.url), "utf8");
+  for (const host of ["kurosns.cc.cd", "kuro2.cc.cd"]) {
+    const origin = "https://" + host;
+    const sandbox = { window: { location: { hostname: host, origin } } };
+    vm.runInNewContext(configSource, sandbox);
+    const config = sandbox.window.KURO_SNS_CONFIG;
+    assert.equal(
+      config.supabaseProxyBase,
+      host === "kuro2.cc.cd"
+        ? origin + "/api/supabase-proxy"
+        : "https://api.kurosns.cc.cd/api/supabase-proxy",
+      host + " must use its correct Supabase proxy"
+    );
+    assert.equal(config.apiBase, host === "kuro2.cc.cd" ? origin + "/api" : "https://api.kurosns.cc.cd/api");
+    assert.equal(config.supabaseUrl, host === "kuro2.cc.cd" ? origin : "https://api.kurosns.cc.cd");
+  }
+
   for (const path of ["index.html", "kuro-sns.html", "mobile/index.html"]) {
     const html = fs.readFileSync(new URL("../" + path, import.meta.url), "utf8");
     const match = html.match(/const supabaseProxyFetch=async\(input,init\)=>\{[\s\S]*?\n\};/);
     assert.ok(match, path + " must define the Supabase proxy fetch adapter");
+    assert.ok(
+      html.includes("const SUPABASE_PROXY_BASE = String(KURO_CONFIG.supabaseProxyBase || (API_BASE + '/supabase-proxy'))"),
+      path + " must read the proxy URL from the domain-aware config"
+    );
     const checkable = [
-      'const SUPABASE_PROXY_BASE = "https://api.kurosns.cc.cd/api/supabase-proxy";',
-      'const KURO_SUPABASE_URL = "https://kuro2.cc.cd";',
+      'const KURO_CONFIG = { supabaseProxyBase: "https://kuro2.cc.cd/api/supabase-proxy" };',
+      'const API_BASE = "https://kuro2.cc.cd/api";',
+      "const SUPABASE_PROXY_BASE = String(KURO_CONFIG.supabaseProxyBase || (API_BASE + '/supabase-proxy')).replace(/\\\\/+$/,'');",
       match[0]
     ].join("\n");
     assert.doesNotThrow(() => new vm.Script(checkable), path + " Supabase fetch adapter must be valid JavaScript");
-    assert.ok(html.includes("const SUPABASE_PROXY_BASE = 'https://api.kurosns.cc.cd/api/supabase-proxy';"), path + " must hard-set the shared Worker proxy");
-    assert.ok(!html.includes("API_BASE+'/supabase-proxy"), path + " must not construct a same-origin proxy URL");
-    assert.ok(html.includes("return SUPABASE_PROXY_BASE+storagePath+imageUrl.search;"), path + " avatars must use the canonical proxy");
-    const authProxyBase = "fetch(SUPABASE_PROXY_BASE+'";
-    assert.ok(html.includes(authProxyBase + "/functions/v1/username-auth'"), path + " username auth must use the selected proxy");
-    assert.ok(html.includes(authProxyBase + "/auth/v1/logout'"), path + " logout must use the selected proxy");
-    assert.ok(!html.includes("SUPABASE_PROXY_BASE'"), path + " must not contain malformed string concatenation");
+    assert.ok(html.includes("return SUPABASE_PROXY_BASE+storagePath+imageUrl.search;"), path + " avatars must use the selected proxy");
+    assert.ok(html.includes("fetch(SUPABASE_PROXY_BASE+'/functions/v1/username-auth'"), path + " username auth must use the selected proxy");
+    assert.ok(html.includes("fetch(SUPABASE_PROXY_BASE+'/auth/v1/logout'"), path + " logout must use the selected proxy");
+    assert.ok(!html.includes("api.kurosns.cc.cd/api/supabase-proxy';"), path + " must not hardcode the primary proxy host");
     assert.ok(html.includes("legacyProxyPrefix='/kurosns-api/api/supabase-proxy'"), path + " must recognize the exact previous KUROLAB avatar proxy prefix");
     assert.ok(html.includes("imageUrl.hostname==='kurolab.cc.cd'"), path + " must only rewrite avatars from the known legacy host");
   }
-});
+});;
 
 test("Supabase username-auth explicitly allows the second KURO SNS public domain", () => {
   const source = fs.readFileSync(new URL("../supabase/functions/username-auth/index.ts", import.meta.url), "utf8");

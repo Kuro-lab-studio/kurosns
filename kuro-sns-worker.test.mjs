@@ -1567,10 +1567,10 @@ test("KURO SNS routes call push through the authenticated Supabase Edge Function
   const end=source.indexOf("async function route(",start);
   const callHandler=source.slice(start,end);
   assert.ok(start>=0&&end>start);
-  assert.match(callHandler,/pushSendViaSupabase\\(env,user/);
-  assert.match(callHandler,/allowedRecipientIds/);
-  assert.match(source,/async function pushSendViaSupabase\\(/);
-  assert.match(source,/\\/functions\\/v1\\/send-chat-push/);
+  assert.ok(callHandler.includes("pushSendViaSupabase(env,user"));
+  assert.ok(callHandler.includes("allowedRecipientIds"));
+  assert.ok(source.includes("async function pushSendViaSupabase("));
+  assert.ok(source.includes("/functions/v1/send-chat-push"));
 });
 test("GET /stories returns active story items with Supabase author details and reaction state",async t=>{
  mockSupabaseProfiles(t);

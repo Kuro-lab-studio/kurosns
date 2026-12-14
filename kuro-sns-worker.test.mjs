@@ -1558,11 +1558,16 @@ test("call push recipient resolution rejects a user who did not initiate the cal
  assert.equal(response.status,403);
 });
 
-test("KURO SNS routes call push to the Supabase Edge Function",()=>{
+test("KURO SNS routes call push directly through native Web Push subscriptions",()=>{
  const source=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
- assert.ok(source.includes("/functions/v1/send-chat-push"));
- assert.ok(source.includes("/internal/push-targets"));
- assert.equal(source.includes("kuro-d1/push"),false);
+ const start=source.indexOf("async function handleAgoraCallRoute(");
+ const end=source.indexOf("async function route(",start);
+ const callHandler=source.slice(start,end);
+ assert.ok(start>=0&&end>start);
+ assert.equal(source.includes("/functions/v1/send-chat-push"),false);
+ assert.match(callHandler,/pushSendToUsers\(env,allowedRecipients/);
+ assert.match(callHandler,/closeTag:"kuro-call-"/);
+ assert.match(source,/async function pushSendWeb\(/);
 });
 
 test("GET /stories returns active story items with Supabase author details and reaction state",async t=>{

@@ -1,0 +1,21 @@
+{
+  "name": "@kuro/call-background",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Native background audio and foreground call service for KURO SNS",
+  "main": "dist/plugin.cjs.js",
+  "module": "dist/esm/index.js",
+  "types": "dist/esm/index.d.ts",
+  "files": ["android", "ios", "dist", "KuroCallBackground.podspec"],
+  "peerDependencies": {
+    "@capacitor/core": "^7.4.3"
+  },
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    },
+    "android": {
+      "src": "android"
+    }
+  }
+}

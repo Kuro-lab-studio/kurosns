@@ -1428,12 +1428,13 @@ test("only conversation participants can mark conversation DM notifications as r
  assert.equal(socialDb.calls.some(call=>call.sql.includes("UPDATE notifications SET read_at")),false);
 });
 
-test("chat auto-read calls the conversation-scoped DM notification API",()=>{
+test("chat auto-read marks only notifications belonging to the active conversation",()=>{
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
- assert.ok(html.includes("markDmNotificationsRead:i=>R('POST','/conversations/'+encodeURIComponent(i)+'/notifications/read')"));
- assert.ok(html.includes("markConversationNotificationsRead(c.id)"));
- assert.ok(html.includes("markConversationNotificationsRead(notification.conversationId)"));
- assert.ok(html.includes("kind==='dm'"));
+ assert.match(html,/async function markChatNotificationsRead\(scope,forceRefresh=false\)/);
+ assert.match(html,/notificationBelongsToChat\(item,\{\.\.\.scope,kind,id\}\)/);
+ assert.match(html,/await API\.readNotifs\(ids\)/);
+ assert.match(html,/await markChatNotificationsRead\(\{kind:conv&&conv\.group\?'group':'direct',id:String\(selectedConversationId\)\},!silent\)/);
+ assert.match(html,/scheduleChatNotificationAutoRead\(readScope\)/);
 });
 
 test("RealtimeHub response selects the offered KURO SNS WebSocket subprotocol",()=>{
@@ -1479,8 +1480,10 @@ test("posting in a community channel notifies members and honors @mentions",asyn
 
 test("notification DM action opens the selected conversation instead of only showing the chat list",()=>{
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ assert.ok(html.includes("async function openNotificationConversation(notification)"));
  assert.ok(html.includes("const target=conversations.find(item=>String(item.id)===String(notification.conversationId))"));
  assert.ok(html.includes("if(target)await selectConv(target)"));
+ assert.ok(html.includes("if(item.conversationId){await openNotificationConversation(item);return;}"));
 });
 
 const BRIDGE_TEST_SECRET="kuro-sns-test-shared-secret";
@@ -1812,11 +1815,12 @@ test("POST /posts rejects a missing quote target",async t=>{
 
 test("KURO SNS frontend exposes server hashtag search and quote post UI",()=>{
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
- assert.ok(html.includes("feed.tag=normalizeClientHashtag"));
+ assert.match(html,/const tag=normalizeSearchTag\(value\);if\(!tag\)return;[\s\S]*feed\.tag=tag/);
+ assert.ok(html.includes("const r=await API.feed({q:query,tag,cursor,tab,collectionId})"));
  assert.ok(html.includes("function openQuoteComposer(post)"));
  assert.ok(html.includes("quotePostId:String(post.id)"));
- assert.ok(html.includes("renderQuotedPost(p.quotedPost,p.quoteUnavailable)"));
- assert.ok(html.includes("['quote','引用']"));
+ assert.ok(html.includes("if(p.quotedPost)b.appendChild(quotePreviewCard(p.quotedPost))"));
+ assert.ok(html.includes("quotePreviewCard(post)"));
 });
 
 

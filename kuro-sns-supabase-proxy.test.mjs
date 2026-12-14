@@ -70,6 +70,38 @@ test("Username auth proxy forwards the validated origin to the Supabase Edge Fun
   assert.equal(captured.headers.get("origin"),"https://kurolab.cc.cd");
   assert.equal(captured.headers.get("apikey"),env.SUPABASE_ANON_KEY);
 });
+test("Follows proxy allows authenticated reads, counts, inserts, and deletes only",async t=>{
+  const originalFetch=globalThis.fetch;
+  const calls=[];
+  globalThis.fetch=async(input,init={})=>{
+    calls.push({url:new URL(typeof input==="string"?input:input.url),method:init.method,headers:new Headers(init.headers||{}),body:init.body});
+    return init.method==="HEAD" ? new Response(null,{status:200,headers:{"content-type":"application/json","content-range":"0-0/3"}}) : new Response(null,{status:init.method==="DELETE"?204:200});
+  };
+  t.after(()=>{globalThis.fetch=originalFetch});
+  const followsEnv={...env,ALLOWED_ORIGIN:"https://kurolab.cc.cd,https://kuro2.cc.cd"};
+  const requests=[
+    new Request("https://kuro2.cc.cd/api/supabase-proxy/rest/v1/follows?select=following_id&follower_id=eq.viewer",{headers:{origin:"https://kuro2.cc.cd",authorization:"Bearer viewer-token"}}),
+    new Request("https://kuro2.cc.cd/api/supabase-proxy/rest/v1/follows?select=follower_id&following_id=eq.target",{method:"HEAD",headers:{origin:"https://kuro2.cc.cd",authorization:"Bearer viewer-token"}}),
+    new Request("https://kuro2.cc.cd/api/supabase-proxy/rest/v1/follows",{method:"POST",headers:{origin:"https://kuro2.cc.cd",authorization:"Bearer viewer-token","content-type":"application/json",prefer:"return=minimal"},body:JSON.stringify({follower_id:"viewer",following_id:"target"})}),
+    new Request("https://kuro2.cc.cd/api/supabase-proxy/rest/v1/follows?follower_id=eq.viewer&following_id=eq.target",{method:"DELETE",headers:{origin:"https://kuro2.cc.cd",authorization:"Bearer viewer-token"}})
+  ];
+  const responses=[];
+  for(const request of requests) responses.push(await worker.fetch(request,followsEnv));
+  assert.deepEqual(responses.map(response=>response.status),[200,200,200,204]);
+  assert.deepEqual(calls.map(call=>call.method),["GET","HEAD","POST","DELETE"]);
+  for(const call of calls){
+    assert.equal(call.url.origin,env.SUPABASE_URL);
+    assert.equal(call.url.pathname,"/rest/v1/follows");
+    assert.equal(call.headers.get("authorization"),"Bearer viewer-token");
+    assert.equal(call.headers.get("apikey"),env.SUPABASE_ANON_KEY);
+  }
+  assert.equal(calls[0].url.search,"?select=following_id&follower_id=eq.viewer");
+  assert.equal(calls[2].headers.get("prefer"),"return=minimal");
+  assert.equal(calls[2].body,JSON.stringify({follower_id:"viewer",following_id:"target"}));
+  const blocked=await worker.fetch(new Request("https://kuro2.cc.cd/api/supabase-proxy/rest/v1/follows",{method:"PATCH",headers:{origin:"https://kuro2.cc.cd","content-type":"application/json"},body:"{}"}),followsEnv);
+  assert.equal(blocked.status,404);
+});
+
 test("Proxy rejects unapproved Supabase paths and unapproved origins",async()=>{
   const blockedPath=await worker.fetch(new Request("https://worker.example/api/supabase-proxy/rest/v1/users",{
     headers:{origin:"https://kurolab.cc.cd"}

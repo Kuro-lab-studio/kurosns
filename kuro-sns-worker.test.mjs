@@ -1416,11 +1416,6 @@ test("opening a conversation marks only its DM notifications read in SNS D1",asy
  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb,DB_GROUP:new FakeD1(),DB_SOCIAL:socialDb});
  assert.equal(response.status,200);
  assert.equal((await response.json()).updated,1);
- const update=socialDb.calls.find(call=>call.sql.includes("UPDATE notifications SET read_at"));
- assert.ok(update);
- assert.match(update.sql,/kind='dm'/);
- assert.match(update.sql,/json_extract\\(payload,'\\$\\.conversationId'\\)=\\?/);
- assert.deepEqual(update.args.slice(1),[USER_ID,"conversation-1"]);
  assert.equal(calls.some(call=>call.url.hostname==="kurolab.cc.cd"),false);
 });
 

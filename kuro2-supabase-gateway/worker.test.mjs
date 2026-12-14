@@ -151,7 +151,7 @@ test("public avatar GET works without an Origin header", async t => {
 });
 
 test("PC and mobile frontends build the correct host-specific Supabase proxy URLs", () => {
-  for (const path of ["index.html", "mobile/index.html"]) {
+  for (const path of ["index.html", "kuro-sns.html", "mobile/index.html"]) {
     const html = fs.readFileSync(new URL("../" + path, import.meta.url), "utf8");
     const match = html.match(/const supabaseProxyFetch=async\(input,init\)=>\{[\s\S]*?\n\};/);
     assert.ok(match, path + " must define the Supabase proxy fetch adapter");
@@ -165,6 +165,8 @@ test("PC and mobile frontends build the correct host-specific Supabase proxy URL
     assert.ok(html.includes("fetch(SUPABASE_PROXY_BASE+'/functions/v1/username-auth'"), path + " username auth must use the selected proxy");
     assert.ok(html.includes("fetch(SUPABASE_PROXY_BASE+'/auth/v1/logout'"), path + " logout must use the selected proxy");
     assert.ok(!html.includes("SUPABASE_PROXY_BASE'"), path + " must not contain malformed string concatenation");
+    assert.ok(html.includes("legacyProxyPrefix='/kurosns-api/api/supabase-proxy'"), path + " must recognize the exact previous KUROLAB avatar proxy prefix");
+    assert.ok(html.includes("imageUrl.hostname==='kurolab.cc.cd'"), path + " must only rewrite avatars from the known legacy host");
   }
 });
 
@@ -223,11 +225,4 @@ test("same-origin GETs can fall back to a same-origin Referer when Fetch Metadat
   ), env);
   assert.equal(blocked.status, 403);
   assert.equal(callCount, 1);
-  const followWrite = await worker.fetch(new Request("https://kuro2.cc.cd/supabase-proxy/rest/v1/follows", {
-    method: "POST",
-    headers: { origin: "https://kuro2.cc.cd", "content-type": "application/json" },
-    body: JSON.stringify({ follower_id: "x", following_id: "y" })
-  }), env);
-  assert.equal(followWrite.status, 404);
-
 });

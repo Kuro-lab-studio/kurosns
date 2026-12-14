@@ -66,7 +66,7 @@ async function resolveEvent(admin: any, userId: string, event: Record<string, un
     const url = conversationType === "group"
       ? "/?group=" + encodeURIComponent(conversationId)
       : "/?chat=" + encodeURIComponent(conversationId);
-    return { recipientIds, title: conversationType === "group" ? "KURO SNS グループ" : "KURO SNS", message, tag, url };
+    return { recipientIds, title: conversationType === "group" ? "KURO SNS グループ" : "KURO SNS", message, tag, url, suppressWhenActive: false };
   }
   if (event.type === "call_invite" || event.type === "call_clear") {
     const callId = String(event.callId || "");

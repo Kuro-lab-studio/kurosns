@@ -150,23 +150,19 @@ test("public avatar GET works without an Origin header", async t => {
   assert.equal(captured.pathname, "/storage/v1/object/public/avatars/" + user + "/" + file);
 });
 
-test("PC and mobile frontends build the correct host-specific Supabase proxy URLs", () => {
+test("PC, legacy and mobile frontends use the dedicated KURO SNS Supabase proxy", () => {
   for (const path of ["index.html", "kuro-sns.html", "mobile/index.html"]) {
     const html = fs.readFileSync(new URL("../" + path, import.meta.url), "utf8");
     const match = html.match(/const supabaseProxyFetch=async\(input,init\)=>\{[\s\S]*?\n\};/);
     assert.ok(match, path + " must define the Supabase proxy fetch adapter");
     const checkable = [
-      'const SUPABASE_PROXY_BASE = "https://kuro2.cc.cd/supabase-proxy";',
+      'const SUPABASE_PROXY_BASE = "https://api.kurosns.cc.cd/api/supabase-proxy";',
       'const KURO_SUPABASE_URL = "https://kuro2.cc.cd";',
       match[0]
     ].join("\n");
     assert.doesNotThrow(() => new vm.Script(checkable), path + " Supabase fetch adapter must be valid JavaScript");
-    if (path === "kuro-sns.html") {
-      assert.ok(html.includes("return API_BASE+'/supabase-proxy'+storagePath+imageUrl.search;"), path + " avatars must use the selected proxy");
-    } else {
-      assert.ok(html.includes("return SUPABASE_PROXY_BASE+storagePath+imageUrl.search;"), path + " avatars must use the selected proxy");
-    }
-    const authProxyBase = path === "kuro-sns.html" ? "fetch(API_BASE+'/supabase-proxy" : "fetch(SUPABASE_PROXY_BASE+'";
+    assert.ok(html.includes("return SUPABASE_PROXY_BASE+storagePath+imageUrl.search;"), path + " avatars must use the canonical proxy");
+    const authProxyBase = "fetch(SUPABASE_PROXY_BASE+'";
     assert.ok(html.includes(authProxyBase + "/functions/v1/username-auth'"), path + " username auth must use the selected proxy");
     assert.ok(html.includes(authProxyBase + "/auth/v1/logout'"), path + " logout must use the selected proxy");
     assert.ok(!html.includes("SUPABASE_PROXY_BASE'"), path + " must not contain malformed string concatenation");

@@ -20,6 +20,8 @@ Both public hostnames are connected to the KURO SNS Pages project and currently 
 - Cloudflare Worker: `kuro-sns-worker.js`
 - Worker configuration: `wrangler.toml`
 - Supabase authentication / profile functions: `supabase/`
+- Secondary Supabase gateway: `kuro2-supabase-gateway/worker.js`, routed at `kuro2.cc.cd/supabase-proxy*`.
+- Primary `kurosns.cc.cd` keeps the existing `api.kurosns.cc.cd` Supabase proxy. Both domains share the same Supabase project and user data.
 - Cloudflare migration history: `cloudflare/migrations/`
 
 The frontend uses `https://api.kurosns.cc.cd`. Keep `kuro-sns-config.js` pointed at this dedicated API host.

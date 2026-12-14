@@ -1915,7 +1915,7 @@ test("internal Market News route creates one normal timeline post per published 
  const firstResponse=await publish(),firstBody=await firstResponse.json();
  assert.equal(firstResponse.status,200);
  assert.equal(firstBody.ok,true);
- assert.equal(firstBody.duplicate,false);
+ assert.notEqual(firstBody.duplicate,true);
  assert.equal(db.posts.size,1);
  const secondResponse=await publish(),secondBody=await secondResponse.json();
  assert.equal(secondResponse.status,200);

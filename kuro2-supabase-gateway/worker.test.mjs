@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
 import worker from "./worker.js";
 
 const env = { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "test-publishable-key" };
@@ -113,4 +115,22 @@ test("public avatar GET works without an Origin header", async t => {
 
   assert.equal(response.status, 200);
   assert.equal(captured.pathname, "/storage/v1/object/public/avatars/" + user + "/" + file);
+});
+
+test("PC and mobile frontends build the correct host-specific Supabase proxy URLs", () => {
+  for (const path of ["index.html", "mobile/index.html"]) {
+    const html = fs.readFileSync(new URL("../" + path, import.meta.url), "utf8");
+    const match = html.match(/const supabaseProxyFetch=async\(input,init\)=>\{[\s\S]*?\n\};/);
+    assert.ok(match, path + " must define the Supabase proxy fetch adapter");
+    const checkable = [
+      'const SUPABASE_PROXY_BASE = "https://kuro2.cc.cd/supabase-proxy";',
+      'const KURO_SUPABASE_URL = "https://kuro2.cc.cd";',
+      match[0]
+    ].join("\n");
+    assert.doesNotThrow(() => new vm.Script(checkable), path + " Supabase fetch adapter must be valid JavaScript");
+    assert.ok(html.includes("return SUPABASE_PROXY_BASE+imageUrl.pathname+imageUrl.search;"), path + " avatars must use the selected proxy");
+    assert.ok(html.includes("fetch(SUPABASE_PROXY_BASE+'/functions/v1/username-auth'"), path + " username auth must use the selected proxy");
+    assert.ok(html.includes("fetch(SUPABASE_PROXY_BASE+'/auth/v1/logout'"), path + " logout must use the selected proxy");
+    assert.ok(!html.includes("SUPABASE_PROXY_BASE'"), path + " must not contain malformed string concatenation");
+  }
 });

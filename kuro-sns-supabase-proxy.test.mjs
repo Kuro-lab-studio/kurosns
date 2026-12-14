@@ -176,6 +176,40 @@ test("push proxy does not expose subscription reads or arbitrary Edge Function m
   assert.equal(blockedMethod.status,404);
 });
 
+test("kuro2 same-origin Supabase GETs work without Origin and cross-origin preflights allow the explicit domain",async t=>{
+  const originalFetch=globalThis.fetch;
+  let captured=null;
+  globalThis.fetch=async(input,init={})=>{
+    captured={url:new URL(typeof input==="string"?input:input.url),headers:new Headers(init.headers||{})};
+    return json({user:{id:"same-origin-user"}});
+  };
+  t.after(()=>{globalThis.fetch=originalFetch});
+
+  const preflight=await worker.fetch(new Request("https://api.kurosns.cc.cd/api/supabase-proxy/auth/v1/user",{
+    method:"OPTIONS",
+    headers:{
+      origin:"https://kuro2.cc.cd",
+      "access-control-request-method":"GET",
+      "access-control-request-headers":"authorization,apikey,x-client-info"
+    }
+  }),env);
+  assert.equal(preflight.status,204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"),"https://kuro2.cc.cd");
+
+  const sameOriginEnv={...env,ALLOWED_ORIGIN:"https://kurolab.cc.cd,https://kuro2.cc.cd"};
+  const response=await worker.fetch(new Request("https://kuro2.cc.cd/api/supabase-proxy/auth/v1/user",{
+    headers:{authorization:"Bearer same-origin-token","sec-fetch-site":"same-origin"}
+  }),sameOriginEnv);
+  assert.equal(response.status,200);
+  assert.equal(captured.url.pathname,"/auth/v1/user");
+  assert.equal(captured.headers.get("authorization"),"Bearer same-origin-token");
+
+  const blocked=await worker.fetch(new Request("https://kuro2.cc.cd/api/supabase-proxy/auth/v1/user",{
+    headers:{"sec-fetch-site":"cross-site"}
+  }),sameOriginEnv);
+  assert.equal(blocked.status,403);
+});
+
 test("PC and mobile push endpoints use the domain-aware Supabase Worker proxy",()=>{
   const configSource=fs.readFileSync(new URL("./kuro-sns-config.js",import.meta.url),"utf8");
   for(const host of ["kurosns.cc.cd","kuro2.cc.cd"]){

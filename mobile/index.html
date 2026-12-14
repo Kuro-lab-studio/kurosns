@@ -8276,7 +8276,7 @@ async function kuroPushAccessToken(){
   if(!accessToken)throw new Error('ログインしてください。');
   return accessToken;
 }
-const KURO_PUSH_ENDPOINT="https://kurosns.cc.cd/api/kuro-d1/push";
+const KURO_PUSH_ENDPOINT="https://kurolab.cc.cd/api/kuro-d1/push";
 async function sendKuroPushEvent(event){
   if(!REMOTE)return null;
   const accessToken=await kuroPushAccessToken();

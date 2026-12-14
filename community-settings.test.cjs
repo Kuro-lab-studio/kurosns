@@ -96,7 +96,7 @@ test("community settings and channel management are visible only to owners and a
   assert.match(html, /const canManageCommunity=c=>!!c&&\(c\.role==='owner'\|\|c\.role==='admin'\)/);
   assert.match(html, /function canManageChannels\(community\)\{return isAdmin\(community\)&&hasCommunityPermission\(community,'manageChannels'\)\}/);
   assert.match(html, /function openCommSettings\(\)\{[\s\S]*if\(!c\|\|!canManageCommunity\(c\)\)return/);
-  assert.match(html, /function openChSettings\(x\)\{[\s\S]*if\(!canManageCommunity\(cur\(\)\)\)return/);
+  assert.match(html, /function openChSettings\(x\)\{[\s\S]*if\(!community\|\|!canManageChannels\(community\)\)return/);
 });
 
 

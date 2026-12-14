@@ -4071,6 +4071,8 @@ function openCommSettings(){
 }
 $('#cheadbtn').onclick=openCommSettings;
 function openChSettings(x){
+  const community=cur();
+  if(!community||!canManageChannels(community))return toast('チャンネルを管理する権限がありません');
   dlg('#'+x.name+' の設定',(b,close)=>{
     const n=inp(x.name,30),t=inp(x.topic,100,'このチャンネルの話題(任意)');
     const save=bx('保存','',async()=>{

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import vm from "node:vm";
 import worker from "./kuro-sns-worker.js";
 
 const env={
@@ -175,11 +176,22 @@ test("push proxy does not expose subscription reads or arbitrary Edge Function m
   assert.equal(blockedMethod.status,404);
 });
 
-test("PC, legacy and mobile push endpoints use the canonical KURO SNS Worker proxy",()=>{
+test("PC and mobile push endpoints use the domain-aware Supabase Worker proxy",()=>{
+  const configSource=fs.readFileSync(new URL("./kuro-sns-config.js",import.meta.url),"utf8");
+  for(const host of ["kurosns.cc.cd","kuro2.cc.cd"]){
+    const origin="https://"+host;
+    const sandbox={window:{location:{hostname:host,origin}}};
+    vm.runInNewContext(configSource,sandbox);
+    assert.equal(
+      sandbox.window.KURO_SNS_CONFIG.supabaseProxyBase,
+      host==="kuro2.cc.cd" ? origin+"/api/supabase-proxy" : "https://api.kurosns.cc.cd/api/supabase-proxy"
+    );
+  }
   for(const path of ["index.html","kuro-sns.html","mobile/index.html"]){
     const html=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
-    assert.ok(html.includes("const SUPABASE_PROXY_BASE = 'https://api.kurosns.cc.cd/api/supabase-proxy';"),path+" must use the canonical proxy");
-    assert.ok(html.includes("KURO_PUSH_FUNCTION_ENDPOINT=SUPABASE_PROXY_BASE+'/functions/v1/send-chat-push'"),path+" push Edge Function must use the canonical proxy");
-    assert.ok(!html.includes("API_BASE+'/supabase-proxy"),path+" must not build a same-origin proxy URL");
+    assert.ok(html.includes("const SUPABASE_PROXY_BASE = String(KURO_CONFIG.supabaseProxyBase || (API_BASE + '/supabase-proxy'))"),path+" must use domain-aware config");
+    assert.ok(html.includes("KURO_PUSH_FUNCTION_ENDPOINT=SUPABASE_PROXY_BASE+'/functions/v1/send-chat-push'"),path+" push Edge Function must use the selected proxy");
+    assert.ok(!html.includes("api.kurosns.cc.cd/api/supabase-proxy';"),path+" must not hardcode cross-origin proxy URL");
+    assert.ok(html.includes("return SUPABASE_PROXY_BASE+storagePath+imageUrl.search;"),path+" avatars must use the selected proxy");
   }
-});
+});;

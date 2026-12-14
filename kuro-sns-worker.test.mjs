@@ -190,7 +190,7 @@ test("POST /posts persists video-only media and preserves video type",async t=>{
   method:"POST",
   headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
   body:JSON.stringify({text:"",media:[{url:videoUrl,type:"video",resourceType:"video"}]})
- }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_POSTS:db});
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_POSTS:db,DB_SOCIAL:new FakeD1()});
  assert.equal(response.status,201);
  const data=await response.json();
  assert.equal(data.img,videoUrl);
@@ -208,7 +208,7 @@ test("POST /posts stores text and video together",async t=>{
   method:"POST",
   headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
   body:JSON.stringify({text:"動画付き投稿",media:[{url:videoUrl,type:"video"}]})
- }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_POSTS:db});
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_POSTS:db,DB_SOCIAL:new FakeD1()});
  assert.equal(response.status,201);
  const data=await response.json();
  assert.equal(data.text,"動画付き投稿");

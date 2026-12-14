@@ -2536,7 +2536,7 @@ async function handleMarketNewsDelivery(payload,env){
 }
 
 async function handleInternalMarketNews(request,env){
- const secrets=[...new Set([env?.KURO_SNS_NOTIFICATION_SECRET,env?.KURO_MARKET_NEWS_SECRET].map(value=>String(value||"").trim()).filter(Boolean))];
+ const secrets=[String(env?.KURO_MARKET_NEWS_SECRET||"").trim()].filter(Boolean);
  if(!secrets.length)return bad("Market News bridge is not configured",503);
  if(request.method!=="POST")return bad("POST required",405);
  const raw=await request.text();

@@ -2239,7 +2239,7 @@ function avatarImageSource(value){
     const supabaseOrigin=new URL(KURO_SUPABASE_URL).origin;
     const isProjectStorage=imageUrl.hostname==='cprvpphlfpmiegjiutjn.supabase.co';
     if((imageUrl.origin===supabaseOrigin||isProjectStorage)&&/^\/storage\/v1\/object\/public\/avatars\//i.test(imageUrl.pathname)){
-      return SUPABASE_PROXY_BASE'+imageUrl.pathname+imageUrl.search;
+      return SUPABASE_PROXY_BASE+imageUrl.pathname+imageUrl.search;
     }
   }catch(_){}
   return safe;
@@ -2700,7 +2700,7 @@ const supabaseProxyFetch=async(input,init)=>{
   const source=new Request(input,init),sourceUrl=new URL(source.url);
   const proxyBase=new URL(KURO_SUPABASE_URL).pathname.replace(/\/$/,'');
   const relativePath=sourceUrl.pathname.startsWith(proxyBase)?sourceUrl.pathname.slice(proxyBase.length):sourceUrl.pathname;
-  const target=SUPABASE_PROXY_BASE'+relativePath+sourceUrl.search;
+  const target=SUPABASE_PROXY_BASE+relativePath+sourceUrl.search;
   const headers=new Headers(source.headers);
   const requestBody=['GET','HEAD'].includes(source.method)?undefined:await source.arrayBuffer();
   return fetch(target,{method:source.method,headers,body:requestBody,redirect:'manual'});
@@ -2836,7 +2836,7 @@ const RemoteAPI={
     if(!gateResponse.ok||!gatePayload.success||!gatePayload.token){
       throw new Error(gatePayload.message||gatePayload.error||'認証保護サービスで確認できませんでした。再度お試しください。');
     }
-    const response=await fetch(SUPABASE_PROXY_BASE/functions/v1/username-auth',{
+    const response=await fetch(SUPABASE_PROXY_BASE+'/functions/v1/username-auth',{
       method:'POST',
       headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
       body:JSON.stringify({action:'login',clientApp:'kuro-sns',identity:identifier,username:identifier,password,gateToken:gatePayload.token})
@@ -2870,7 +2870,7 @@ const RemoteAPI={
     });
     const gatePayload=await gateResponse.json().catch(()=>({}));
     if(!gateResponse.ok||!gatePayload.success||!gatePayload.token)throw new Error(gatePayload.message||gatePayload.error||'認証保護サービスで確認できませんでした。再度お試しください。');
-    const response=await fetch(SUPABASE_PROXY_BASE/functions/v1/username-auth',{
+    const response=await fetch(SUPABASE_PROXY_BASE+'/functions/v1/username-auth',{
       method:'POST',headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
       body:JSON.stringify({action:'register',clientApp:'kuro-sns',identity:username,username,email,password,gateToken:gatePayload.token})
     });
@@ -2884,7 +2884,7 @@ const RemoteAPI={
   },
   logout:async()=>{
     if(supabaseAuth){const {error}=await supabaseAuth.auth.signOut();if(error)throw error}
-    else if(token&&REMOTE_API_ENABLED)try{await fetch(SUPABASE_PROXY_BASE/auth/v1/logout',{method:'POST',headers:{authorization:'Bearer '+token}})}catch(_){}
+    else if(token&&REMOTE_API_ENABLED)try{await fetch(SUPABASE_PROXY_BASE+'/auth/v1/logout',{method:'POST',headers:{authorization:'Bearer '+token}})}catch(_){}
     token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}
   },
   updateMe:async b=>{

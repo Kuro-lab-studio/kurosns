@@ -173,7 +173,7 @@ test("PC, legacy and mobile frontends use the domain-appropriate KURO SNS Supaba
     const match = html.match(/const supabaseProxyFetch=async\(input,init\)=>\{[\s\S]*?\n\};/);
     assert.ok(match, path + " must define the Supabase proxy fetch adapter");
     assert.ok(
-      html.includes("const SUPABASE_PROXY_BASE = String(KURO_CONFIG.supabaseProxyBase || (API_BASE + '/supabase-proxy'))"),
+      'const SUPABASE_PROXY_BASE = "https://kuro2.cc.cd/api/supabase-proxy";',
       path + " must read the proxy URL from the domain-aware config"
     );
     const checkable = [

@@ -7,6 +7,8 @@ const ALLOWED_ORIGINS = new Set([
   "https://kuro2.cc.cd",
   "https://www.kurolab.cc.cd",
   "https://admin.kurolab.cc.cd",
+  "https://kurogame.cc.cd",
+  "https://www.kurogame.cc.cd",
   "https://kurogamesmaker.github.io",
 ]);
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,24}$/;
@@ -114,9 +116,10 @@ Deno.serve(async (req: Request) => {
     const identity = norm(body?.identity || body?.username);
     const password = String(body?.password || "");
     const gateToken = String(body?.gateToken || "");
+    const registrationEmail = norm(body?.email);
     const clientApp = String(body?.clientApp || "");
     if (clientApp && clientApp !== "kuro-sns") return reply({ error: "不正な認証リクエストです。" }, 400, origin);
-    if (clientApp === "kuro-sns" && origin !== "https://kurosns.cc.cd" && origin !== "https://www.kurosns.cc.cd" && origin !== "https://kurolab.cc.cd") return reply({ error: "Origin not allowed" }, 403, origin);
+    if (clientApp === "kuro-sns" && origin !== "https://kurosns.cc.cd" && origin !== "https://www.kurosns.cc.cd" && origin !== "https://kurolab.cc.cd" && origin !== "https://kuro2.cc.cd") return reply({ error: "Origin not allowed" }, 403, origin);
 
     if (action === "change_username") {
       const username = String(body?.username || "").trim();
@@ -161,11 +164,14 @@ Deno.serve(async (req: Request) => {
 
     if (action === "register") {
       const username = identity;
+      if (!registrationEmail || registrationEmail.length > 254 || !EMAIL_PATTERN.test(registrationEmail)) {
+        return reply({ error: "有効なメールアドレスを入力してください。" }, 400, origin);
+      }
       const duplicate = await admin.from("profiles").select("id").ilike("username", escapeLike(username)).maybeSingle();
       if (duplicate.error) throw duplicate.error;
       if (duplicate.data) return reply({ error: "このユーザーネームは既に使用されています。" }, 409, origin);
 
-      const authEmail = username.toLowerCase() + "@username.kurolab.invalid";
+      const authEmail = registrationEmail;
       const created = await admin.auth.admin.createUser({
         email: authEmail,
         password,
@@ -175,20 +181,43 @@ Deno.serve(async (req: Request) => {
           handle: username,
           kuro_username_login: true,
           kuro_password_configured: true,
+          ...(registrationEmail ? { contact_email: registrationEmail } : {}),
         },
       });
       if (created.error || !created.data?.user) {
         const detail = String(created.error?.message || "");
-        if (/already|registered|duplicate|unique|database error saving new user/i.test(detail)) {
-          return reply({ error: "このユーザーネームは既に使用されているか、登録できない状態です。" }, 409, origin);
+        console.error("KURO account creation failed in Supabase Auth", {
+          code: created.error?.code || null,
+          message: detail.slice(0, 240),
+        });
+        if (/email.*(already|registered|exists)|already.*email/i.test(detail) || /user already registered/i.test(detail)) {
+          return reply({ error: "このメールアドレスは既に使用されています。" }, 409, origin);
         }
-        return reply({ error: "アカウントを作成できませんでした。入力内容を確認してください。" }, 400, origin);
+        if (/already registered|user already exists|duplicate key value|unique constraint/i.test(detail)) {
+          return reply({ error: "このユーザーネームは既に使用されています。" }, 409, origin);
+        }
+        return reply({ error: "アカウントを作成できませんでした。時間をおいて再度お試しください。" }, 500, origin);
       }
       const user = created.data.user;
       try {
-        const profile = await admin.from("profiles").select("id,username").eq("id", user.id).maybeSingle();
+        // The Auth trigger normally creates this row. Keep registration reliable even
+        // when that trigger is absent or has not been applied in the target project.
+        let profile = await admin.from("profiles").select("id,username").eq("id", user.id).maybeSingle();
+        if (profile.error) throw profile.error;
+        if (!profile.data) {
+          const inserted = await admin.from("profiles").upsert({
+            id: user.id,
+            username,
+            display_name: username,
+            bio: "",
+          }, { onConflict: "id", ignoreDuplicates: true }).select("id,username").maybeSingle();
+          if (inserted.error) throw inserted.error;
+          profile = inserted.data
+            ? inserted
+            : await admin.from("profiles").select("id,username").eq("id", user.id).maybeSingle();
+        }
         if (profile.error || !profile.data || norm(profile.data.username) !== username.toLowerCase()) {
-          throw new Error("共通プロフィールを作成できませんでした。");
+          throw profile.error || new Error("共通プロフィールを作成できませんでした。");
         }
         const signedIn = await anonClient.auth.signInWithPassword({ email: authEmail, password });
         if (signedIn.error || !signedIn.data?.session) throw signedIn.error || new Error("セッションを作成できませんでした。");

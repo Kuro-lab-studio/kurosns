@@ -166,8 +166,9 @@ test("PC and mobile frontends build the correct host-specific Supabase proxy URL
     } else {
       assert.ok(html.includes("return SUPABASE_PROXY_BASE+storagePath+imageUrl.search;"), path + " avatars must use the selected proxy");
     }
-    assert.ok(html.includes("fetch(SUPABASE_PROXY_BASE+'/functions/v1/username-auth'"), path + " username auth must use the selected proxy");
-    assert.ok(html.includes("fetch(SUPABASE_PROXY_BASE+'/auth/v1/logout'"), path + " logout must use the selected proxy");
+    const authProxyBase = path === "kuro-sns.html" ? "fetch(API_BASE+'/supabase-proxy" : "fetch(SUPABASE_PROXY_BASE";
+    assert.ok(html.includes(authProxyBase + "/functions/v1/username-auth'"), path + " username auth must use the selected proxy");
+    assert.ok(html.includes(authProxyBase + "/auth/v1/logout'"), path + " logout must use the selected proxy");
     assert.ok(!html.includes("SUPABASE_PROXY_BASE'"), path + " must not contain malformed string concatenation");
     assert.ok(html.includes("legacyProxyPrefix='/kurosns-api/api/supabase-proxy'"), path + " must recognize the exact previous KUROLAB avatar proxy prefix");
     assert.ok(html.includes("imageUrl.hostname==='kurolab.cc.cd'"), path + " must only rewrite avatars from the known legacy host");

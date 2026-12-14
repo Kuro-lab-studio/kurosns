@@ -1740,7 +1740,7 @@ test("story tray is rendered at the top of the home feed and scrolls horizontall
  const feedPos=html.indexOf('<div class="feedscroll" id="feed">');
  const composerPos=html.indexOf('<div class="composer">',feedPos);
  assert.ok(feedHeadEnd>=0&&storyPos>feedHeadEnd&&feedPos>storyPos&&composerPos>feedPos,"story tray must stay between the home header and the independently scrolling feed");
- assert.ok(html.includes(".stories{display:flex;align-items:flex-start;gap:10px;min-height:148px;"));
+ assert.ok(html.includes(".stories{display:flex;flex:none;align-items:flex-start;gap:10px;min-height:148px;"));
  assert.ok(html.includes("overflow-x:auto;overflow-y:hidden"));
  assert.ok(html.includes(".feedscroll{flex:1;min-height:0;overflow-y:auto}"));
  assert.ok(html.includes("home:()=>Promise.all([loadFeed(),loadUsers(),loadTrends(),loadStories()])"));

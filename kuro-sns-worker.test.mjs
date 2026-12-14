@@ -1860,14 +1860,14 @@ test("internal Market News route requires a valid signed server request",async()
  try{
   const response=await worker.fetch(new Request("https://example.test/api/internal/market-news",{
    method:"POST",headers:{"content-type":"application/json","x-kuro-market-timestamp":timestamp,"x-kuro-market-signature":"0".repeat(64)},body:raw
-  }),{KURO_SNS_NOTIFICATION_SECRET:"test-market-secret",KURO_MARKET_NEWS_USER_ID:USER_ID,DB_POSTS:db});
+  }),{KURO_MARKET_NEWS_SECRET:"test-market-secret",KURO_MARKET_NEWS_USER_ID:USER_ID,DB_POSTS:db,DB_SOCIAL:new FakeD1()});
   assert.equal(response.status,401);
   assert.equal(db.posts.size,0);
  }finally{globalThis.fetch=originalFetch;}
 });
 test("internal Market News route accepts the dedicated Market News bridge secret",async t=>{
  mockSupabaseProfiles(t);
- const db=new FakeMarketNewsD1(),secret="dedicated-market-secret",timestamp=String(Date.now()),article={articleId:"news-dedicated-secret",title:"KURO Market News",summary:"要約",body:"記事本文",publishedAt:new Date().toISOString()};
+ const db=new FakeMarketNewsD1(),secret="dedicated-market-secret",timestamp=String(Date.now()),article={articleId:"news-dedicated-secret",title:"KURO Market News",summary:"要約",body:"記事本文",publishedAt:new Date().toISOString(),postEnabled:true};
  const raw=JSON.stringify(article),signature=await marketNewsSignature(secret,timestamp,raw);
  const socialDb=new FakeD1({firstValue:sql=>sql.includes("SELECT post_id,post_status FROM market_news_deliveries")?{post_id:"55555555-5555-4555-8555-555555555555",post_status:"pending"}:null});
  const response=await worker.fetch(new Request("https://example.test/api/internal/market-news",{
@@ -1893,7 +1893,7 @@ test("internal Market News route rejects the legacy KURO SNS notification secret
 
 test("internal Market News route creates one normal timeline post per published article",async t=>{
  mockSupabaseProfiles(t);
- const db=new FakeMarketNewsD1(),secret="test-market-secret",article={articleId:"news-unique-1",title:"KUROテクノロジー新製品",summary:"新製品の概要です。",body:"市場データに基づく記事本文です。",category:"企業動向",importance:"normal",publishedAt:new Date().toISOString()};
+ const db=new FakeMarketNewsD1(),secret="test-market-secret",article={articleId:"news-unique-1",title:"KUROテクノロジー新製品",summary:"新製品の概要です。",body:"市場データに基づく記事本文です。",category:"企業動向",importance:"normal",publishedAt:new Date().toISOString(),postEnabled:true};
  const socialDb=new FakeD1({firstValue:sql=>sql.includes("SELECT post_id,post_status FROM market_news_deliveries")?{post_id:"66666666-6666-4666-8666-666666666666",post_status:"pending"}:null});
  async function publish(){
   const raw=JSON.stringify(article),timestamp=String(Date.now()),signature=await marketNewsSignature(secret,timestamp,raw);
@@ -1955,6 +1955,6 @@ test("Market News sends personal DMs from the canonical Supabase follows table",
  assert.equal(followsCall.url.searchParams.get("following_id"),"eq."+USER_ID);
  assert.equal(followsCall.init.headers.authorization,"Bearer "+SUPABASE_ANON_KEY);
  assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_conversations(")));
- assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT OR IGNORE INTO direct_participants(")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_participants(")));
  assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_messages(")));
 });

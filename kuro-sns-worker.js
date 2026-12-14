@@ -656,14 +656,14 @@ async function notifyMentions(env,actor,text,extra={},skipIds=[],allowIds=null,c
  if(!extra.direct&&/(^|\s)@everyone(?=\s|$)/i.test(value)&&allowed){
   for(const targetId of allowed){
    if(skipped.has(String(targetId)))continue;
-   await notify(env,targetId,actor.id,"mention",String(actor.name||"ユーザー")+"さんが全員にメンションしました",{...extra,all:true,handle:actor.handle||"",snippet:value.slice(0,180)});
+   await notify(env,targetId,actor.id,"mention",String(actor.name||"ユーザー")+"さんが全員にメンションしました",{...extra,all:true,handle:actor.handle||"",snippet:value.slice(0,180)},ctx);
   }
  }
  for(const handle of handles){
   if(handle==="everyone"||handle===String(actor.handle||"").toLowerCase())continue;
   const target=await resolveUserId(env,handle,actor._accessToken);
   if(!target||skipped.has(String(target))||(allowed&&!allowed.has(String(target))))continue;
-  await notify(env,target,actor.id,"mention",String(actor.name||"ユーザー")+"さんがあなたをメンションしました",{...extra,handle:actor.handle||"",snippet:value.slice(0,180)});
+  await notify(env,target,actor.id,"mention",String(actor.name||"ユーザー")+"さんがあなたをメンションしました",{...extra,handle:actor.handle||"",snippet:value.slice(0,180)},ctx);
  }
 }
 
@@ -1037,7 +1037,7 @@ async function route(request,env,u,ctx){
    const fanout=Promise.allSettled(followers.map(row=>broadcast(env,String(row.user_id),postEvent)));
    if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(fanout);else await fanout;
   }
-  await notifyMentions(env,u,text,{postId},ctx);
+  await notifyMentions(env,u,text,{postId},[],null,ctx);
   let quotedPost=null;
   if(quotedRow){
    const quotedProfiles=await getSupabaseProfiles(env,u._accessToken,[quotedRow.author_id]),quotedPerson=quotedProfiles.get(String(quotedRow.author_id)),quotedProfile=quotedPerson?profileFromRow(quotedPerson):null;
@@ -1127,7 +1127,7 @@ async function route(request,env,u,ctx){
    await notify(env,recipientId,u.id,"reply",u.name+"さんがあなたの投稿に返信しました",{postId:x[1],commentId:cid,handle:u.handle,snippet:commentText.slice(0,180)},ctx);
    if(String(recipientId)!==String(u.id))await broadcast(env,recipientId,{type:"post_comment",postId:String(x[1]),commentId:cid,eventId:id()});
   }
-  await notifyMentions(env,u,commentText,{postId:x[1],commentId:cid},ctx);
+  await notifyMentions(env,u,commentText,{postId:x[1],commentId:cid},[],null,ctx);
   return json({id:cid,postId:x[1],uid:u.id,text:commentText,ts,mine:true},201);
  }
  x=p.match(/^\/comments\/([^/]+)$/);
@@ -2412,7 +2412,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   return json(visibleIds.map(personId=>people.get(personId)).filter(Boolean).map(profileFromRow));
  }
  x=p.match(/^\/users\/([^/]+)\/follow$/);
- if(x&&(m==="PUT"||m==="DELETE")){const target=await resolveUserId(env,x[1],u._accessToken);if(!target)return bad("ユーザーが見つかりません",404);if(target===u.id)return bad("自分自身はフォローできません");if(await blocked(env,u.id,target))return bad("ブロック関係があるため操作できません",403);if(m==="PUT"){const inserted=await first(stmt(env.DB_SOCIAL,"INSERT OR IGNORE INTO follows(follower_id,followed_id,created_at) VALUES(?,?,?) RETURNING follower_id",u.id,target,now()));if(inserted)await notify(env,target,u.id,"follow","新しいフォローがあります",ctx);}else await run(stmt(env.DB_SOCIAL,"DELETE FROM follows WHERE follower_id=? AND followed_id=?",u.id,target));return json({ok:true});}
+ if(x&&(m==="PUT"||m==="DELETE")){const target=await resolveUserId(env,x[1],u._accessToken);if(!target)return bad("ユーザーが見つかりません",404);if(target===u.id)return bad("自分自身はフォローできません");if(await blocked(env,u.id,target))return bad("ブロック関係があるため操作できません",403);if(m==="PUT"){const inserted=await first(stmt(env.DB_SOCIAL,"INSERT OR IGNORE INTO follows(follower_id,followed_id,created_at) VALUES(?,?,?) RETURNING follower_id",u.id,target,now()));if(inserted)await notify(env,target,u.id,"follow","新しいフォローがあります",{},ctx);}else await run(stmt(env.DB_SOCIAL,"DELETE FROM follows WHERE follower_id=? AND followed_id=?",u.id,target));return json({ok:true});}
  if(p==="/followed-users"&&m==="GET"){
   const followingIds=[...await getSupabaseFollowingIds(env,u._accessToken,u.id)];
   if(!followingIds.length)return json([]);

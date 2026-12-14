@@ -31,6 +31,43 @@ test("kuro2 Auth uses the Cloudflare proxy and injects the publishable key", asy
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
+test("follows read queries are allowed and preserve the authenticated user JWT", async t => {
+  const originalFetch = globalThis.fetch;
+  let captured;
+  globalThis.fetch = async (input, init = {}) => {
+    captured = { url: new URL(typeof input === "string" ? input : input.url), headers: new Headers(init.headers) };
+    return json([{ following_id: "user-2" }]);
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const query = "?select=following_id&follower_id=eq.11111111-1111-4111-8111-111111111111";
+  const response = await worker.fetch(new Request("https://kuro2.cc.cd/supabase-proxy/rest/v1/follows" + query, {
+    headers: { origin: "https://kuro2.cc.cd", authorization: "Bearer user-jwt" }
+  }), env);
+
+  assert.equal(response.status, 200);
+  assert.equal(captured.url.pathname, "/rest/v1/follows");
+  assert.equal(captured.url.search, query);
+  assert.equal(captured.headers.get("authorization"), "Bearer user-jwt");
+  assert.equal(captured.headers.get("apikey"), env.SUPABASE_ANON_KEY);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("follows mutations remain blocked by the public gateway", async () => {
+  const response = await worker.fetch(new Request("https://kuro2.cc.cd/supabase-proxy/rest/v1/follows", {
+    method: "POST",
+    headers: { origin: "https://kuro2.cc.cd", "content-type": "application/json" },
+    body: JSON.stringify({ follower_id: "x", following_id: "y" })
+  }), env);
+  assert.equal(response.status, 404);
+
+  const preflight = await worker.fetch(new Request("https://kuro2.cc.cd/supabase-proxy/rest/v1/follows", {
+    method: "OPTIONS",
+    headers: { origin: "https://kuro2.cc.cd", "access-control-request-method": "POST" }
+  }), env);
+  assert.equal(preflight.status, 404);
+});
+
 test("profile reads preserve the user JWT and query string", async t => {
   const originalFetch = globalThis.fetch;
   let captured;
@@ -76,10 +113,6 @@ test("unapproved origins and routes are rejected", async () => {
   }), env);
   assert.equal(badOrigin.status, 403);
 
-  const badPath = await worker.fetch(new Request("https://kuro2.cc.cd/supabase-proxy/rest/v1/follows", {
-    headers: { origin: "https://kuro2.cc.cd" }
-  }), env);
-  assert.equal(badPath.status, 404);
 });
 
 test("preflight allows supabase-js headers only for kuro2", async () => {
@@ -190,4 +223,11 @@ test("same-origin GETs can fall back to a same-origin Referer when Fetch Metadat
   ), env);
   assert.equal(blocked.status, 403);
   assert.equal(callCount, 1);
+  const followWrite = await worker.fetch(new Request("https://kuro2.cc.cd/supabase-proxy/rest/v1/follows", {
+    method: "POST",
+    headers: { origin: "https://kuro2.cc.cd", "content-type": "application/json" },
+    body: JSON.stringify({ follower_id: "x", following_id: "y" })
+  }), env);
+  assert.equal(followWrite.status, 404);
+
 });

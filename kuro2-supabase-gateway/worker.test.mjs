@@ -1,0 +1,116 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "./worker.js";
+
+const env = { SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "test-publishable-key" };
+const json = (value, status = 200) => new Response(JSON.stringify(value), {
+  status, headers: { "content-type": "application/json" }
+});
+
+test("kuro2 Auth uses the Cloudflare proxy and injects the publishable key", async t => {
+  const originalFetch = globalThis.fetch;
+  let captured;
+  globalThis.fetch = async (input, init = {}) => {
+    captured = { url: new URL(typeof input === "string" ? input : input.url), headers: new Headers(init.headers) };
+    return json({ id: "test-user" });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const response = await worker.fetch(new Request("https://kuro2.cc.cd/supabase-proxy/auth/v1/user", {
+    headers: { origin: "https://kuro2.cc.cd", authorization: "Bearer kuro-sns-cloudflare-proxy", apikey: "browser-placeholder" }
+  }), env);
+
+  assert.equal(response.status, 200);
+  assert.equal(captured.url.origin, env.SUPABASE_URL);
+  assert.equal(captured.url.pathname, "/auth/v1/user");
+  assert.equal(captured.headers.get("apikey"), env.SUPABASE_ANON_KEY);
+  assert.equal(captured.headers.get("authorization"), null);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://kuro2.cc.cd");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("profile reads preserve the user JWT and query string", async t => {
+  const originalFetch = globalThis.fetch;
+  let captured;
+  globalThis.fetch = async (input, init = {}) => {
+    captured = { url: new URL(typeof input === "string" ? input : input.url), headers: new Headers(init.headers) };
+    return json([]);
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const response = await worker.fetch(new Request("https://kuro2.cc.cd/supabase-proxy/rest/v1/profiles?select=id,username", {
+    headers: { origin: "https://kuro2.cc.cd", authorization: "Bearer user-jwt" }
+  }), env);
+
+  assert.equal(response.status, 200);
+  assert.equal(captured.url.pathname, "/rest/v1/profiles");
+  assert.equal(captured.url.search, "?select=id,username");
+  assert.equal(captured.headers.get("authorization"), "Bearer user-jwt");
+  assert.equal(captured.headers.get("apikey"), env.SUPABASE_ANON_KEY);
+});
+
+test("username auth Edge Function receives the approved origin", async t => {
+  const originalFetch = globalThis.fetch;
+  let captured;
+  globalThis.fetch = async (input, init = {}) => {
+    captured = { url: new URL(typeof input === "string" ? input : input.url), headers: new Headers(init.headers) };
+    return json({ ok: true });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const response = await worker.fetch(new Request("https://kuro2.cc.cd/supabase-proxy/functions/v1/username-auth", {
+    method: "POST", headers: { origin: "https://kuro2.cc.cd", "content-type": "application/json" },
+    body: JSON.stringify({ action: "login" })
+  }), env);
+
+  assert.equal(response.status, 200);
+  assert.equal(captured.url.pathname, "/functions/v1/username-auth");
+  assert.equal(captured.headers.get("origin"), "https://kuro2.cc.cd");
+});
+
+test("unapproved origins and routes are rejected", async () => {
+  const badOrigin = await worker.fetch(new Request("https://kuro2.cc.cd/supabase-proxy/auth/v1/user", {
+    headers: { origin: "https://attacker.example" }
+  }), env);
+  assert.equal(badOrigin.status, 403);
+
+  const badPath = await worker.fetch(new Request("https://kuro2.cc.cd/supabase-proxy/rest/v1/follows", {
+    headers: { origin: "https://kuro2.cc.cd" }
+  }), env);
+  assert.equal(badPath.status, 404);
+});
+
+test("preflight allows supabase-js headers only for kuro2", async () => {
+  const response = await worker.fetch(new Request("https://kuro2.cc.cd/supabase-proxy/rest/v1/profiles", {
+    method: "OPTIONS",
+    headers: {
+      origin: "https://kuro2.cc.cd",
+      "access-control-request-method": "GET",
+      "access-control-request-headers": "authorization,apikey,accept-profile,prefer"
+    }
+  }), env);
+
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://kuro2.cc.cd");
+  assert.match(response.headers.get("access-control-allow-headers"), /authorization/i);
+  assert.match(response.headers.get("access-control-allow-headers"), /apikey/i);
+});
+
+test("public avatar GET works without an Origin header", async t => {
+  const originalFetch = globalThis.fetch;
+  let captured;
+  globalThis.fetch = async input => {
+    captured = new URL(typeof input === "string" ? input : input.url);
+    return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "image/png" } });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const user = "11111111-1111-4111-8111-111111111111";
+  const file = "avatar-22222222-2222-4222-8222-222222222222.png";
+  const response = await worker.fetch(new Request(
+    "https://kuro2.cc.cd/supabase-proxy/storage/v1/object/public/avatars/" + user + "/" + file
+  ), env);
+
+  assert.equal(response.status, 200);
+  assert.equal(captured.pathname, "/storage/v1/object/public/avatars/" + user + "/" + file);
+});

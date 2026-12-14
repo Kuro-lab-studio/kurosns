@@ -38,11 +38,12 @@ test("existing community management actions remain available", () => {
 });
 
 
-test("community notifications support channel overrides and permission-gated desktop alerts", () => {
-  assert.match(html, /notificationMode:'(?:all|mentions)',channelNotifications:\{\},desktopNotifications:false/);
-  assert.match(html, /function notifyCommunityMessageUpdates\(messages,community,channel\)/);
+test("community notifications support per-channel mention/reply settings and permission-gated desktop alerts", () => {
+  assert.match(html, /notificationMode:'mentions',channelNotifications:\{\},desktopNotifications:false/);
+  assert.match(html, /function notifyCommunityMessageUpdates\(messages,community,channel,mergeSeen=false\)/);
   assert.match(html, /window\.Notification\.permission==='granted'/);
   assert.match(html, /settings\.channelNotifications\[String\(channel\.id\)\]/);
+  assert.match(html, /if\(!mentionsMe&&!isReply\)return/);
   assert.match(html, /ブラウザ通知を許可/);
   assert.match(html, /ページを閉じた状態でのプッシュ通知.*未対応/);
 });
@@ -71,33 +72,36 @@ test("community settings no longer exposes audit or backup tools", () => {
   assert.doesNotMatch(html, /function restoreCommunityBackupData/);
 });
 
-test("owners can create, edit and delete custom colored roles with individual permissions", () => {
-  assert.match(html, /function renderRoles\(\)/);
-  assert.match(html, /settingButton\('ロールを作成'/);
+test("owners and admins can create, edit and delete server-backed custom colored roles with individual permissions", () => {
+  assert.match(html, /async function renderRoles\(\)/);
+  assert.match(html, /settingButton\('＋ ロールを作成'/);
   assert.match(html, /const customRoles=roles\.filter\(role=>!role\.isBuiltIn\)/);
   assert.match(html, /await API\.createCommunityRole\(c\.id,\{name,color:createColor,permissions\}\)/);
+  assert.match(html, /await API\.updateCommunityRole\(c\.id,role\.id,patch\)/);
+  assert.match(html, /await API\.deleteCommunityRole\(c\.id,role\.id\)/);
   assert.match(html, /const makePalette=\(initial,onSelect\)=>/);
   assert.match(html, /community-settings-palette-color/);
   assert.match(html, /aria-pressed/);
-  assert.match(html, /role\.permissions=Object\.fromEntries/);
-  assert.match(html, /settings\.customRoles=settings\.customRoles\.filter/);
+  assert.match(html, /patch\.permissions=Object\.fromEntries\(COMMUNITY_PERMISSION_ITEMS\.map/);
   assert.match(html, /customRoles\.length>=50/);
 });
 
-test("members can receive multiple custom roles and permissions combine with standard roles", () => {
-  assert.match(html, /memberCustomRoles\[String\(member\.id\)\]/);
-  assert.match(html, /current\.add\(String\(role\.id\)\)/);
-  assert.match(html, /function getCommunityCustomRoles/);
+test("members receive server-managed community role IDs and effective permissions combine role permissions with built-in rules", () => {
+  assert.match(html, /function resolveCommunityRole\(member,communityId=C\.cid\)/);
+  assert.match(html, /const roleId=member\.roleId\|\|member\.role_id/);
+  assert.match(html, /function communityRoleBadgeData\(member,communityId=C\.cid\)/);
+  assert.match(html, /function hasCommunityPermission\(community,permission\)/);
+  assert.match(html, /const serverPermissions=community\.permissions/);
   assert.match(html, /getCommunityCustomRoles\(community,memberId\)\.some/);
+  assert.match(html, /await API\.setRole\(c\.id,member\.id,select\.value\)/);
 });
 
-test("community settings and channel management are visible only to owners and admins", () => {
-  assert.match(html, /id="community-settings-button"[^>]*hidden/);
-  assert.match(html, /\$\('#community-settings-button'\)\.hidden=!canManageCommunity\(community\)/);
+test("community settings and channel management are restricted to owners, admins and explicitly permitted channel managers", () => {
   assert.match(html, /const canManageCommunity=c=>!!c&&\(c\.role==='owner'\|\|c\.role==='admin'\)/);
   assert.match(html, /function canManageChannels\(community\)\{return isAdmin\(community\)&&hasCommunityPermission\(community,'manageChannels'\)\}/);
   assert.match(html, /function openCommSettings\(\)\{[\s\S]*if\(!c\|\|!canManageCommunity\(c\)\)return/);
-  assert.match(html, /function openChSettings\(x\)\{[\s\S]*if\(!community\|\|!canManageChannels\(community\)\)return/);
+  assert.match(html, /\$\('#cheadbtn'\)\.onclick=openCommSettings/);
+  assert.match(html, /if\(canManageChannels\(community\)\)\{[\s\S]*openChSettings\(x\)/);
 });
 
 
@@ -136,21 +140,24 @@ test("community history uses cursor pagination and preserves scroll position", (
   assert.match(html, /過去のメッセージを読み込む/);
 });
 
-test("direct-message history uses cursor pagination", () => {
+test("direct-message history uses cursor pagination and normalizes sender identity while merging pages", () => {
   assert.match(html, /chatMessageNext=null/);
   assert.match(html, /API\.messages\(selectedConversationId,olderPage\?chatMessageNext:null\)/);
   assert.match(html, /new Map\(chatMessagesCache\.map\(message=>\[String\(message\.id\),message\]\)\)/);
-  assert.match(html, /pageItems\.forEach\(message=>mergedMessages\.set\(String\(message\.id\),message\)\)/);
+  assert.match(html, /pageItems\.forEach\(message=>\{/);
+  assert.match(html, /const normalized=\{\.\.\.message,mine:message\.mine===true/);
+  assert.match(html, /mergedMessages\.set\(String\(normalized\.id\),normalized\)/);
   assert.match(html, /chatMessagesCache=\[\.\.\.mergedMessages\.values\(\)\]\.sort\(/);
   assert.match(html, /loadMsgs\(\{older:true,preserveScroll:true\}\)/);
 });
 
-test("opened community and direct-message conversations refresh periodically without replacing a stable scroll position", () => {
-  assert.match(html, /function currentLiveSyncInterval\(view\)/);
-  assert.match(html, /if\(view==='chat'\|\|view==='community'\)return connected\?30000:8000/);
+test("opened community and direct-message conversations use realtime reconnect catch-up without periodic polling or scroll jumps", () => {
   assert.match(html, /async function syncActiveData\(options=\{\}\)/);
-  assert.match(html, /if\(conv&&\$\('#view-chat'\)\.classList\.contains\('convopen'\)\)jobs\.push\(loadMsgs\(\{silent:true\}\)\)/);
-  assert.match(html, /setInterval\(\(\)=>\{syncActiveData\(\)\.catch\(/);
+  assert.match(html, /if\(String\(options\.reason\|\|'\'\)!=='realtime-connected'\)return false/);
+  assert.match(html, /else if\(view==='chat'\)jobs\.push\(syncNewChatMessages\(\)\)/);
+  assert.match(html, /else if\(view==='community'&&C\.cid&&C\.chid\)jobs\.push\(syncNewCommunityMessages\(\)\)/);
+  assert.match(html, /function startLiveSync\(\)\{\s*\/\/ 定期的なデータ同期は廃止/);
+  assert.doesNotMatch(html, /setInterval\(\(\)=>\{syncActiveData\(\)/);
   assert.match(html, /wasAtBottom/);
 });
 
@@ -166,11 +173,12 @@ test("silent direct-message refresh replaces the old message DOM before renderin
 });
 
 
-test("official community is visible to every member and an opted-out user can rejoin", () => {
+test("official community is returned as an available community and opted-out users can rejoin", () => {
   assert.match(html, /joinOfficialCommunity:\(\)=>R\('POST','\/communities\/official\/join'\)/);
   assert.match(html, /C\.available=Array\.isArray\(response&&response\.available\)/);
+  assert.match(html, /const official=\(C\.available\|\|\[\]\)\.find\(item=>item&&item\.official\)/);
+  assert.match(html, /official&&API\.joinOfficialCommunity/);
   assert.match(html, /公式コミュニティに再参加/);
-  assert.match(html, /c\.official\?' · 公式'/);
 });
 
 test("official community administrator is resolved from the kuro_admin Supabase profile", () => {
@@ -184,11 +192,11 @@ test("official community administrator is resolved from the kuro_admin Supabase 
 });
 
 
-test("community administrators can manage roles and member moderation without gaining owner-only actions", () => {
+test("community administrators can manage roles without gaining owner-only assignment and transfer actions", () => {
   assert.match(html, /isOwner=c\.role==='owner',canManageRoles=isOwner\|\|c\.role==='admin'/);
-  assert.match(html, /if\(canManageRoles&&String\(member\.id\)!==String\(ME\.id\)&&member\.role!=='owner'\)/);
-  assert.match(html, /c\.official&&!isOwner/);
-  assert.match(html, /if\(canManageRoles&&settingsHasCustomRoles\(c\)\)/);
+  assert.match(html, /const canAssignRole=canManageRoles&&String\(member\.id\)!==String\(ME\.id\)&&member\.role!=='owner'/);
+  assert.match(html, /if\(c\.role==='owner'&&String\(c\.id\)!=='kuro-sns-official-v1'/);
+  assert.match(html, /if\(!c\|\|!canManageCommunity\(c\)\)/);
 });
 
 

@@ -32,7 +32,8 @@ async function resolveEvent(admin: any, userId: string, event: Record<string, un
     throw Object.assign(new Error("通知イベントが正しくありません。"), { status: 400, code: "INVALID_EVENT" });
   }
   if (event.type === "test") {
-    return { recipientIds: [userId], title: "KURO", message: "KUROのプッシュ通知テストだよ", tag: "kuro-push-test-" + Date.now() };
+    // Test notifications must be visible even while the user is testing from the open SNS page.
+    return { recipientIds: [userId], title: "KURO", message: "KUROのプッシュ通知テストだよ", tag: "kuro-push-test-" + Date.now(), suppressWhenActive: false };
   }
   if (event.type === "call_invite" || event.type === "call_clear") {
     const callId = String(event.callId || "");
@@ -284,6 +285,7 @@ Deno.serve(async (req: Request) => {
             body: String(resolved.message || "").slice(0, 160),
             url: String(resolved.url || "/").slice(0, 1200),
             tag,
+            suppressWhenActive: resolved.suppressWhenActive === false ? false : true,
             ...(resolved.closeTag ? { closeTag: String(resolved.closeTag).slice(0, 120) } : {})
           })
         );

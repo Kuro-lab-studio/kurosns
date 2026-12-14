@@ -97,7 +97,7 @@ test("Follows proxy allows authenticated reads, counts, inserts, and deletes onl
   }
   assert.equal(calls[0].url.search,"?select=following_id&follower_id=eq.viewer");
   assert.equal(calls[2].headers.get("prefer"),"return=minimal");
-  assert.equal(calls[2].body,JSON.stringify({follower_id:"viewer",following_id:"target"}));
+  assert.equal(new TextDecoder().decode(calls[2].body),JSON.stringify({follower_id:"viewer",following_id:"target"}));
   const blocked=await worker.fetch(new Request("https://kuro2.cc.cd/api/supabase-proxy/rest/v1/follows",{method:"PATCH",headers:{origin:"https://kuro2.cc.cd","content-type":"application/json"},body:"{}"}),followsEnv);
   assert.equal(blocked.status,404);
 });

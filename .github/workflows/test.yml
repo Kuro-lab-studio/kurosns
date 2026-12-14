@@ -20,4 +20,4 @@ jobs:
         with:
           node-version: 22
       - name: Run tests
-        run: node --test kuro-sns-worker.test.mjs kuro-sns-admin-user-social-stats.test.mjs kuro-sns-supabase-proxy.test.mjs community-settings.test.cjs community-invites.test.mjs community-role-settings.test.mjs
+        run: node --test kuro-sns-worker.test.mjs kuro-sns-admin-user-social-stats.test.mjs kuro-sns-supabase-proxy.test.mjs kuro-sns-push.test.mjs community-settings.test.cjs community-invites.test.mjs community-role-settings.test.mjs

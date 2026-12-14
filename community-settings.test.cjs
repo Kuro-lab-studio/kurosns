@@ -74,7 +74,8 @@ test("community settings no longer exposes audit or backup tools", () => {
 test("owners can create, edit and delete custom colored roles with individual permissions", () => {
   assert.match(html, /function renderRoles\(\)/);
   assert.match(html, /settingButton\('ロールを作成'/);
-  assert.match(html, /const customRoles=roles\.filter\(role=>!role\.isBuiltIn\)/);\n  assert.match(html, /await API\.createCommunityRole\(c\.id,\{name,color:createColor,permissions\}\)/);
+  assert.match(html, /const customRoles=roles\.filter\(role=>!role\.isBuiltIn\)/);
+  assert.match(html, /await API\.createCommunityRole\(c\.id,\{name,color:createColor,permissions\}\)/);
   assert.match(html, /const makePalette=\(initial,onSelect\)=>/);
   assert.match(html, /community-settings-palette-color/);
   assert.match(html, /aria-pressed/);

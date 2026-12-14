@@ -35,6 +35,39 @@ async function resolveEvent(admin: any, userId: string, event: Record<string, un
     // Test notifications must be visible even while the user is testing from the open SNS page.
     return { recipientIds: [userId], title: "KURO", message: "KUROのプッシュ通知テストだよ", tag: "kuro-push-test-" + Date.now(), suppressWhenActive: false };
   }
+  if (event.type === "sns_message") {
+    const conversationId = String(event.conversationId || "");
+    const conversationType = String(event.conversationType || "");
+    const messageId = String(event.messageId || "");
+    const requestedRecipientIds = uniqueIds(Array.isArray(event.allowedRecipientIds) ? event.allowedRecipientIds : []);
+    if (!UUID_RE.test(conversationId) || !UUID_RE.test(messageId) ||
+        !["dm", "group"].includes(conversationType) || requestedRecipientIds.length === 0) {
+      throw Object.assign(new Error("チャット通知の情報が正しくありません。"), { status: 400, code: "INVALID_CHAT_EVENT" });
+    }
+    const verification = await fetch("https://api.kurosns.cc.cd/api/internal/push-targets", {
+      method: "POST",
+      headers: { "authorization": authorization, "content-type": "application/json", "accept": "application/json" },
+      body: JSON.stringify({ messageId, conversationId, conversationType })
+    });
+    if (!verification.ok) {
+      throw Object.assign(new Error("チャットの送信者と参加状態を確認できません。"), {
+        status: verification.status === 401 ? 401 : verification.status === 403 ? 403 : 503,
+        code: "CHAT_RECIPIENT_VERIFICATION_FAILED"
+      });
+    }
+    const verified = await verification.json().catch(() => ({}));
+    if (verified?.verified !== true) {
+      throw Object.assign(new Error("チャット通知の確認に失敗しました。"), { status: 403, code: "CHAT_RECIPIENT_VERIFICATION_FAILED" });
+    }
+    const verifiedRecipientIds = uniqueIds(Array.isArray(verified?.recipientIds) ? verified.recipientIds : []).filter(id => id !== userId);
+    const recipientIds = verifiedRecipientIds.filter(id => requestedRecipientIds.includes(id));
+    const message = String(verified.message || "新しいメッセージが届きました").trim().slice(0, 160) || "新しいメッセージが届きました";
+    const tag = "kuro-message-" + messageId;
+    const url = conversationType === "group"
+      ? "/?group=" + encodeURIComponent(conversationId)
+      : "/?chat=" + encodeURIComponent(conversationId);
+    return { recipientIds, title: conversationType === "group" ? "KURO SNS グループ" : "KURO SNS", message, tag, url };
+  }
   if (event.type === "call_invite" || event.type === "call_clear") {
     const callId = String(event.callId || "");
     const conversationId = String(event.conversationId || "");

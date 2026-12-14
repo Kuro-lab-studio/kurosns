@@ -2057,8 +2057,8 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
 <section class="view active" id="view-home">
   <div class="feedcol">
     <div class="feedhead"><h1>ホーム</h1><div class="tabs" id="feedtabs"><button class="on">最新</button><button>人気</button><button>フォロー中</button><button>保存</button></div><div class="feed-displaybar"><span id="feed-mode-label">最新の投稿を表示中</span><select id="saved-collection-filter" aria-label="保存コレクションで絞り込み" hidden><option value="">すべての保存</option></select><button type="button" id="saved-collections-manage" hidden>コレクション管理</button><button type="button" id="feed-density" aria-pressed="false">表示: 標準</button></div></div>
+    <div class="stories" id="stories" aria-label="ストーリー一覧" tabindex="0"></div>
     <div class="feedscroll" id="feed">
-      <div class="stories" id="stories" aria-label="ストーリー一覧" tabindex="0"></div>
       <div class="composer"><span id="myav"></span><div class="box">
         <label class="sr" for="composer">投稿内容</label>
         <textarea id="composer" maxlength="200" placeholder="いまどうしてる?(Ctrl+Enterで投稿)"></textarea>
@@ -5153,10 +5153,25 @@ function openStoryComposer(){
     const t=h('textarea');t.maxLength=160;t.placeholder='いま伝えたいこと（160文字まで）';
     const preview=h('div','prev');let img='';
     const show=()=>{preview.innerHTML='';if(img){const i=h('img');i.src=img;i.alt='ストーリー画像';const rm=h('button','del','画像を外す');rm.type='button';rm.onclick=()=>{img='';show()};preview.append(i,rm)}};
-    b.append(sec('テキスト'),fld('文章（任意）',t),sec('写真'),row(
-      bx('写真を追加','ghost',async()=>{const u=await pickUpload();if(u){img=u;show()}}),
-      bx('作成','',async()=>{const text=t.value.trim();if(!text&&!img)return toast('文章か写真を追加してください');await API.createStory({text,img});close();await loadStories();openStoryGroup(ME.id);toast('ストーリーを投稿しました')})
-    ),preview);
+    const uploadButton=bx('写真を追加','ghost',async()=>{
+      if(uploadButton.disabled)return;
+      uploadButton.disabled=true;
+      try{const u=await pickUpload();if(u){img=u;show()}}
+      catch(error){toast(error.message||'ストーリーの写真を追加できませんでした')}
+      finally{uploadButton.disabled=false}
+    });
+    const createButton=bx('作成','',async()=>{
+      if(createButton.disabled)return;
+      createButton.disabled=true;
+      try{
+        const text=t.value.trim();
+        if(!text&&!img){toast('文章か写真を追加してください');return}
+        await API.createStory({text,img});
+        close();await loadStories();openStoryGroup(ME.id);toast('ストーリーを投稿しました');
+      }catch(error){toast(error.message||'ストーリーを投稿できませんでした')}
+      finally{createButton.disabled=false}
+    });
+    b.append(sec('テキスト'),fld('文章（任意）',t),sec('写真'),row(uploadButton,createButton),preview);
     b.appendChild(h('small',null,'ストーリーは投稿から24時間で自動的に消えます。'));
   },true);
 }
@@ -5248,12 +5263,18 @@ $('#storyviewer .story-stage').addEventListener('click',e=>{
 $('#storyprev').onclick=()=>{if(storyIndex>0){storyIndex--;renderStoryViewer()}};
 $('#storynext').onclick=()=>{if(storyIndex<storyGroup.length-1){storyIndex++;renderStoryViewer()}else closeStoryViewer()};
 $('#storydelete').onclick=async()=>{
-  const s=storyGroup[storyIndex];if(!s||String(s.uid)!==String(ME.id))return;
-  if(!await ask('このストーリーを削除しますか？',false))return;
-  await API.deleteStory(s.id);storyList=storyList.filter(x=>x.id!==s.id);
-  storyGroup=storyGroup.filter(x=>x.id!==s.id);
-  if(!storyGroup.length){closeStoryViewer()}else{storyIndex=Math.min(storyIndex,storyGroup.length-1);renderStoryViewer()}
-  renderStories();toast('ストーリーを削除しました');
+  const button=$('#storydelete'),s=storyGroup[storyIndex];
+  if(!s||String(s.uid)!==String(ME.id)||button.disabled)return;
+  button.disabled=true;
+  try{
+    if(!await ask('このストーリーを削除しますか？',false))return;
+    await API.deleteStory(s.id);
+    storyList=storyList.filter(x=>String(x.id)!==String(s.id));
+    storyGroup=storyGroup.filter(x=>String(x.id)!==String(s.id));
+    if(!storyGroup.length){closeStoryViewer()}else{storyIndex=Math.min(storyIndex,storyGroup.length-1);renderStoryViewer()}
+    renderStories();toast('ストーリーを削除しました');
+  }catch(error){toast(error.message||'ストーリーを削除できませんでした')}
+  finally{button.disabled=false}
 };
 
 let tid=null,lastView='home',viewHandle=null,replyParentId=null;
@@ -8656,6 +8677,16 @@ async function loadNotifs(options={}){
     }
     if(preserveScroll)box.scrollTop=oldScrollTop;
   }catch(error){if(requestId===notificationLoadRequestId){console.warn('通知の読み込みに失敗しました',error);if(!options.silent)box.replaceChildren(h('div','hint','通知を読み込めませんでした。再度お試しください'))}}
+}
+async function openNotificationConversation(notification){
+  const conversationId=String(notification&&notification.conversationId||'');
+  if(!conversationId)throw new Error('通知のトークIDがありません。');
+  const response=await API.convs();
+  const conversations=Array.isArray(response)?response:(Array.isArray(response&&response.items)?response.items:[]);
+  const target=conversations.find(item=>String(item.id)===String(notification.conversationId));
+  if(target)await selectConv(target);
+  else throw new Error('通知のトークが見つかりませんでした。トーク一覧を更新してください。');
+  return true;
 }
 const notificationListElement=$('#nlist');
 notificationListElement.addEventListener('click',event=>{

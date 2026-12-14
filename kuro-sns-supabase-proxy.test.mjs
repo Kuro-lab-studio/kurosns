@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import worker from "./kuro-sns-worker.js";
 
 const env={
@@ -172,4 +173,13 @@ test("push proxy does not expose subscription reads or arbitrary Edge Function m
     method:"PUT",headers:{origin:"https://kurolab.cc.cd","content-type":"application/json"},body:"{}"
   }),env);
   assert.equal(blockedMethod.status,404);
+});
+
+test("PC, legacy and mobile push endpoints use the canonical KURO SNS Worker proxy",()=>{
+  for(const path of ["index.html","kuro-sns.html","mobile/index.html"]){
+    const html=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
+    assert.ok(html.includes("const SUPABASE_PROXY_BASE = 'https://api.kurosns.cc.cd/api/supabase-proxy';"),path+" must use the canonical proxy");
+    assert.ok(html.includes("KURO_PUSH_FUNCTION_ENDPOINT=SUPABASE_PROXY_BASE+'/functions/v1/send-chat-push'"),path+" push Edge Function must use the canonical proxy");
+    assert.ok(!html.includes("API_BASE+'/supabase-proxy"),path+" must not build a same-origin proxy URL");
+  }
 });

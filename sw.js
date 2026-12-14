@@ -27,8 +27,9 @@ self.addEventListener("push", event => {
   event.waitUntil((async () => {
     if (payload.suppressWhenActive !== false) {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const visibleClient = windows.some(client => client.visibilityState === "visible");
-      if (visibleClient) return;
+      // Suppress only while a KURO SNS window is actually focused by the user.
+      const activeClient = windows.some(client => client.visibilityState === "visible" && client.focused === true);
+      if (activeClient) return;
     }
 
     const title = String(payload.title || "KURO SNS").slice(0, 80);

@@ -70,3 +70,8 @@ enabled = true
 invocation_logs = true
 persist = true
 head_sampling_rate = 1
+
+
+[[routes]]
+pattern = "kuro2.cc.cd/api/*"
+zone_name = "kuro2.cc.cd"

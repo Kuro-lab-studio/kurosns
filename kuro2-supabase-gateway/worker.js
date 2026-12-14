@@ -120,7 +120,9 @@ export default {
     responseHeaders.set("cache-control", route === "avatar-read"
       ? (upstream.headers.get("cache-control") || "public, max-age=300")
       : "no-store");
-    if (origin) Object.assign(responseHeaders, corsHeaders(origin));
+    if (origin) {
+      for (const [name, value] of Object.entries(corsHeaders(origin))) responseHeaders.set(name, value);
+    }
 
     return new Response(upstream.body, {
       status: upstream.status,

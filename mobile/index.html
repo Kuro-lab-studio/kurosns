@@ -13,18 +13,20 @@
 <link rel="manifest" href="/mobile/manifest.webmanifest">
 <meta name="robots" content="index,follow">
 <link rel="canonical" href="https://kurosns.cc.cd/mobile/">
+<link rel="icon" type="image/png" sizes="48x48" href="/logo/kurolab_icon_maru_48.png">
+<link rel="apple-touch-icon" href="/logo/kurolab_icon_maru_800.png">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="KURO SNS">
 <meta property="og:locale" content="ja_JP">
 <meta property="og:title" content="KURO SNS｜つながるソーシャルネットワーク">
 <meta property="og:description" content="投稿・写真や動画の共有・ストーリー・チャットでつながる、KUROのソーシャルネットワーク。">
 <meta property="og:url" content="https://kurosns.cc.cd/mobile/">
-<meta property="og:image" content="https://kurosns.cc.cd/assets/brand/logo/kurolab_icon_maru_800.png">
+<meta property="og:image" content="https://kurosns.cc.cd/logo/kurolab_icon_maru_800.png">
 <meta property="og:image:width" content="800">
 <meta property="og:image:height" content="800">
 <meta property="og:image:alt" content="KURO SNSのロゴ">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://kurosns.cc.cd/assets/brand/logo/kurolab_icon_maru_800.png">
+<meta name="twitter:image" content="https://kurosns.cc.cd/logo/kurolab_icon_maru_800.png">
 <meta name="twitter:image:alt" content="KURO SNSのロゴ">
 <meta name="twitter:title" content="KURO SNS｜つながるソーシャルネットワーク">
 <meta name="twitter:description" content="投稿・写真や動画の共有・ストーリー・チャットでつながる、KUROのソーシャルネットワーク。">
@@ -80,7 +82,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .shell{display:flex;height:100vh;min-width:0}
 .nav{width:260px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:20px 14px}
 .logo{display:flex;align-items:center;gap:10px;font-size:24px;font-weight:900;padding:0 10px 20px}
-.logo b{width:36px;height:36px;border-radius:12px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:19px}
+.logo img.logo-mark{width:40px;height:40px;flex:none;display:block;object-fit:contain;border-radius:10px}.logo span{white-space:nowrap}.logo img.logo-mark{filter:none!important}html.dark .logo img.logo-mark{filter:none!important}
 .navitem{height:52px;min-width:0;border-radius:14px;padding:0 14px;display:flex;align-items:center;gap:14px;font-size:16px;font-weight:500;color:var(--ink);width:100%;position:relative}
 .navitem:hover{background:#F4F4FA}
 .navitem.active{background:var(--accent-soft);color:var(--accent);font-weight:700}
@@ -951,7 +953,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
   .shell{background:#f7f7fb}
   .nav{width:248px;padding:22px 16px;background:#fff}
   .logo{padding:2px 10px 24px;font-size:25px;letter-spacing:-.03em}
-  .logo b{width:38px;height:38px;border-radius:13px}
+  .logo img.logo-mark{width:42px;height:42px;border-radius:10px}
   .navitem{height:50px;border-radius:13px;padding:0 14px;gap:13px;font-size:15px;margin:2px 0}
   .navitem.active{background:#efefff;color:var(--accent)}
   .nav .post-btn{height:48px;margin:18px 4px 0}
@@ -2042,7 +2044,7 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
 
 <div class="shell">
 <nav class="nav" aria-label="メインメニュー">
-  <div class="logo"><b>K</b><span>Kuro</span></div>
+  <div class="logo"><img class="logo-mark" src="/logo/kurolab_icon_toumei_160.png" alt="" width="160" height="160" decoding="async"><span>KURO SNS</span></div>
     <button type="button" class="navitem active" data-go="home" aria-label="ホーム" title="ホーム" aria-current="page"><svg class="i"><use href="#home"/></svg><span class="l">ホーム</span></button>
   <button type="button" class="navitem" data-go="community" aria-label="コミュニティ" title="コミュニティ"><svg class="i"><use href="#hash"/></svg><span class="l">コミュニティ</span></button>
   <button type="button" class="navitem" data-go="discover" aria-label="つながり" title="つながり"><svg class="i"><use href="#users"/></svg><span class="l">つながり</span></button>

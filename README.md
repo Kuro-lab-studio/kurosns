@@ -7,7 +7,7 @@ KURO SNS は KURO Lab 本体から独立したアプリケーションリポジ�
 - Secondary: https://kuro2.cc.cd
 - API: https://api.kurosns.cc.cd
 
-Both public hostnames serve this repository's same frontend build and share the same backend and user data.
+Both public hostnames are connected to the KURO SNS Pages project and currently serve the same frontend build and shared backend/user data. The legacy URL `https://kurolab.cc.cd/kurosns` is a static, no-data selector page that lets visitors choose either public hostname and preserves nested paths and query strings.
 
 ## Application
 - PC entry: `index.html`
@@ -24,7 +24,7 @@ Both public hostnames serve this repository's same frontend build and share the 
 
 The frontend uses `https://api.kurosns.cc.cd`. Keep `kuro-sns-config.js` pointed at this dedicated API host.
 
-## Deployment
+## Legacy URL selector\n- Source: `legacy-selector/worker.js`\n- Worker: `kurosns-legacy-selector` on the legacy `kurolab.cc.cd` zone.\n- Routes: `/kurosns` and `/kurosns/*` only.\n- It makes no API calls and does not proxy KURO SNS application traffic through KUROLAB.\n\n## Deployment
 - Frontend: Cloudflare Pages, connected to this repository's `main` branch.
 - API: Cloudflare Worker `kuro-sns-api`, configured by `wrangler.toml`.
 - WORLD server: deploy `world-server/` as its own Node.js service. Configure its Supabase credentials in the hosting platform; do not commit secrets.

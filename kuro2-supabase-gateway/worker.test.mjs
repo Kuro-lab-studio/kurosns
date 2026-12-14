@@ -134,3 +134,9 @@ test("PC and mobile frontends build the correct host-specific Supabase proxy URL
     assert.ok(!html.includes("SUPABASE_PROXY_BASE'"), path + " must not contain malformed string concatenation");
   }
 });
+
+test("Supabase username-auth explicitly allows the second KURO SNS public domain", () => {
+  const source = fs.readFileSync(new URL("../supabase/functions/username-auth/index.ts", import.meta.url), "utf8");
+  assert.ok(source.includes('origin !== "https://kuro2.cc.cd"'), "kuro2 must pass the clientApp-specific origin gate");
+  assert.ok(source.includes('if (origin && !ALLOWED_ORIGINS.has(origin))'), "the general Edge Function allowlist must remain active");
+});

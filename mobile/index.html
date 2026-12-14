@@ -8299,122 +8299,198 @@ async function followAndPush(handle,following,targetUserId){
 }
 async function kuroPushAccessToken(){
   if(!supabaseAuth)throw new Error('Supabaseのログイン機能を利用できません。');
-  const result=await supabaseAuth.auth.getSession();
-  if(result.error)throw result.error;
-  const accessToken=result.data&&result.data.session&&result.data.session.access_token;
-  if(!accessToken)throw new Error('ログインしてください。');
+  let accessToken='';
+  try{
+    const result=await supabaseAuth.auth.getSession();
+    if(!result.error)accessToken=String(result.data&&result.data.session&&result.data.session.access_token||'');
+    else console.warn('KURO push session lookup failed:',result.error);
+  }catch(error){console.warn('KURO push session lookup failed:',error)}
+  if(!accessToken)accessToken=String(token||'').trim();
+  if(!accessToken||accessToken.split('.').length!==3)throw new Error('KUROアカウントでログインしてください。ログイン状態を更新して再試行してください。');
   return accessToken;
 }
-const KURO_PUSH_ENDPOINT="https://kurolab.cc.cd/api/kuro-d1/push";
+const KURO_PUSH_FUNCTION_ENDPOINT=SUPABASE_PROXY_BASE+'/functions/v1/send-chat-push';
+const KURO_PUSH_SUBSCRIPTIONS_ENDPOINT=SUPABASE_PROXY_BASE+'/rest/v1/push_subscriptions';
+async function kuroPushPublicKey(){
+  const response=await fetch(KURO_PUSH_FUNCTION_ENDPOINT,{
+    method:'GET',credentials:'omit',cache:'no-store',
+    headers:{'Accept':'application/json','apikey':String(KURO_CONFIG.supabaseAnonKey||'')}
+  });
+  const raw=await response.text();
+  let data={};try{data=raw?JSON.parse(raw):{}}catch(_){}
+  if(!response.ok||!data.publicKey){
+    throw new Error(data.message||data.error&&data.error.message||'通知APIの公開鍵を取得できませんでした（HTTP '+response.status+'）。');
+  }
+  return String(data.publicKey);
+}
+async function kuroPushSubscriptionRequest(method,accessToken,details={}){
+  const endpoint=String(details.endpoint||details.subscription&&details.subscription.endpoint||'').trim();
+  if(!endpoint)throw new Error('通知登録先が見つかりません。');
+  const url=method==='DELETE'
+    ? KURO_PUSH_SUBSCRIPTIONS_ENDPOINT+'?endpoint=eq.'+encodeURIComponent(endpoint)
+    : KURO_PUSH_SUBSCRIPTIONS_ENDPOINT+'?on_conflict=endpoint';
+  const headers={
+    'Authorization':'Bearer '+accessToken,
+    'Accept':'application/json',
+    'apikey':String(KURO_CONFIG.supabaseAnonKey||'')
+  };
+  let body;
+  if(method==='POST'){
+    if(!details.userId||!details.subscription)throw new Error('通知登録情報が不足しています。');
+    headers['Content-Type']='application/json';
+    headers['Prefer']='resolution=merge-duplicates,return=minimal';
+    body=JSON.stringify({
+      user_id:String(details.userId),
+      endpoint,
+      subscription:details.subscription,
+      updated_at:new Date().toISOString()
+    });
+  }else if(method!=='DELETE'){
+    throw new Error('通知登録の操作が正しくありません。');
+  }
+  const response=await fetch(url,{method,credentials:'omit',cache:'no-store',headers,body});
+  const raw=await response.text();
+  let data={};try{data=raw?JSON.parse(raw):{}}catch(_){}
+  if(!response.ok){
+    const message=data.message||data.error_description||data.error&&data.error.message||'通知登録の保存に失敗しました（HTTP '+response.status+'）。';
+    throw new Error(message);
+  }
+  return data;
+}
 async function sendKuroPushEvent(event){
   if(!REMOTE)return null;
   const accessToken=await kuroPushAccessToken();
-  const response=await fetch(KURO_PUSH_ENDPOINT,{
+  const payload=event&&typeof event==='object'?{...event}:{};
+  if(payload.type==='test')payload.publicKey=payload.publicKey||await kuroPushPublicKey();
+  const response=await fetch(KURO_PUSH_FUNCTION_ENDPOINT,{
     method:'POST',credentials:'omit',cache:'no-store',
-    headers:{'Authorization':'Bearer '+accessToken,'Content-Type':'application/json','Accept':'application/json'},
-    body:JSON.stringify({action:'send',event:event||{}})
+    headers:{
+      'Authorization':'Bearer '+accessToken,
+      'Content-Type':'application/json',
+      'Accept':'application/json',
+      'apikey':String(KURO_CONFIG.supabaseAnonKey||'')
+    },
+    body:JSON.stringify(payload)
   });
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error(data.error&&data.error.message||'プッシュ通知を送信できませんでした。');
+  const raw=await response.text();
+  let data={};try{data=raw?JSON.parse(raw):{}}catch(_){}
+  if(!response.ok)throw new Error(data.message||data.error&&data.error.message||'プッシュ通知を送信できませんでした（HTTP '+response.status+'）。');
   return data;
-}
-function sendKuroPushNotificationsFromResponse(value){
-  const ids=new Set(),seen=new Set();
-  const visit=(item,depth=0)=>{
-    if(!item||typeof item!=='object'||depth>4||seen.has(item))return;
-    seen.add(item);
-    const id=item.notificationId||item.notification_id;
-    if(typeof id==='string'&&UUID_RE.test(id))ids.add(id);
-    const directMessageId=item.messageId||item.message_id;
-    if(typeof directMessageId==='string'&&UUID_RE.test(directMessageId))void sendKuroPushEvent({messageId:directMessageId}).catch(error=>console.warn('KURO invite message push skipped:',error));
-    const groupMessageId=item.groupMessageId||item.group_message_id;
-    if(typeof groupMessageId==='string'&&UUID_RE.test(groupMessageId))void sendKuroPushEvent({groupMessageId}).catch(error=>console.warn('KURO invite group push skipped:',error));
-    if(item.notification&&typeof item.notification==='object'){
-      const nestedId=item.notification.id;
-      if(typeof nestedId==='string'&&UUID_RE.test(nestedId))ids.add(nestedId);
-    }
-    if(Array.isArray(item.notifications))item.notifications.forEach(entry=>{
-      const nestedId=entry&&typeof entry==='object'?(entry.id||entry.notificationId||entry.notification_id):'';
-      if(typeof nestedId==='string'&&UUID_RE.test(nestedId))ids.add(nestedId);
-    });
-    ['data','result','message','invite','invites','invited'].forEach(key=>{
-      const child=item[key];
-      if(Array.isArray(child))child.forEach(entry=>visit(entry,depth+1));
-      else if(child&&typeof child==='object')visit(child,depth+1);
-    });
-  };
-  visit(value);
-  ids.forEach(notificationId=>void sendKuroPushEvent({notificationId}).catch(error=>console.warn('KURO notification push skipped:',error)));
-  return ids.size;
 }
 function kuroPushDecodeKey(value){
   const base64=String(value||'').replace(/-/g,'+').replace(/_/g,'/');
   const binary=atob(base64+'='.repeat((4-base64.length%4)%4));
   return Uint8Array.from(binary,char=>char.charCodeAt(0));
 }
-async function kuroPushPublicKey(){
-  const endpoint=KURO_PUSH_ENDPOINT;
-  const response=await fetch(endpoint,{cache:'no-store',credentials:'omit',headers:{'Accept':'application/json'}});
-  const raw=await response.text();
-  let data={};
-  try{data=raw?JSON.parse(raw):{};}catch(_){}
-  if(!response.ok||!data.publicKey){
-    const detail=data.error&&data.error.message;
-    throw new Error(detail||'通知APIの応答に失敗しました（HTTP '+response.status+'）。ページを再読み込みして再試行してください。');
-  }
-  return data.publicKey;
+function kuroPushSubscriptionUsesPublicKey(subscription,publicKey){
+  try{
+    const actualValue=subscription&&subscription.options&&subscription.options.applicationServerKey;
+    if(!actualValue)return true;
+    const actual=new Uint8Array(actualValue);
+    const expected=kuroPushDecodeKey(publicKey);
+    if(actual.length!==expected.length)return false;
+    for(let index=0;index<expected.length;index++)if(actual[index]!==expected[index])return false;
+    return true;
+  }catch(_){return false}
 }
 async function refreshKuroPushStatus(){
   const status=$('#kuro-push-status'),enable=$('#kuro-push-enable'),test=$('#kuro-push-test'),disable=$('#kuro-push-disable'),settingsEnable=$('#settings-push-enable'),settingsStatus=$('#settings-push-status');
   if(!status||!enable||!test||!disable)return;
-  const supported=!!(REMOTE&&supabaseAuth&&'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window);
-  enable.disabled=!supported;if(settingsEnable)settingsEnable.disabled=!supported;
-  const permissionGranted=Notification.permission==='granted';
+  const notificationSupported='Notification'in window;
+  const permission=notificationSupported?Notification.permission:'default';
+  const supported=!!(REMOTE&&supabaseAuth&&'serviceWorker'in navigator&&'PushManager'in window&&notificationSupported);
+  enable.disabled=!supported;
+  if(settingsEnable)settingsEnable.disabled=!supported;
   enable.style.setProperty('display','','important');
   if(settingsEnable)settingsEnable.style.setProperty('display','','important');
-  if(!supported){status.textContent='この環境ではプッシュ通知を利用できません。';if(settingsStatus)settingsStatus.textContent='この環境では利用できません。';test.disabled=true;disable.disabled=true;return}
-  if(Notification.permission==='denied'){status.textContent='通知がブロックされています。ブラウザのサイト設定から許可してください。';if(settingsStatus)settingsStatus.textContent='ブラウザのサイト設定で通知を許可してください。';if(settingsEnable){settingsEnable.disabled=true;settingsEnable.textContent='ブラウザ設定で通知を許可してください'}test.disabled=true;disable.disabled=true;return}
+  if(!supported){
+    status.textContent='この環境ではプッシュ通知を利用できません。';
+    if(settingsStatus)settingsStatus.textContent='この環境では利用できません。';
+    test.disabled=true;disable.disabled=true;return;
+  }
+  if(permission==='denied'){
+    status.textContent='通知がブロックされています。ブラウザのサイト設定から許可してください。';
+    if(settingsStatus)settingsStatus.textContent='ブラウザのサイト設定で通知を許可してください。';
+    if(settingsEnable){settingsEnable.disabled=true;settingsEnable.textContent='ブラウザ設定で通知を許可してください'}
+    test.disabled=true;disable.disabled=true;return;
+  }
   try{
     const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'});
+    await navigator.serviceWorker.ready;
     const subscription=registration&&registration.pushManager?await registration.pushManager.getSubscription():null;
-    status.textContent=subscription?'この端末のチャット・通話通知は有効です':'この端末のプッシュ通知は無効です';
-    const isPushEnabled=!!subscription;
+    let keyMatches=true;
+    if(subscription){
+      try{keyMatches=kuroPushSubscriptionUsesPublicKey(subscription,await kuroPushPublicKey())}
+      catch(_){keyMatches=false}
+    }
+    const needsReregistration=!!subscription&&!keyMatches;
+    const isPushEnabled=!!subscription&&keyMatches;
+    status.textContent=needsReregistration?'通知キーが更新されています。再登録してください。':(subscription?'この端末のチャット・通話通知は有効です':'この端末のプッシュ通知は無効です');
     enable.style.setProperty('display',isPushEnabled?'none':'','important');
-    test.style.setProperty('display',isPushEnabled?'none':'','important');
-    disable.style.setProperty('display',isPushEnabled?'none':'','important');
-    if(settingsStatus)settingsStatus.textContent=subscription?'この端末ではチャット・通話通知がオンです':(permissionGranted?'通知は許可済みです。端末登録を確認してください':'この端末では通知がオフです');
-    if(settingsEnable){settingsEnable.style.setProperty('display',isPushEnabled?'none':'','important');settingsEnable.disabled=!!subscription;settingsEnable.textContent=subscription?'チャット・通話通知はオンです':'プッシュ通知をオンにする'}
-    test.disabled=!subscription;
+    enable.textContent=needsReregistration?'通知を再登録':'プッシュ通知を有効にする';
+    test.style.setProperty('display',subscription?'':'none','important');
+    disable.style.setProperty('display',subscription?'':'none','important');
+    if(settingsStatus)settingsStatus.textContent=needsReregistration?'通知キーが更新されています。再登録が必要です。':(subscription?'この端末ではチャット・通話通知がオンです':(permission==='granted'?'通知は許可済みです。端末登録を確認してください':'この端末では通知がオフです'));
+    if(settingsEnable){
+      settingsEnable.style.setProperty('display',isPushEnabled?'none':'','important');
+      settingsEnable.disabled=false;
+      settingsEnable.textContent=needsReregistration?'通知を再登録':'プッシュ通知をオンにする';
+    }
+    test.disabled=!isPushEnabled;
     disable.disabled=!subscription;
-  }catch(error){const granted=Notification.permission==='granted';enable.style.setProperty('display','','important');if(settingsEnable)settingsEnable.style.setProperty('display','','important');status.textContent='通知状態を確認できませんでした。';if(settingsStatus)settingsStatus.textContent=granted?'通知は許可済みです。端末登録を確認してください':'通知状態を確認できませんでした。';test.disabled=true;disable.disabled=true;console.warn('KURO push status check failed:',error)}
+  }catch(error){
+    const granted=notificationSupported&&Notification.permission==='granted';
+    enable.style.setProperty('display','','important');
+    if(settingsEnable)settingsEnable.style.setProperty('display','','important');
+    status.textContent='通知状態を確認できませんでした。';
+    if(settingsStatus)settingsStatus.textContent=granted?'通知は許可済みです。端末登録を確認してください':'通知状態を確認できませんでした。';
+    test.disabled=true;disable.disabled=true;
+    console.warn('KURO push status check failed:',error);
+  }
 }
 async function enableKuroPush(){
   const button=$('#kuro-push-enable'),settingsButton=$('#settings-push-enable'),status=$('#kuro-push-status');
-  if(button)button.disabled=true;if(settingsButton)settingsButton.disabled=true;
+  if(button)button.disabled=true;
+  if(settingsButton)settingsButton.disabled=true;
   try{
     if(!REMOTE||!supabaseAuth)throw new Error('ログイン後に設定してください。');
     if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window))throw new Error('このブラウザはプッシュ通知に対応していません。');
-    const accessToken=await kuroPushAccessToken();
     const permission=await Notification.requestPermission();
     if(permission!=='granted')throw new Error('ブラウザの通知を許可してください。');
-    const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/'});
+    const accessToken=await kuroPushAccessToken();
+    const authResult=await supabaseAuth.auth.getUser(accessToken);
+    const userId=authResult&&authResult.data&&authResult.data.user&&authResult.data.user.id;
+    if(authResult.error||!userId)throw new Error('ログイン状態を確認できません。再ログインしてからお試しください。');
+    const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'});
     await navigator.serviceWorker.ready;
+    const publicKey=await kuroPushPublicKey();
     let subscription=await registration.pushManager.getSubscription();
-    if(!subscription){
-      const publicKey=await kuroPushPublicKey();
-      subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:kuroPushDecodeKey(publicKey)});
+    if(subscription&&!kuroPushSubscriptionUsesPublicKey(subscription,publicKey)){
+      await kuroPushSubscriptionRequest('DELETE',accessToken,{endpoint:subscription.endpoint});
+      await subscription.unsubscribe();
+      subscription=null;
     }
-    const response=await fetch(KURO_PUSH_ENDPOINT,{
-      method:'POST',credentials:'omit',cache:'no-store',
-      headers:{'Authorization':'Bearer '+accessToken,'Content-Type':'application/json','Accept':'application/json'},
-      body:JSON.stringify({action:'upsert',subscription:{...subscription.toJSON(),origin:window.location.origin}})
+    if(!subscription){
+      subscription=await registration.pushManager.subscribe({
+        userVisibleOnly:true,
+        applicationServerKey:kuroPushDecodeKey(publicKey)
+      });
+    }
+    await kuroPushSubscriptionRequest('POST',accessToken,{
+      userId,
+      endpoint:subscription.endpoint,
+      subscription:{...subscription.toJSON(),origin:window.location.origin}
     });
-    const data=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(data.error&&data.error.message||'この端末を通知先に登録できませんでした。');
     if(status)status.textContent='この端末のプッシュ通知は有効です';
     toast('プッシュ通知を有効にしました');
-  }catch(error){console.error('KURO push enable failed:',error);toast(error.message||'プッシュ通知を有効にできませんでした')}
-  finally{if(button)button.disabled=false;if(settingsButton)settingsButton.disabled=false;await refreshKuroPushStatus()}
+  }catch(error){
+    console.error('KURO push enable failed:',error);
+    toast(error.message||'プッシュ通知を有効にできませんでした');
+  }finally{
+    if(button)button.disabled=false;
+    if(settingsButton)settingsButton.disabled=false;
+    await refreshKuroPushStatus();
+  }
 }
 async function disableKuroPush(){
   const button=$('#kuro-push-disable');
@@ -8424,27 +8500,37 @@ async function disableKuroPush(){
     const subscription=registration&&registration.pushManager?await registration.pushManager.getSubscription():null;
     if(subscription){
       const accessToken=await kuroPushAccessToken();
-      const response=await fetch(KURO_PUSH_ENDPOINT,{
-        method:'POST',credentials:'omit',cache:'no-store',
-        headers:{'Authorization':'Bearer '+accessToken,'Content-Type':'application/json','Accept':'application/json'},
-        body:JSON.stringify({action:'delete',endpoint:subscription.endpoint})
-      });
-      const data=await response.json().catch(()=>({}));
-      if(!response.ok)throw new Error(data.error&&data.error.message||'通知登録を解除できませんでした。');
+      await kuroPushSubscriptionRequest('DELETE',accessToken,{endpoint:subscription.endpoint});
       await subscription.unsubscribe();
     }
     toast('この端末のプッシュ通知を無効にしました');
-  }catch(error){console.error('KURO push disable failed:',error);toast(error.message||'通知を無効にできませんでした')}
-  finally{await refreshKuroPushStatus()}
+  }catch(error){
+    console.error('KURO push disable failed:',error);
+    toast(error.message||'通知を無効にできませんでした');
+  }finally{
+    await refreshKuroPushStatus();
+  }
 }
 async function testKuroPush(){
-  const button=$('#kuro-push-test');if(button)button.disabled=true;
+  const button=$('#kuro-push-test');
+  if(button)button.disabled=true;
   try{
     const result=await sendKuroPushEvent({type:'test'});
-    if(result&&result.sent>0)toast('テスト通知を送信しました');
-    else toast('通知先が見つかりません。先にこの端末の通知を有効にしてください。');
-  }catch(error){console.error('KURO push test failed:',error);toast(error.message||'テスト通知を送信できませんでした')}
-  finally{await refreshKuroPushStatus()}
+    const sent=Number(result&&result.sent)||0;
+    const registered=Number(result&&result.registered)||0;
+    const failureCodes=Array.isArray(result&&result.failures)
+      ? [...new Set(result.failures.map(item=>Number(item&&item.statusCode)||0).filter(Boolean))]
+      : [];
+    console.info('KURO push test result',{sent,registered,failures:Number(result&&result.failures&&result.failures.length)||0,failureStatusCodes:failureCodes,skipped:result&&result.skipped||null});
+    if(sent>0)toast('テスト通知を送信しました（'+sent+'/'+registered+'台）');
+    else if(registered>0)toast('通知先は登録済みですが送信できませんでした'+(failureCodes.length?'（HTTP '+failureCodes.join(', ')+ '）':'。'));
+    else toast('通知先が見つかりません。通知を利用する端末で再登録してください。');
+  }catch(error){
+    console.error('KURO push test failed:',error);
+    toast(error.message||'テスト通知を送信できませんでした');
+  }finally{
+    await refreshKuroPushStatus();
+  }
 }
 $('#kuro-push-enable')?.addEventListener('click',enableKuroPush);
 $('#settings-push-enable')?.addEventListener('click',enableKuroPush);

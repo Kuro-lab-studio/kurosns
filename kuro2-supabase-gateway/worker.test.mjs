@@ -161,7 +161,11 @@ test("PC and mobile frontends build the correct host-specific Supabase proxy URL
       match[0]
     ].join("\n");
     assert.doesNotThrow(() => new vm.Script(checkable), path + " Supabase fetch adapter must be valid JavaScript");
-    assert.ok(html.includes("return SUPABASE_PROXY_BASE+imageUrl.pathname+imageUrl.search;"), path + " avatars must use the selected proxy");
+    if (path === "kuro-sns.html") {
+      assert.ok(html.includes("return API_BASE+'/supabase-proxy'+storagePath+imageUrl.search;"), path + " avatars must use the selected proxy");
+    } else {
+      assert.ok(html.includes("return SUPABASE_PROXY_BASE+storagePath+imageUrl.search;"), path + " avatars must use the selected proxy");
+    }
     assert.ok(html.includes("fetch(SUPABASE_PROXY_BASE+'/functions/v1/username-auth'"), path + " username auth must use the selected proxy");
     assert.ok(html.includes("fetch(SUPABASE_PROXY_BASE+'/auth/v1/logout'"), path + " logout must use the selected proxy");
     assert.ok(!html.includes("SUPABASE_PROXY_BASE'"), path + " must not contain malformed string concatenation");

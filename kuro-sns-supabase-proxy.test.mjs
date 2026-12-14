@@ -95,3 +95,81 @@ test("Proxy preflight advertises the headers required by supabase-js",async()=>{
   assert.match(allowed,/accept-profile/i);
   assert.match(allowed,/prefer/i);
 });
+
+
+test("push subscription writes use the authenticated Cloudflare Supabase proxy",async t=>{
+  const originalFetch=globalThis.fetch;
+  let captured;
+  globalThis.fetch=async(input,init={})=>{
+    captured={url:new URL(typeof input==="string"?input:input.url),headers:new Headers(init.headers),method:init.method,body:init.body};
+    return new Response(null,{status:204});
+  };
+  t.after(()=>{globalThis.fetch=originalFetch});
+  const response=await worker.fetch(new Request("https://worker.example/api/supabase-proxy/rest/v1/push_subscriptions?on_conflict=endpoint",{
+    method:"POST",
+    headers:{
+      origin:"https://kuro2.cc.cd",
+      authorization:"Bearer real-user-access-token",
+      apikey:"kuro-sns-cloudflare-proxy",
+      "content-type":"application/json",
+      prefer:"resolution=merge-duplicates,return=minimal"
+    },
+    body:JSON.stringify({user_id:"11111111-1111-4111-8111-111111111111",endpoint:"https://push.example/sub"})
+  }),{
+    ...env,
+    ALLOWED_ORIGIN:"https://kurosns.cc.cd,https://kuro2.cc.cd"
+  });
+  assert.equal(response.status,204);
+  assert.equal(captured.url.origin,env.SUPABASE_URL);
+  assert.equal(captured.url.pathname,"/rest/v1/push_subscriptions");
+  assert.equal(captured.headers.get("origin"),"https://kuro2.cc.cd");
+  assert.equal(captured.headers.get("authorization"),"Bearer real-user-access-token");
+  assert.equal(captured.headers.get("apikey"),env.SUPABASE_ANON_KEY);
+  assert.match(captured.headers.get("prefer"),/resolution=merge-duplicates/);
+});
+
+test("send-chat-push GET and POST requests are proxied only for approved origins",async t=>{
+  const originalFetch=globalThis.fetch;
+  const calls=[];
+  globalThis.fetch=async(input,init={})=>{
+    const url=new URL(typeof input==="string"?input:input.url);
+    calls.push({url,headers:new Headers(init.headers),method:init.method});
+    return json(init.method==="GET"?{publicKey:"test-vapid-public-key"}:{sent:1,registered:1});
+  };
+  t.after(()=>{globalThis.fetch=originalFetch});
+  const pushEnv={...env,ALLOWED_ORIGIN:"https://kurosns.cc.cd,https://kuro2.cc.cd"};
+  const get=await worker.fetch(new Request("https://worker.example/api/supabase-proxy/functions/v1/send-chat-push",{
+    headers:{origin:"https://kuro2.cc.cd",apikey:"kuro-sns-cloudflare-proxy"}
+  }),pushEnv);
+  assert.equal(get.status,200);
+  assert.deepEqual(await get.json(),{publicKey:"test-vapid-public-key"});
+  assert.equal(calls[0].url.pathname,"/functions/v1/send-chat-push");
+  assert.equal(calls[0].headers.get("origin"),"https://kuro2.cc.cd");
+  assert.equal(calls[0].headers.get("apikey"),env.SUPABASE_ANON_KEY);
+
+  const post=await worker.fetch(new Request("https://worker.example/api/supabase-proxy/functions/v1/send-chat-push",{
+    method:"POST",
+    headers:{origin:"https://kurosns.cc.cd",authorization:"Bearer real-user-access-token",apikey:"kuro-sns-cloudflare-proxy","content-type":"application/json"},
+    body:JSON.stringify({type:"test"})
+  }),pushEnv);
+  assert.equal(post.status,200);
+  assert.equal(calls[1].method,"POST");
+  assert.equal(calls[1].headers.get("authorization"),"Bearer real-user-access-token");
+  assert.equal(calls[1].headers.get("origin"),"https://kurosns.cc.cd");
+
+  const blocked=await worker.fetch(new Request("https://worker.example/api/supabase-proxy/functions/v1/send-chat-push",{
+    method:"POST",headers:{origin:"https://untrusted.example","content-type":"application/json"},body:"{}"
+  }),pushEnv);
+  assert.equal(blocked.status,403);
+});
+
+test("push proxy does not expose subscription reads or arbitrary Edge Function methods",async()=>{
+  const blockedSubscriptions=await worker.fetch(new Request("https://worker.example/api/supabase-proxy/rest/v1/push_subscriptions?select=*",{
+    headers:{origin:"https://kurolab.cc.cd"}
+  }),env);
+  assert.equal(blockedSubscriptions.status,404);
+  const blockedMethod=await worker.fetch(new Request("https://worker.example/api/supabase-proxy/functions/v1/send-chat-push",{
+    method:"PUT",headers:{origin:"https://kurolab.cc.cd","content-type":"application/json"},body:"{}"
+  }),env);
+  assert.equal(blockedMethod.status,404);
+});

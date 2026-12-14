@@ -1,20 +1,40 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
 const now=()=>Date.now(), id=()=>crypto.randomUUID();
 const KURO_STICKER_IDS=new Set(["joy","love","sad","surprise","angry","sleep","ok","clap","heart","sorry","fire","party"]);
-async function normalizeSticker(value){
+function stickerAssetUrl(value){
+ const raw=String(value||"");
+ try{
+  const parsed=new URL(raw);
+  if(parsed.origin!=="https://cprvpphlfpmiegjiutjn.supabase.co"||!parsed.pathname.startsWith("/storage/v1/object/public/kuro-store-assets/stickers/"))return "";
+  return parsed.href;
+ }catch{return "";}
+}
+async function getPublicStickerPacks(env){
+ if(!env.DB_SOCIAL)return [];
+ const rows=await all(stmt(env.DB_SOCIAL,"SELECT id,name,description,stickers_json FROM kuro_sns_sticker_packs WHERE is_published=1 ORDER BY sort_order ASC,updated_at DESC"));
+ return rows.map(row=>{
+  let stickers=[];
+  try{stickers=typeof row.stickers_json==="string"?JSON.parse(row.stickers_json):(row.stickers_json||[]);}catch{}
+  const normalized=(Array.isArray(stickers)?stickers:[]).map(item=>{
+   const imageUrl=stickerAssetUrl(item?.imageUrl);
+   if(!imageUrl||!item?.id||!item?.name)return null;
+   return{id:String(item.id),name:String(item.name).slice(0,60),imageUrl,sortOrder:Number(item.sortOrder)||0};
+  }).filter(Boolean);
+  return{id:String(row.id),name:String(row.name||""),description:String(row.description||""),stickers:normalized};
+ }).filter(pack=>pack.id&&pack.name&&pack.stickers.length);
+}
+async function normalizeSticker(value,env){
  const stickerId=typeof value==="string"?value:(value&&typeof value==="object"?String(value.id||""):"");
  if(KURO_STICKER_IDS.has(stickerId))return{id:stickerId};
  if(!value||typeof value!=="object"||stickerId!=="custom")return null;
  const packId=String(value.packId||""),customStickerId=String(value.stickerId||"");
  const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
  if(!uuidPattern.test(packId)||!uuidPattern.test(customStickerId))return null;
- const response=await fetch("https://kurolab.cc.cd/api/kuro-economy/public-stickers",{headers:{accept:"application/json"}});
- if(!response.ok)throw new Error("公開スタンプを確認できませんでした。");
- const data=await response.json().catch(()=>({})),packs=Array.isArray(data?.packs)?data.packs:[];
- const pack=packs.find(item=>String(item.id)===packId);
- const sticker=pack&&Array.isArray(pack.stickers)?pack.stickers.find(item=>String(item.id)===customStickerId):null;
- if(!sticker||typeof sticker.imageUrl!=="string"||!sticker.imageUrl.startsWith("https://cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/"))return null;
- return{id:"custom",packId,stickerId:customStickerId,name:String(sticker.name||"スタンプ").slice(0,30),imageUrl:sticker.imageUrl};
+ const packs=await getPublicStickerPacks(env);
+ const pack=packs.find(item=>item.id===packId);
+ const sticker=pack?.stickers.find(item=>item.id===customStickerId);
+ if(!sticker)return null;
+ return{id:"custom",packId,stickerId:customStickerId,name:sticker.name.slice(0,30),imageUrl:sticker.imageUrl};
 }
 
 const clientMessageId=value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value||""))?String(value):id();
@@ -412,7 +432,6 @@ async function saveNotificationSettings(env,userId,value){
  await run(stmt(env.DB_SOCIAL,"INSERT INTO notification_preferences(user_id,preferences_json,muted_words_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET preferences_json=excluded.preferences_json,muted_words_json=excluded.muted_words_json,updated_at=excluded.updated_at",userId,JSON.stringify(settings.notificationPrefs),JSON.stringify(settings.mutedWords),now()));
  return settings;
 }
-const KURO_LAB_NOTIFICATION_URL="https://kurolab.cc.cd/api/kuro-sns-notifications";
 async function hmacSha256Hex(secret,value){
  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
  const signature=new Uint8Array(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(value)));
@@ -423,90 +442,6 @@ function safeHexEqual(left,right){
  let diff=0;for(let i=0;i<left.length;i++)diff|=left.charCodeAt(i)^right.charCodeAt(i);
  return diff===0;
 }
-async function syncNotificationToKuroLab(env,notification,extra={}){
- const secret=String(env.KURO_SNS_NOTIFICATION_SECRET||"");
- if(!secret){console.warn("[kuro-sns-worker] KURO LAB notification bridge secret is not configured");return false;}
- const type=notification.kind==="dm"?"message":notification.kind;
- if(!["follow","like","reply","quote","message","mention","community"].includes(type))return false;
- const details={};
- const fields={post_id:extra.postId||extra.post_id,comment_id:extra.commentId||extra.comment_id,parent_reply_id:extra.parentReplyId||extra.parent_reply_id,conversation_id:extra.conversationId||extra.conversation_id,story_id:extra.storyId||extra.story_id,channel_id:extra.channelId||extra.channel_id,community_id:extra.communityId||extra.community_id};
- for(const [key,value] of Object.entries(fields))if(PROFILE_UUID.test(String(value||"")))details[key]=String(value);
- const conversationId=PROFILE_UUID.test(String(extra.conversationId||""))?String(extra.conversationId):"";
- const groupId=PROFILE_UUID.test(String(extra.groupId||""))?String(extra.groupId):(extra.group&&conversationId?conversationId:null);
- const messageId=PROFILE_UUID.test(String(extra.messageId||""))?String(extra.messageId):null;
- const payload={action:"notification",notification:{id:notification.id,recipient_id:notification.user_id,actor_id:notification.actor_id,type,created_at:new Date(notification.created_at||Date.now()).toISOString(),group_id:groupId,message_id:messageId,notification_details:details}};
- const raw=JSON.stringify(payload),timestamp=String(Date.now());
- let lastError=null;
- for(let attempt=0;attempt<2;attempt++){
-  try{
-   const signature=await hmacSha256Hex(secret,timestamp+"."+raw);
-   const response=await fetch(KURO_LAB_NOTIFICATION_URL,{method:"POST",headers:{"content-type":"application/json","x-kuro-sns-timestamp":timestamp,"x-kuro-sns-signature":signature},body:raw,signal:AbortSignal.timeout(3500)});
-   if(response.ok)return true;
-   lastError=new Error("HTTP "+response.status);
-   if(response.status>=400&&response.status<500)break;
-  }catch(error){lastError=error;}
- }
- console.warn("[kuro-sns-worker] KURO LAB notification bridge failed",{notificationId:notification.id,error:String(lastError&&lastError.message||lastError)});
- return false;
-}
-async function syncKuroLabNotificationReads(env,userId,notificationIds=[]){
- const secret=String(env.KURO_SNS_NOTIFICATION_SECRET||"");
- if(!secret)return false;
- const ids=[...new Set((notificationIds||[]).map(value=>String(value||"")).filter(value=>PROFILE_UUID.test(value)))];
- if(!PROFILE_UUID.test(String(userId||""))||!ids.length)return true;
- let complete=true;
- for(let offset=0;offset<ids.length;offset+=200){
-  const batch=ids.slice(offset,offset+200),raw=JSON.stringify({action:"read",user_id:String(userId),ids:batch}),timestamp=String(Date.now());
-  let synced=false,lastError=null;
-  for(let attempt=0;attempt<2&&!synced;attempt++){
-   try{
-    const signature=await hmacSha256Hex(secret,timestamp+"."+raw);
-    const response=await fetch(KURO_LAB_NOTIFICATION_URL,{method:"POST",headers:{"content-type":"application/json","x-kuro-sns-timestamp":timestamp,"x-kuro-sns-signature":signature},body:raw,signal:AbortSignal.timeout(3500)});
-    if(response.ok){synced=true;break;}
-    lastError=new Error("HTTP "+response.status);
-    if(response.status>=400&&response.status<500)break;
-   }catch(error){lastError=error;}
-  }
-  if(!synced){
-   complete=false;
-   console.warn("[kuro-sns-worker] KURO LAB notification read sync failed",{userId,notificationCount:batch.length,error:String(lastError&&lastError.message||lastError)});
-  }
- }
- return complete;
-}
-async function handleKuroLabReadSync(request,env){
- if(request.method!=="POST")return bad("POST required",405);
- const secret=String(env.KURO_SNS_NOTIFICATION_SECRET||"");
- if(!secret)return bad("Notification bridge is not configured",503);
- const raw=await request.text();
- if(new TextEncoder().encode(raw).byteLength>16384)return bad("Request too large",413);
- const timestamp=String(request.headers.get("x-kuro-sns-timestamp")||"");
- const signature=String(request.headers.get("x-kuro-sns-signature")||"").toLowerCase();
- const timestampNumber=Number(timestamp);
- if(!/^[0-9]{10,16}$/.test(timestamp)||!Number.isFinite(timestampNumber)||Math.abs(Date.now()-timestampNumber)>300000)return bad("Invalid bridge timestamp",401);
- const expected=await hmacSha256Hex(secret,timestamp+"."+raw);
- if(!/^[a-f0-9]{64}$/.test(signature)||!safeHexEqual(signature,expected))return bad("Invalid bridge signature",401);
- let input;
- try{input=raw?JSON.parse(raw):{};}catch{return bad("Invalid JSON body",400);}
- if(!input||typeof input!=="object"||Array.isArray(input))return bad("Invalid JSON body",400);
- const db=env.DB_SOCIAL;
- if(!db||typeof db.prepare!=="function")return bad("Notification database unavailable",503);
- const userId=String(input.user_id||"");
- if(!PROFILE_UUID.test(userId))return bad("Invalid notification user",400);
- const action=String(input.action||"");
- if(action==="read"){
-  const ids=Array.isArray(input.ids)?[...new Set(input.ids.filter(value=>PROFILE_UUID.test(String(value||""))).map(String))]:[];
-  if(!ids.length||ids.length>200)return bad("Invalid notification IDs",400);
-  const placeholders=ids.map(()=>"?").join(",");
-  await run(stmt(db,"UPDATE notifications SET read_at=? WHERE user_id=? AND id IN ("+placeholders+") AND read_at IS NULL",now(),userId,...ids));
-  return json({ok:true});
- }
- if(action==="read_all"){
-  await run(stmt(db,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL",now(),userId));
-  return json({ok:true});
- }
- return bad("Unsupported bridge action",400);
-}
 async function notify(env,userId,actorId,kind,text,extra={}){
  if(!userId||!actorId||userId===actorId)return null;
  if(await blocked(env,actorId,userId))return null;
@@ -514,7 +449,6 @@ async function notify(env,userId,actorId,kind,text,extra={}){
  const notification={id:id(),user_id:userId,actor_id:actorId,kind,body:text,payload:JSON.stringify(extra),created_at:now()};
  await run(stmt(env.DB_SOCIAL,"INSERT INTO notifications(id,user_id,actor_id,kind,body,payload,created_at) VALUES(?,?,?,?,?,?,?)",notification.id,userId,actorId,kind,text,notification.payload,notification.created_at));
  await broadcast(env,userId,{type:"notification",notification:{id:notification.id,kind,text,ts:notification.created_at,...extra}});
- await syncNotificationToKuroLab(env,notification,extra);
  return notification;
 }
 async function notifyMentions(env,actor,text,extra={},skipIds=[],allowIds=null){
@@ -610,21 +544,7 @@ async function handleInternalMarketNews(request,env){
  if(new TextEncoder().encode(raw).byteLength>12000)return bad("Request too large",413);
  const supplied=String(request.headers.get("x-kuro-market-signature")||"").toLowerCase();
  const validSignatures=await Promise.all(secrets.map(secret=>hmacSha256Hex(secret,"kuro-market-news:v1\n"+timestamp+"\n"+raw)));
- if(!validSignatures.some(expected=>safeHexEqual(expected,supplied))){
-  let verificationResponse;
-  try{
-   verificationResponse=await fetch("https://kurolab.cc.cd/api/kuro-market/internal/verify-market-news",{
-    method:"POST",
-    headers:{"content-type":"application/json","x-kuro-market-timestamp":timestamp,"x-kuro-market-signature":supplied},
-    body:raw,
-    signal:AbortSignal.timeout(5000)
-   });
-  }catch{return bad("Market News署名検証サービスに接続できません",503);}
-  const verification=await parse(verificationResponse);
-  if(!verificationResponse.ok||verification?.ok!==true){
-   return bad(verificationResponse.status===401?"Invalid Market News signature":"Market News署名検証サービスが利用できません",verificationResponse.status===401?401:503);
-  }
- }
+ if(!validSignatures.some(expected=>safeHexEqual(expected,supplied)))return bad("Invalid Market News signature",401);
  let article;
  try{article=JSON.parse(raw)}catch{return bad("Invalid JSON",400)}
 
@@ -796,10 +716,7 @@ async function route(request,env,u){
  if(p==="/internal/market-news")return handleInternalMarketNews(request,env);
  if(p==="/health")return json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"});
  if(p==="/stickers"&&m==="GET"){
-  const response=await fetch("https://kurolab.cc.cd/api/kuro-economy/public-stickers",{headers:{accept:"application/json"}});
-  if(!response.ok)return bad("公開スタンプを読み込めませんでした",502);
-  const data=await response.json().catch(()=>({}));
-  return json({packs:Array.isArray(data?.packs)?data.packs:[]});
+  return json({packs:await getPublicStickerPacks(env),source:"kuro-sns-social"});
  }
  if(p==="/me"&&m==="GET"){await ensureOfficialCommunity(env,u._accessToken,u.id);return json(profile(u));}
  if(p==="/me"&&m==="PATCH"){
@@ -1445,7 +1362,7 @@ async function route(request,env,u){
   return json({items,next});
  }
  if(x&&m==="POST"){
-  const b=await body(request),mid=clientMessageId(b.clientId),ts=now(),messageText=String(b.text||"").slice(0,5000),media=normalizeChatMedia(b),sticker=await normalizeSticker(b.sticker);
+  const b=await body(request),mid=clientMessageId(b.clientId),ts=now(),messageText=String(b.text||"").slice(0,5000),media=normalizeChatMedia(b),sticker=await normalizeSticker(b.sticker,env);
   if(!messageText&&!media.length&&!sticker)return bad("文章、メディア、またはスタンプを追加してください",400);
   const direct=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id));
   if(direct){
@@ -1524,7 +1441,6 @@ async function route(request,env,u){
   if(!direct&&!group)return bad("会話に参加していません",403);
   if(!env.DB_SOCIAL)return bad("通知データベースに接続できません",503);
   const updatedNotifications=await all(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND kind='dm' AND read_at IS NULL AND json_valid(payload)=1 AND json_extract(payload,'$.conversationId')=? RETURNING id",now(),u.id,x[1]));
-  await syncKuroLabNotificationReads(env,u.id,updatedNotifications.map(row=>row.id));
   return json({ok:true,updated:updatedNotifications.length});
  }
  if(p==="/groups"&&m==="POST"){
@@ -1946,7 +1862,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   if(perms.sendMessages===false)return bad("送信権限がありません",403);
   const b=await body(request),mid=clientMessageId(b.clientId),ts=now(),messageText=String(b.text||"").slice(0,5000),media=normalizeChatMedia(b);
   const replyInfo=b.replyTo&&typeof b.replyTo==="object"?b.replyTo:null,replyId=replyInfo?String(replyInfo.id||""):String(b.replyTo||"");
-  const sticker=await normalizeSticker(b.sticker);
+  const sticker=await normalizeSticker(b.sticker,env);
   if(!messageText&&!media.length&&!sticker&&!b.pollId&&!b.eventId)return bad("文章、メディア、またはスタンプを追加してください",400);
   const payload={replyTo:replyInfo,forwardedFrom:b.forwardedFrom||null,sticker};
   if(b.pollId)payload.pollId=String(b.pollId);if(b.eventId)payload.eventId=String(b.eventId);
@@ -2077,15 +1993,8 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   return json(after?{items,next}:items);
  }
  if(p==="/notifications/read"&&m==="POST"){
-  // Synchronize every notification ID before changing local read state. The bridge
-  // is idempotent and batches IDs, so retries can safely repair partial outages.
-  const rows=await all(stmt(env.DB_SOCIAL,"SELECT id FROM notifications WHERE user_id=? ORDER BY created_at DESC",u.id));
-  const notificationIds=[...new Set(rows.map(row=>String(row.id||"")).filter(value=>PROFILE_UUID.test(value)))];
-  if(notificationIds.length&&!await syncKuroLabNotificationReads(env,u.id,notificationIds)){
-   return bad("KURO LABへの通知既読同期に失敗しました。再度お試しください。",503);
-  }
-  await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL",now(),u.id));
-  return json({ok:true,updated:notificationIds.length});
+  const updated=await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL",now(),u.id));
+  return json({ok:true,updated:Number(updated?.meta?.changes)||0});
  }
  x=p.match(/^\/notifications\/([^/]+)\/read$/);
  if(x&&m==="POST"){
@@ -2093,11 +2002,6 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   if(!PROFILE_UUID.test(notificationId))return bad("通知IDが正しくありません",400);
   const owned=await first(stmt(env.DB_SOCIAL,"SELECT id FROM notifications WHERE id=? AND user_id=? LIMIT 1",notificationId,u.id));
   if(!owned)return bad("通知が見つかりません",404);
-  // Send the signed read receipt first. If KURO LAB is unavailable, keep this
-  // notification unread locally so the user can retry instead of splitting state.
-  if(!await syncKuroLabNotificationReads(env,u.id,[notificationId])){
-   return bad("KURO LABへの通知既読同期に失敗しました。再度お試しください。",503);
-  }
   await run(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE id=? AND user_id=? AND read_at IS NULL",now(),notificationId,u.id));
   return json({ok:true,updated:1});
  }
@@ -2299,7 +2203,6 @@ export default {async fetch(request,env){
   if(url.pathname==="/api/auth-gate")return cors(await handleAuthGate(request,env),request,env);
   if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"}),request,env);
   if(url.pathname==="/api/internal/market-news")return cors(await handleInternalMarketNews(request,env),request,env);
-  if(url.pathname==="/api/notifications/read-sync")return cors(await handleKuroLabReadSync(request,env),request,env);
   if(url.pathname==="/api/admin/user-social-stats")return cors(await handleKuroAdminUserSocialStats(request,env),request,env);
   const publicProfileMatch=url.pathname.match(/^\/api\/public\/users\/([^/]+)$/);
   if(publicProfileMatch&&request.method==="GET"){

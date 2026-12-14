@@ -309,7 +309,9 @@ async function handleSupabaseProxy(request,env){
  const authRoute=/^\/auth\/v1\/[A-Za-z0-9/_-]+$/.test(path);
  const profileRoute=path==="/rest/v1/profiles"&&["GET","POST","PATCH"].includes(method);
  const usernameAuthRoute=path==="/functions/v1/username-auth"&&method==="POST";
- if(!(authRoute&&["GET","POST","PUT","PATCH","DELETE"].includes(method))&&!profileRoute&&!usernameAuthRoute&&!avatarUploadRoute&&!avatarPublicReadRoute)return bad("Supabase proxy route is not allowed",404);
+ const pushSubscriptionsRoute=path==="/rest/v1/push_subscriptions"&&["POST","DELETE"].includes(method);
+ const sendChatPushRoute=path==="/functions/v1/send-chat-push"&&["GET","POST"].includes(method);
+ if(!(authRoute&&["GET","POST","PUT","PATCH","DELETE"].includes(method))&&!profileRoute&&!usernameAuthRoute&&!pushSubscriptionsRoute&&!sendChatPushRoute&&!avatarUploadRoute&&!avatarPublicReadRoute)return bad("Supabase proxy route is not allowed",404);
  const headers=new Headers();
  for(const name of ["accept","content-type","prefer","range","x-client-info","x-supabase-api-version","accept-profile","content-profile","cache-control","x-upsert","x-file-size","x-metadata"]){
   const value=request.headers.get(name);if(value)headers.set(name,value);
@@ -591,6 +593,32 @@ async function pushSendToUsers(env,userIds,payload,ctx=null){
  if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return{ok:true,queued:true,recipients:ids.length}}
  return await task;
 }
+async function pushSendViaSupabase(env,user,event){
+ const base=String(env?.SUPABASE_URL||"").replace(/\/+$/,"");
+ const anon=String(env?.SUPABASE_ANON_KEY||"");
+ const accessToken=String(user?._accessToken||"");
+ if(!base||!anon||!accessToken)return{ok:false,sent:0,registered:0,error:"Supabase push bridge is not configured"};
+ try{
+  const response=await fetch(base+"/functions/v1/send-chat-push",{
+   method:"POST",
+   headers:{
+    "authorization":"Bearer "+accessToken,
+    "apikey":anon,
+    "content-type":"application/json",
+    "accept":"application/json"
+   },
+   body:JSON.stringify(event||{}),
+   signal:AbortSignal.timeout(12000)
+  });
+  const raw=await response.text();
+  let data={};try{data=raw?JSON.parse(raw):{}}catch(_){}
+  if(!response.ok)return{...data,ok:false,status:response.status,error:data.error||"Supabase push delivery failed"};
+  return{...data,ok:Number(data.sent||0)>0||data.ok===true};
+ }catch(error){
+  console.warn("[kuro-sns-push] Supabase push bridge failed",String(error?.message||error).slice(0,160));
+  return{ok:false,sent:0,registered:0,error:String(error?.message||error).slice(0,160)};
+ }
+}
 async function handlePushSubscriptionRoute(request,env,user,p,m){
  const origin=normalizeOrigin(request.headers.get("origin"));
  if(!origin||!allowedOrigins(env).has(origin))return bad("Origin not allowed",403);
@@ -863,23 +891,30 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
   const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+memberId));
   await stub.fetch("https://internal/publish",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(event)});
  }));
- // Push is sent directly by this SNS Worker to subscriptions saved in its own D1 database.
- let pushResult={ok:true,sent:0,registered:0,skipped:"not_attempted"};
+ // Keep browser subscriptions in Supabase and send call pushes through the
+ // authenticated Edge Function used by DM/group notifications.
+ let pushResult={ok:false,sent:0,registered:0,skipped:"not_attempted"};
  try{
+  const allowedRecipients=[];
   if(signalType==="invite"){
-   const allowedRecipients=[];
-   for(const memberId of recipients)if(await notificationAllowed(env,memberId,"dm",user.name+"さんから着信があります"))allowedRecipients.push(memberId);
-   pushResult=await pushSendToUsers(env,allowedRecipients,{
-    title:String(user.name||user.handle||"KURO SNSユーザー").slice(0,60)+"さんから着信",
-    body:mode==="video"?"ビデオ通話の着信があります":"音声通話の着信があります",
-    tag:"kuro-call-"+callId,requireInteraction:true,callId,conversationType,conversationId
-   },ctx);
+   for(const memberId of recipients){
+    if(await notificationAllowed(env,memberId,"dm",user.name+"さんから着信があります"))allowedRecipients.push(memberId);
+   }
   }else{
-   pushResult=await pushSendToUsers(env,recipients,{title:"KURO SNS",body:"",closeTag:"kuro-call-"+callId,tag:"kuro-call-clear-"+callId},ctx);
+   allowedRecipients.push(...recipients);
   }
+  pushResult=await pushSendViaSupabase(env,user,{
+   type:signalType==="invite"?"call_invite":"call_clear",
+   senderId:String(user.id),
+   callId,conversationId,conversationType,mode,
+   fromName:String(user.name||user.handle||"KURO SNSユーザー").slice(0,60),
+   fromAvatar:String(user.avatar||"").slice(0,2048),
+   fromAgoraUid:uid,
+   allowedRecipientIds:allowedRecipients
+  });
  }catch(error){
   pushResult={ok:false,error:String(error?.message||error).slice(0,160)};
-  console.warn("[kuro-sns-call] native push delivery failed",pushResult);
+  console.warn("[kuro-sns-call] Supabase push delivery failed",pushResult);
  }
  return json({ok:true,notified:recipients.length,push:pushResult});
 }

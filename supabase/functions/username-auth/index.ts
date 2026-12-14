@@ -4,6 +4,7 @@ const ALLOWED_ORIGINS = new Set([
   "https://kurolab.cc.cd",
   "https://kurosns.cc.cd",
   "https://www.kurosns.cc.cd",
+  "https://kuro2.cc.cd",
   "https://www.kurolab.cc.cd",
   "https://admin.kurolab.cc.cd",
   "https://kurogamesmaker.github.io",

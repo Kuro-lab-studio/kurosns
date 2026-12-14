@@ -140,3 +140,54 @@ test("Supabase username-auth explicitly allows the second KURO SNS public domain
   assert.ok(source.includes('origin !== "https://kuro2.cc.cd"'), "kuro2 must pass the clientApp-specific origin gate");
   assert.ok(source.includes('if (origin && !ALLOWED_ORIGINS.has(origin))'), "the general Edge Function allowlist must remain active");
 });
+
+test("same-origin Auth and profile GETs without Origin use Fetch Metadata", async t => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    calls.push({ url: new URL(typeof input === "string" ? input : input.url), headers: new Headers(init.headers) });
+    return json([]);
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const response = await worker.fetch(new Request(
+    "https://kuro2.cc.cd/supabase-proxy/rest/v1/profiles?select=id,username",
+    { headers: { "sec-fetch-site": "same-origin", authorization: "Bearer user-jwt" } }
+  ), env);
+
+  assert.equal(response.status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url.pathname, "/rest/v1/profiles");
+  assert.equal(calls[0].headers.get("authorization"), "Bearer user-jwt");
+
+  const crossSite = await worker.fetch(new Request(
+    "https://kuro2.cc.cd/supabase-proxy/rest/v1/profiles?select=id,username",
+    { headers: { "sec-fetch-site": "cross-site" } }
+  ), env);
+
+  assert.equal(crossSite.status, 403);
+  assert.equal(calls.length, 1);
+});
+
+test("same-origin GETs can fall back to a same-origin Referer when Fetch Metadata is absent", async t => {
+  const originalFetch = globalThis.fetch;
+  let callCount = 0;
+  globalThis.fetch = async () => {
+    callCount += 1;
+    return json({ id: "test-user" });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const allowed = await worker.fetch(new Request(
+    "https://kuro2.cc.cd/supabase-proxy/auth/v1/user",
+    { headers: { referer: "https://kuro2.cc.cd/profile" } }
+  ), env);
+  assert.equal(allowed.status, 200);
+
+  const blocked = await worker.fetch(new Request(
+    "https://kuro2.cc.cd/supabase-proxy/auth/v1/user",
+    { headers: { referer: "https://attacker.example/page" } }
+  ), env);
+  assert.equal(blocked.status, 403);
+  assert.equal(callCount, 1);
+});

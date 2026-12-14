@@ -63,7 +63,12 @@ export default {
       : method);
     if (!route) return jsonError("Supabase proxy route is not allowed", 404, origin);
 
-    if ((!origin || origin !== ALLOWED_ORIGIN) && !(route === "avatar-read" && !hasOrigin)) {
+    const fetchSite = String(request.headers.get("sec-fetch-site") || "").toLowerCase();
+    const referrerOrigin = normalizeOrigin(request.headers.get("referer"));
+    const sameOriginRead = !hasOrigin && ["GET", "HEAD"].includes(method) &&
+      (fetchSite === "same-origin" || referrerOrigin === ALLOWED_ORIGIN);
+    const publicAvatarRead = route === "avatar-read" && !hasOrigin;
+    if ((hasOrigin && origin !== ALLOWED_ORIGIN) || (!hasOrigin && !sameOriginRead && !publicAvatarRead)) {
       return jsonError("Origin not allowed", 403);
     }
     if (method === "OPTIONS") {

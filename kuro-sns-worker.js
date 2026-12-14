@@ -453,9 +453,9 @@ async function pushHkdfExpand(pseudorandomKey,info,length){
  return pushConcatBytes.apply(null,blocks).slice(0,length);
 }
 function pushGetVapidConfig(env){
- const publicKey=String(env?.VAPID_PUBLIC_KEY||"").trim();
+ const publicKey=String(env?.VAPID_PUBLIC_KEY||"BN3fQ4-nQyE5a60n8UY0VWvk-mjtyOnMcfq7UvT5sXSIZPuwzQi7D01Dit-EJiZeRx1Tb5k73P4a2Dad_MtaElw").trim();
  const privateKey=String(env?.VAPID_PRIVATE_KEY||"").trim();
- const subject=String(env?.VAPID_SUBJECT||"").trim();
+ const subject=String(env?.VAPID_SUBJECT||"mailto:admin@kurosns.cc.cd").trim();
  if(!publicKey||!privateKey||!subject)throw Object.assign(new Error("プッシュ通知のVAPID設定が不足しています"),{status:503});
  let subjectUrl,publicBytes,privateBytes;
  try{subjectUrl=new URL(subject);publicBytes=pushBase64UrlToBytes(publicKey);privateBytes=pushBase64UrlToBytes(privateKey)}
@@ -595,7 +595,8 @@ async function handlePushSubscriptionRoute(request,env,user,p,m){
  const origin=normalizeOrigin(request.headers.get("origin"));
  if(!origin||!allowedOrigins(env).has(origin))return bad("Origin not allowed",403);
  if(p==="/push/subscriptions"&&m==="POST"){
-  const input=await body(request),subscription=pushNormalizeSubscription(input.subscription,origin);
+  const input=await body(request);let subscription;
+  try{subscription=pushNormalizeSubscription(input.subscription,origin)}catch(error){return bad(String(error?.message||"通知登録データが正しくありません"),400)}
   const db=env.DB_SOCIAL;if(!db)return bad("通知データベースに接続できません",503);
   const current=await first(stmt(db,"SELECT COUNT(*) AS count FROM push_subscriptions WHERE user_id=?",user.id));
   const existing=await first(stmt(db,"SELECT id FROM push_subscriptions WHERE endpoint=? LIMIT 1",subscription.endpoint));
@@ -606,12 +607,14 @@ async function handlePushSubscriptionRoute(request,env,user,p,m){
   return json({ok:true,registered:true,origin});
  }
  if(p==="/push/subscriptions"&&m==="DELETE"){
-  const input=await body(request),endpoint=pushValidateEndpoint(input.endpoint);
+  const input=await body(request);let endpoint;
+  try{endpoint=pushValidateEndpoint(input.endpoint)}catch(error){return bad(String(error?.message||"通知登録先が正しくありません"),400)}
   const result=await run(stmt(env.DB_SOCIAL,"DELETE FROM push_subscriptions WHERE user_id=? AND endpoint=?",user.id,endpoint));
   return json({ok:true,deleted:Number(result?.meta?.changes||0)});
  }
  if(p==="/push/test"&&m==="POST"){
-  const input=await body(request),endpoint=pushValidateEndpoint(input.endpoint);
+  const input=await body(request);let endpoint;
+  try{endpoint=pushValidateEndpoint(input.endpoint)}catch(error){return bad(String(error?.message||"通知登録先が正しくありません"),400)}
   const result=await pushSendToUser(env,user.id,{
    title:"KURO SNS",body:"この端末のプッシュ通知テストです",tag:"kuro-push-test-"+Date.now(),suppressWhenActive:false
   },endpoint);

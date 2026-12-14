@@ -1830,6 +1830,13 @@ class FakeMarketNewsD1 {
    this.lastChanges=changed;
    return{success:true,meta:{changes:changed}};
   }
+  if(sql.includes("INSERT OR IGNORE INTO posts(")){
+   const [postId,authorId,body,payload]=args;
+   const changed=this.posts.has(postId)?0:1;
+   if(changed)this.posts.set(postId,{id:postId,author_id:authorId,body,payload});
+   this.lastChanges=changed;
+   return{success:true,meta:{changes:changed}};
+  }
   if(sql.includes("INSERT INTO posts(")&&sql.includes("WHERE changes()>0")){
    const changed=this.lastChanges>0?1:0;
    if(changed)this.posts.set(args[0],{id:args[0],author_id:args[1],body:args[2],payload:args[3]});
@@ -1840,6 +1847,10 @@ class FakeMarketNewsD1 {
  }
  async readFirst(sql,args){
   if(sql.includes("FROM market_news_deliveries"))return this.deliveries.get(args[0])||null;
+  if(sql.includes("FROM posts WHERE id=? AND author_id=?")){
+   const row=this.posts.get(args[0]);
+   return row&&row.author_id===args[1]?{id:row.id}:null;
+  }
   throw new Error("Unexpected Market News D1 read: "+sql);
  }
  async batch(statements){

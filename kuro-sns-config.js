@@ -1,7 +1,15 @@
 // KURO SNS production backend connection settings.
-// Supabase SDK URLs point to the Cloudflare Worker proxy; no Supabase host/key is exposed in the browser.
-window.KURO_SNS_CONFIG = Object.freeze({
-  apiBase: "https://api.kurosns.cc.cd/api",
-  supabaseUrl: "https://api.kurosns.cc.cd",
-  supabaseAnonKey: "kuro-sns-cloudflare-proxy"
-});
+(() => {
+  const host = String(window.location.hostname || "").toLowerCase();
+  const secondaryHost = host === "kuro2.cc.cd";
+  const apiOrigin = "https://api.kurosns.cc.cd";
+  const supabaseProxyBase = secondaryHost
+    ? window.location.origin + "/supabase-proxy"
+    : apiOrigin + "/api/supabase-proxy";
+  window.KURO_SNS_CONFIG = Object.freeze({
+    apiBase: apiOrigin + "/api",
+    supabaseUrl: secondaryHost ? window.location.origin : apiOrigin,
+    supabaseProxyBase,
+    supabaseAnonKey: "kuro-sns-cloudflare-proxy"
+  });
+})();

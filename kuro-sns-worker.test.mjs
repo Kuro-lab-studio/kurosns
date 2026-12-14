@@ -1872,7 +1872,7 @@ test("internal Market News route accepts the dedicated Market News bridge secret
  const socialDb=new FakeD1({firstValue:sql=>sql.includes("SELECT post_id,post_status FROM market_news_deliveries")?{post_id:"55555555-5555-4555-8555-555555555555",post_status:"pending"}:null});
  const response=await worker.fetch(new Request("https://example.test/api/internal/market-news",{
   method:"POST",headers:{"content-type":"application/json","x-kuro-market-timestamp":timestamp,"x-kuro-market-signature":signature},body:raw
- }),{KURO_MARKET_NEWS_SECRET:secret,KURO_SNS_NOTIFICATION_SECRET:"different-notification-secret",KURO_MARKET_NEWS_USER_ID:USER_ID,DB_POSTS:db,DB_SOCIAL:socialDb});
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,KURO_MARKET_NEWS_SECRET:secret,KURO_SNS_NOTIFICATION_SECRET:"different-notification-secret",KURO_MARKET_NEWS_USER_ID:USER_ID,DB_POSTS:db,DB_SOCIAL:socialDb});
  assert.equal(response.status,200);
  assert.equal((await response.json()).ok,true);
  assert.equal(db.posts.size,1);
@@ -1899,7 +1899,7 @@ test("internal Market News route creates one normal timeline post per published 
   const raw=JSON.stringify(article),timestamp=String(Date.now()),signature=await marketNewsSignature(secret,timestamp,raw);
   return worker.fetch(new Request("https://example.test/api/internal/market-news",{
    method:"POST",headers:{"content-type":"application/json","x-kuro-market-timestamp":timestamp,"x-kuro-market-signature":signature},body:raw
-  }),{KURO_MARKET_NEWS_SECRET:secret,KURO_MARKET_NEWS_USER_ID:USER_ID,DB_POSTS:db,DB_SOCIAL:socialDb});
+  }),{SUPABASE_URL,SUPABASE_ANON_KEY,KURO_MARKET_NEWS_SECRET:secret,KURO_MARKET_NEWS_USER_ID:USER_ID,DB_POSTS:db,DB_SOCIAL:socialDb});
  }
  const firstResponse=await publish(),firstBody=await firstResponse.json();
  assert.equal(firstResponse.status,200);

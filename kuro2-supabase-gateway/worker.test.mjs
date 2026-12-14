@@ -161,6 +161,8 @@ test("PC, legacy and mobile frontends use the dedicated KURO SNS Supabase proxy"
       match[0]
     ].join("\n");
     assert.doesNotThrow(() => new vm.Script(checkable), path + " Supabase fetch adapter must be valid JavaScript");
+    assert.ok(html.includes("const SUPABASE_PROXY_BASE = 'https://api.kurosns.cc.cd/api/supabase-proxy';"), path + " must hard-set the shared Worker proxy");
+    assert.ok(!html.includes("API_BASE+'/supabase-proxy"), path + " must not construct a same-origin proxy URL");
     assert.ok(html.includes("return SUPABASE_PROXY_BASE+storagePath+imageUrl.search;"), path + " avatars must use the canonical proxy");
     const authProxyBase = "fetch(SUPABASE_PROXY_BASE+'";
     assert.ok(html.includes(authProxyBase + "/functions/v1/username-auth'"), path + " username auth must use the selected proxy");

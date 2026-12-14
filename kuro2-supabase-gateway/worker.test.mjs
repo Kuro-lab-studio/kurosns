@@ -179,7 +179,7 @@ test("PC, legacy and mobile frontends use the domain-appropriate KURO SNS Supaba
     const checkable = [
       'const KURO_CONFIG = { supabaseProxyBase: "https://kuro2.cc.cd/api/supabase-proxy" };',
       'const API_BASE = "https://kuro2.cc.cd/api";',
-      "const SUPABASE_PROXY_BASE = String(KURO_CONFIG.supabaseProxyBase || (API_BASE + '/supabase-proxy')).replace(/\\\\/+$/,'');",
+      'const SUPABASE_PROXY_BASE = "https://kuro2.cc.cd/api/supabase-proxy";',
       match[0]
     ].join("\n");
     assert.doesNotThrow(() => new vm.Script(checkable), path + " Supabase fetch adapter must be valid JavaScript");

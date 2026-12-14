@@ -2089,7 +2089,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
 </section>
 </main></div>
 
-<script src="/kuro-sns-config.js?v=20261214-kuro2-api-route1"></script>
+<script src="/kuro-sns-config.js?v=20261214-push-proxy-canonical2"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
 
 <div class="kuro-call-overlay" id="kuroCallOverlay" role="dialog" aria-modal="true" aria-labelledby="kuroCallTitle" hidden>
@@ -2158,6 +2158,8 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
 const KURO_CONFIG = window.KURO_SNS_CONFIG || {};
 const API_BASE_RAW = String(KURO_CONFIG.apiBase || '/api');
 const API_BASE = API_BASE_RAW.endsWith('/') ? API_BASE_RAW.slice(0,-1) : API_BASE_RAW;
+// Route Supabase REST and Edge Functions through the dedicated KURO SNS Worker on both domains.
+const SUPABASE_PROXY_BASE = 'https://api.kurosns.cc.cd/api/supabase-proxy';
 const KURO_SUPABASE_URL_RAW = String(KURO_CONFIG.supabaseUrl || '');
 const KURO_SUPABASE_URL = KURO_SUPABASE_URL_RAW.endsWith('/') ? KURO_SUPABASE_URL_RAW.slice(0,-1) : KURO_SUPABASE_URL_RAW;
 const REMOTE_API_ENABLED = !!(KURO_CONFIG.apiBase && KURO_SUPABASE_URL && KURO_CONFIG.supabaseAnonKey);
@@ -2243,7 +2245,7 @@ function avatarImageSource(value){
       imageUrl.pathname.startsWith(legacyProxyPrefix+'/storage/v1/object/public/avatars/');
     const storagePath=isLegacyAvatar?imageUrl.pathname.slice(legacyProxyPrefix.length):imageUrl.pathname;
     if(((imageUrl.origin===supabaseOrigin||isProjectStorage)&&/^\/storage\/v1\/object\/public\/avatars\//i.test(storagePath))||isLegacyAvatar){
-      return API_BASE+'/supabase-proxy'+storagePath+imageUrl.search;
+      return SUPABASE_PROXY_BASE+storagePath+imageUrl.search;
     }
   }catch(_){}
   return safe;
@@ -2704,7 +2706,7 @@ const supabaseProxyFetch=async(input,init)=>{
   const source=new Request(input,init),sourceUrl=new URL(source.url);
   const proxyBase=new URL(KURO_SUPABASE_URL).pathname.replace(/\/$/,'');
   const relativePath=sourceUrl.pathname.startsWith(proxyBase)?sourceUrl.pathname.slice(proxyBase.length):sourceUrl.pathname;
-  const target=API_BASE+'/supabase-proxy'+relativePath+sourceUrl.search;
+  const target=SUPABASE_PROXY_BASE+relativePath+sourceUrl.search;
   const headers=new Headers(source.headers);
   const requestBody=['GET','HEAD'].includes(source.method)?undefined:await source.arrayBuffer();
   return fetch(target,{method:source.method,headers,body:requestBody,redirect:'manual'});

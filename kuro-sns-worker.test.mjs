@@ -1519,6 +1519,29 @@ test("legacy KUROLAB read-sync requests are not accepted as a public API",async(
  assert.equal(socialDb.calls.length,0);
 });
 
+test("internal push target verification only returns recipients for a message sent by the authenticated conversation member",async t=>{
+ mockSupabase(t);
+ const conversationId="11111111-1111-4111-8111-111111111112";
+ const messageId="11111111-1111-4111-8111-111111111114";
+ const dmDb=new FakeD1({
+  firstValue:sql=>sql.includes("SELECT id,sender_id,body,deleted_at FROM direct_messages")
+   ?{id:messageId,sender_id:USER_ID,body:"通知テストメッセージ",deleted_at:null}
+   :null,
+  allRows:sql=>sql.includes("SELECT user_id FROM direct_participants")
+   ?[{user_id:USER_ID},{user_id:PEER_ID}]
+   :[]
+ });
+ const response=await worker.fetch(new Request("https://api.kurosns.cc.cd/api/internal/push-targets",{
+  method:"POST",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({messageId,conversationId,conversationType:"dm"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,200);
+ const result=await response.json();
+ assert.equal(result.verified,true);
+ assert.deepEqual(result.recipientIds,[PEER_ID]);
+ assert.equal(result.message,"通知テストメッセージ");
+});
+
 test("call push recipients are resolved from SNS D1 call history",async t=>{
  mockSupabase(t);
  const callId="11111111-1111-4111-8111-111111111113";

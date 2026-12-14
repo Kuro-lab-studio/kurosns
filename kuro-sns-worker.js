@@ -192,7 +192,7 @@ function corsPreflight(request,env){
  return new Response(null,{status:204,headers:corsHeaders(request,env)});
 }
 function allowedOrigins(env){
- return new Set([...String(env.ALLOWED_ORIGIN||"").split(","),"https://kurosns.cc.cd","https://www.kurosns.cc.cd"].map(normalizeOrigin).filter(Boolean));
+ return new Set([...String(env.ALLOWED_ORIGIN||"").split(","),"https://kurosns.cc.cd","https://www.kurosns.cc.cd","https://kuro2.cc.cd"].map(normalizeOrigin).filter(Boolean));
 }
 const PROFILE_COLUMNS="id,username,display_name,bio,avatar_url,website,social_links,kuro_id,updated_at";
 const PROFILE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -300,11 +300,15 @@ async function handleSupabaseProxy(request,env){
  const method=request.method.toUpperCase();
  const origin=normalizeOrigin(request.headers.get("origin"));
  const hasOriginHeader=Boolean(request.headers.get("origin"));
+ const fetchSite=String(request.headers.get("sec-fetch-site")||"").toLowerCase();
+ const referrerOrigin=normalizeOrigin(request.headers.get("referer"));
+ const requestOrigin=normalizeOrigin(url.origin);
+ const sameOriginRead=!hasOriginHeader&&["GET","HEAD"].includes(method)&&allowedOrigins(env).has(requestOrigin)&&(fetchSite==="same-origin"||referrerOrigin===requestOrigin);
  const avatarUuid="[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
  const avatarUploadFilename="avatar-[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.(?:jpg|jpeg|png|webp)";
  const avatarUploadRoute=new RegExp("^/storage/v1/object/avatars/"+avatarUuid+"/"+avatarUploadFilename+"$","i").test(path)&&method==="POST";
  const avatarPublicReadRoute=new RegExp("^/storage/v1/object/public/avatars/"+avatarUuid+"/[A-Za-z0-9_-]{1,120}\\.(?:jpg|jpeg|png|webp)$","i").test(path)&&method==="GET";
- if((!origin||!allowedOrigins(env).has(origin))&&!(avatarPublicReadRoute&&!hasOriginHeader))return bad("Origin not allowed",403);
+ if((!origin||!allowedOrigins(env).has(origin))&&!sameOriginRead&&!(avatarPublicReadRoute&&!hasOriginHeader))return bad("Origin not allowed",403);
  if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY)return bad("Supabase環境変数が未設定です",503);
  const authRoute=/^\/auth\/v1\/[A-Za-z0-9/_-]+$/.test(path);
  const profileRoute=path==="/rest/v1/profiles"&&["GET","POST","PATCH"].includes(method);

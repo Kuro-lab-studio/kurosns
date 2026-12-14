@@ -35,7 +35,9 @@ function routeType(path, method) {
   if (/^\/auth\/v1\/[A-Za-z0-9/_-]+$/.test(path) &&
       ["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method)) return "auth";
   if (path === "/rest/v1/profiles" && ["GET", "POST", "PATCH"].includes(method)) return "profiles";
-  // The shared follows table is read-only through this public gateway; RLS still enforces the user JWT.\n  if (path === "/rest/v1/follows" && method === "GET") return "follows-read";\n  if (path === "/functions/v1/username-auth" && method === "POST") return "username-auth";
+  // The shared follows table is read-only through this public gateway; RLS still enforces the user JWT.
+  if (path === "/rest/v1/follows" && method === "GET") return "follows-read";
+  if (path === "/functions/v1/username-auth" && method === "POST") return "username-auth";
 
   const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
   const avatarUpload = new RegExp("^/storage/v1/object/avatars/" + uuid +

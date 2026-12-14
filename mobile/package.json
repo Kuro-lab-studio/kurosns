@@ -1,0 +1,23 @@
+{
+  "name": "kurosns-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Independent KURO SNS mobile application shell",
+  "scripts": {
+    "build": "node scripts/copy-web.mjs",
+    "cap:sync": "npm run build && cap sync && node scripts/configure-native-call.mjs",
+    "android:debug": "npm run build && node scripts/build-android.mjs debug",
+    "android:release": "npm run build && node scripts/build-android.mjs release",
+    "ios:prepare": "npm run build && node scripts/prepare-ios.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/core": "^7.4.3",
+    "@capacitor/ios": "^7.4.3",
+    "@kuro/call-background": "file:plugins/kuro-call-background"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.3",
+    "typescript": "^5.9.3"
+  }
+}

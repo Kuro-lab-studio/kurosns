@@ -166,7 +166,7 @@ test("PC and mobile frontends build the correct host-specific Supabase proxy URL
     } else {
       assert.ok(html.includes("return SUPABASE_PROXY_BASE+storagePath+imageUrl.search;"), path + " avatars must use the selected proxy");
     }
-    const authProxyBase = path === "kuro-sns.html" ? "fetch(API_BASE+'/supabase-proxy" : "fetch(SUPABASE_PROXY_BASE";
+    const authProxyBase = path === "kuro-sns.html" ? "fetch(API_BASE+'/supabase-proxy" : "fetch(SUPABASE_PROXY_BASE+'";
     assert.ok(html.includes(authProxyBase + "/functions/v1/username-auth'"), path + " username auth must use the selected proxy");
     assert.ok(html.includes(authProxyBase + "/auth/v1/logout'"), path + " logout must use the selected proxy");
     assert.ok(!html.includes("SUPABASE_PROXY_BASE'"), path + " must not contain malformed string concatenation");

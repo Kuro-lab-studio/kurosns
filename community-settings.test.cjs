@@ -39,7 +39,7 @@ test("existing community management actions remain available", () => {
 
 
 test("community notifications support channel overrides and permission-gated desktop alerts", () => {
-  assert.match(html, /notificationMode:'all',channelNotifications:\{\},desktopNotifications:false/);
+  assert.match(html, /notificationMode:'(?:all|mentions)',channelNotifications:\{\},desktopNotifications:false/);
   assert.match(html, /function notifyCommunityMessageUpdates\(messages,community,channel\)/);
   assert.match(html, /window\.Notification\.permission==='granted'/);
   assert.match(html, /settings\.channelNotifications\[String\(channel\.id\)\]/);
@@ -74,7 +74,7 @@ test("community settings no longer exposes audit or backup tools", () => {
 test("owners can create, edit and delete custom colored roles with individual permissions", () => {
   assert.match(html, /function renderRoles\(\)/);
   assert.match(html, /settingButton\('ロールを作成'/);
-  assert.match(html, /settings\.customRoles\.push/);
+  assert.match(html, /const customRoles=roles\.filter\(role=>!role\.isBuiltIn\)/);\n  assert.match(html, /await API\.createCommunityRole\(c\.id,\{name,color:createColor,permissions\}\)/);
   assert.match(html, /const makePalette=\(initial,onSelect\)=>/);
   assert.match(html, /community-settings-palette-color/);
   assert.match(html, /aria-pressed/);

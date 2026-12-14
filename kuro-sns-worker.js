@@ -2360,7 +2360,10 @@ export async function handleKuroAdminUserSocialStats(request, env = {}) {
         "(SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following",
         userId, userId)),
       first(stmt(env.DB_DM,
-        "SELECT COUNT(*) AS total FROM direct_messages WHERE sender_id=? AND deleted_at IS NULL AND json_extract(payload,'$.callHistory') IS NULL", userId)),
+        "SELECT COUNT(*) AS total FROM direct_messages WHERE sender_id=? AND deleted_at IS NULL " +
+        "AND json_extract(payload,'$.callHistory') IS NULL " +
+        "AND json_extract(payload,'$.groupInviteResponse') IS NULL " +
+        "AND json_extract(payload,'$.communityInviteResponse') IS NULL", userId)),
       first(stmt(env.DB_GROUP,
         "SELECT COUNT(*) AS total FROM group_messages WHERE sender_id=? AND deleted_at IS NULL " +
         "AND json_extract(payload,'$.systemEvent') IS NULL", userId)),

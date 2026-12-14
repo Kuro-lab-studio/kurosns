@@ -171,7 +171,7 @@ test("POST /posts stores only UUID and post data, not profile snapshots",async t
   method:"POST",
   headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
   body:JSON.stringify({text:"プロフィールは別DB",img:""})
- }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_POSTS:db});
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_POSTS:db,DB_SOCIAL:new FakeD1()});
  assert.equal(response.status,201);
  const insert=db.calls.find(call=>call.sql.includes("INSERT INTO posts("));
  assert.ok(insert);
@@ -1236,27 +1236,25 @@ test("liking a post creates one persisted like notification for its author",asyn
 
 test("inline reply composer preserves typed text when submission fails",()=>{
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
- const composer=html.slice(html.indexOf("function createInlineReplyComposer("),html.indexOf("async function populateInlineReplyArea("));
- assert.ok(composer.includes("send.onclick=async()=>"));
- assert.ok(composer.includes("await API.createPost({text,parent})"));
- assert.ok(composer.includes("catch(error)"));
- assert.ok(composer.includes("返信を投稿できませんでした"));
- assert.ok(composer.includes("toast('返信を投稿しました')"));
- assert.ok(!composer.includes("input.value=''"));
+ const composer=html.slice(html.indexOf("function openInlineThread("),html.indexOf("async function loadInlineThread("));
+ const submit=composer.slice(composer.indexOf("form.addEventListener('submit'"),composer.indexOf("panel.append(head,list,form)"));
+ assert.ok(submit.includes("await API.createPost({text,parent})"));
+ assert.ok(submit.includes("catch(error){toast(error.message||'返信を投稿できませんでした')}"));
+ assert.ok(submit.indexOf("await API.createPost({text,parent})")<submit.indexOf("input.value=''"));
+ assert.ok(submit.includes("finally{send.disabled=!input.value.trim()}"));
 });
 
 test("post replies expand inline inside the same post card with compact nested replies",()=>{
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
- assert.ok(html.includes("function openInlineReplies(post,card)"));
- assert.ok(html.includes("function focusInlineReplyComposer(rootId,parentId,replyPost=null)"));
- assert.ok(html.includes("async function renderInlineReplyLevel("));
- assert.ok(html.includes("function createInlineReplyComposer("));
+ assert.ok(html.includes("function openInlineThread(id,article)"));
+ assert.ok(html.includes("async function loadInlineThread(id,panel)"));
+ assert.ok(html.includes("async function renderReplyBranches("));
+ assert.ok(html.includes("function postEl(p,full)"));
  assert.ok(html.includes("inline-thread"));
- assert.ok(html.includes("inline-reply-composer"));
- assert.ok(html.includes("inline-reply-more"));
- assert.ok(html.includes("openInlineReplies(p,a)"));
+ assert.ok(html.includes("inline-thread-composer"));
+ assert.ok(html.includes("openInlineThread(p.id,a)"));
  assert.ok(html.includes("await API.createPost({text,parent})"));
- assert.doesNotMatch(html,/id="view-thread"|thread-sheet|thread-backdrop|closeThreadPanel/);
+ assert.ok(html.includes("article.appendChild(panel)"));
 });
 
 test("GET /posts/:id returns replies stored as child posts",async t=>{
@@ -1654,11 +1652,16 @@ test("users cannot react to their own stories or submit unsupported story reacti
 
 test("story UI accepts the Worker items response and uses remote story reply and reaction APIs",()=>{
  const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
- assert.match(html,/Array\.isArray\(response\?\.items\)\?response\.items:\[\]/);
- assert.match(html,/const items=Array\.isArray\(result\)\?result:\(Array\.isArray\(result\?\.items\)\?result\.items:\[\]\)/);
- assert.doesNotMatch(html,/if\(REMOTE\)\{toast\('ストーリー返信のAPI対応/);
- assert.doesNotMatch(html,/if\(REMOTE\)\{toast\('ストーリーリアクションのAPI対応/);
- assert.match(html,/toast\('ストーリーに返信しました'\)/);
+ const loader=html.slice(html.indexOf("async function loadStories()"),html.indexOf("function latestStoryItem"));
+ assert.match(loader,/Array\.isArray\(result\?\.items\)\?result\.items:\[\]/);
+ assert.match(loader,/storyList=items\.filter/);
+ const reply=html.slice(html.indexOf("async function sendStoryReply()"),html.indexOf("$('#storyreactions').onclick"));
+ assert.match(reply,/API\.createConv\(story\.handle\)/);
+ assert.match(reply,/API\.sendMessage\(conversation\.id,\{text,storyReply:/);
+ assert.match(reply,/toast\('ストーリーに返信しました'\)/);
+ const reaction=html.slice(html.indexOf("$('#storyreactions').onclick"),html.indexOf("$('#storyreplysend').onclick"));
+ assert.match(reaction,/API\.reactStory\(story\.id,button\.dataset\.emoji\)/);
+ assert.doesNotMatch(reaction,/ストーリーリアクションのAPI対応は後の工程で追加/);
 });
 
 
@@ -1727,6 +1730,7 @@ test("story upload and deletion handlers recover from API errors and prevent dup
  assert.ok(html.includes("toast(error.message||'ストーリーを投稿できませんでした')"));
  assert.ok(html.includes("button.disabled=true;\n  try{\n    if(!await ask('このストーリーを削除しますか？',false))return;"));
  assert.ok(html.includes("toast(error.message||'ストーリーを削除できませんでした')"));
+ assert.ok(html.includes("finally{button.disabled=false}"));
 });
 
 test("story tray is rendered at the top of the home feed and scrolls horizontally",()=>{

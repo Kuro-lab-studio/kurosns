@@ -94,7 +94,7 @@ test("community settings and channel management are visible only to owners and a
   assert.match(html, /id="community-settings-button"[^>]*hidden/);
   assert.match(html, /\$\('#community-settings-button'\)\.hidden=!canManageCommunity\(community\)/);
   assert.match(html, /const canManageCommunity=c=>!!c&&\(c\.role==='owner'\|\|c\.role==='admin'\)/);
-  assert.match(html, /function canManageChannels\(community\)\{return canManageCommunity\(community\)\}/);
+  assert.match(html, /function canManageChannels\(community\)\{return isAdmin\(community\)&&hasCommunityPermission\(community,'manageChannels'\)\}/);
   assert.match(html, /function openCommSettings\(\)\{[\s\S]*if\(!canManageCommunity\(c\)\)return/);
   assert.match(html, /function openChSettings\(x\)\{[\s\S]*if\(!canManageCommunity\(cur\(\)\)\)return/);
 });
@@ -127,7 +127,10 @@ test("community reaction controls can show the names of reacting members", () =>
 
 test("community history uses cursor pagination and preserves scroll position", () => {
   assert.match(html, /communityMessageNext=null/);
-  assert.match(html, /if\(olderPage\)communityMessagesCache=\[\.\.\.pageItems,\.\.\.communityMessagesCache\]/);
+  assert.match(html, /const merged=new Map\(communityMessagesCache\.map\(message=>\[String\(message\.id\),message\]\)\)/);
+  assert.match(html, /pageItems\.forEach\(message=>merged\.set\(String\(message\.id\),message\)\)/);
+  assert.match(html, /communityMessagesCache=\[\.\.\.merged\.values\(\)\]\.sort\(/);
+  assert.match(html, /if\(preserveScroll\)box\.scrollTop=Math\.max\(0,oldTop\+\(box\.scrollHeight-oldHeight\)\)/);
   assert.match(html, /loadChMsgs\(\{older:true,preserveScroll:true\}\)/);
   assert.match(html, /過去のメッセージを読み込む/);
 });

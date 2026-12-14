@@ -1129,8 +1129,8 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 <section class="view active" id="view-home">
   <div class="feedcol">
     <div class="feedhead"><h1>ホーム</h1><div class="tabs" id="feedtabs"><button class="on">おすすめ</button><button>フォロー中</button><button>最新</button><button>人気</button><button>保存</button></div><div class="feed-displaybar"><span>並び順は上のタブで変更</span><select id="saved-collection-filter" aria-label="保存コレクションで絞り込み" hidden><option value="">すべての保存</option></select><button type="button" id="saved-collections-manage" hidden>コレクション管理</button><button type="button" id="feed-density" aria-pressed="false">表示: 標準</button></div></div>
+    <div class="stories" id="stories" aria-label="ストーリー一覧" tabindex="0"></div>
     <div class="feedscroll" id="feed">
-      <div class="stories" id="stories" aria-label="ストーリー一覧" tabindex="0"></div>
       <div class="composer"><span id="myav"></span><div class="box">
         <label class="sr" for="composer">投稿内容</label>
         <textarea id="composer" maxlength="200" placeholder="いまどうしてる?(Ctrl+Enterで投稿)"></textarea>
@@ -1170,7 +1170,7 @@ html.dark img{filter:invert(1) hue-rotate(180deg)}
 </section>
 <section class="view" id="view-community">
   <aside class="rail" id="rail" aria-label="コミュニティ一覧"></aside>
-  <div class="chpanel"><div class="chhead"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><button class="row" id="cheadbtn" aria-label="コミュニティの設定" style="min-width:0"><span id="cname"></span><svg class="i" style="width:18px;height:18px;color:var(--muted)"><use href="#settings"/></svg></button><button type="button" class="post-tool" id="comm-events-shortcut">イベント</button></div></div><div class="chlist" id="chlist"></div></div>
+  <div class="chpanel"><div class="chhead"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><button class="row" id="community-settings-button" hidden aria-label="コミュニティの設定" style="min-width:0"><span id="cname"></span><svg class="i" style="width:18px;height:18px;color:var(--muted)"><use href="#settings"/></svg></button><button type="button" class="post-tool" id="comm-events-shortcut">イベント</button></div></div><div class="chlist" id="chlist"></div></div>
   <div class="msgpane">
     <div class="msghead"><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
       <label class="search sm"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">このコミュニティ内を検索</span><input type="text" id="cq" placeholder="メッセージを検索"></label>
@@ -2777,10 +2777,24 @@ function openStoryComposer(){
     const t=h('textarea');t.maxLength=160;t.placeholder='いま伝えたいこと（160文字まで）';
     const preview=h('div','prev');let img='';
     const show=()=>{preview.innerHTML='';if(img){const i=h('img');i.src=img;i.alt='ストーリー画像';const rm=h('button','del','画像を外す');rm.type='button';rm.onclick=()=>{img='';show()};preview.append(i,rm)}};
-    b.append(sec('テキスト'),fld('文章（任意）',t),sec('写真'),row(
-      bx('写真を追加','ghost',async()=>{const u=await pickUpload();if(u){img=u;show()}}),
-      bx('作成','',async()=>{const text=t.value.trim();if(!text&&!img)return toast('文章か写真を追加してください');await API.createStory({text,img});close();await loadStories();openStoryGroup(ME.id);toast('ストーリーを投稿しました')})
-    ),preview);
+    const uploadButton=bx('写真を追加','ghost',async()=>{
+      if(uploadButton.disabled)return;
+      uploadButton.disabled=true;
+      try{const u=await pickUpload();if(u){img=u;show()}}
+      catch(error){toast(error.message||'写真を選択できませんでした')}
+      finally{uploadButton.disabled=false}
+    });
+    const createButton=bx('作成','',async()=>{
+      if(createButton.disabled)return;
+      const text=t.value.trim();if(!text&&!img)return toast('文章か写真を追加してください');
+      createButton.disabled=true;
+      try{
+        await API.createStory({text,img});
+        close();await loadStories();openStoryGroup(ME.id);toast('ストーリーを投稿しました');
+      }catch(error){toast(error.message||'ストーリーを投稿できませんでした')}
+      finally{createButton.disabled=false}
+    });
+    b.append(sec('テキスト'),fld('文章（任意）',t),sec('写真'),row(uploadButton,createButton),preview);
     b.appendChild(h('small',null,'ストーリーは投稿から24時間で自動的に消えます。'));
   },true);
 }
@@ -2836,20 +2850,18 @@ function renderStoryViewer(){
 async function sendStoryReply(){
   const story=storyGroup[storyIndex],input=$('#storyreplytext'),text=input.value.trim();
   if(!story||String(story.uid)===String(ME.id)||!text)return;
-  if(REMOTE){toast('ストーリー返信のAPI対応は後の工程で追加します');return}
   const send=$('#storyreplysend');if(send.disabled)return;send.disabled=true;
   try{
     const conversation=await API.createConv(story.handle);
     await API.sendMessage(conversation.id,{text,storyReply:{id:story.id,name:story.name,text:story.text||'',img:story.img||'',ts:story.ts}});
     input.value='';closeStoryViewer();go('chat');await selectConv(conversation);
-    toast('ストーリーに返信しました（この端末のローカル保存です）');
+    toast('ストーリーに返信しました');
   }catch(error){toast(error.message||'ストーリーに返信できませんでした')}
   finally{send.disabled=false}
 }
 $('#storyreactions').onclick=async event=>{
   const button=event.target.closest('button[data-emoji]'),story=storyGroup[storyIndex];
   if(!button||!story||String(story.uid)===String(ME.id))return;
-  if(REMOTE){toast('ストーリーリアクションのAPI対応は後の工程で追加します');return}
   button.disabled=true;
   const replyDraft=$('#storyreplytext').value;
   try{const updated=await API.reactStory(story.id,button.dataset.emoji);story.reactions=updated.reactions||{};renderStoryViewer();$('#storyreplytext').value=replyDraft}
@@ -2872,12 +2884,17 @@ $('#storyviewer .story-stage').addEventListener('click',e=>{
 $('#storyprev').onclick=()=>{if(storyIndex>0){storyIndex--;renderStoryViewer()}};
 $('#storynext').onclick=()=>{if(storyIndex<storyGroup.length-1){storyIndex++;renderStoryViewer()}else closeStoryViewer()};
 $('#storydelete').onclick=async()=>{
-  const s=storyGroup[storyIndex];if(!s||String(s.uid)!==String(ME.id))return;
-  if(!await ask('このストーリーを削除しますか？',false))return;
-  await API.deleteStory(s.id);storyList=storyList.filter(x=>x.id!==s.id);
-  storyGroup=storyGroup.filter(x=>x.id!==s.id);
-  if(!storyGroup.length){closeStoryViewer()}else{storyIndex=Math.min(storyIndex,storyGroup.length-1);renderStoryViewer()}
-  renderStories();toast('ストーリーを削除しました');
+  const s=storyGroup[storyIndex],button=$('#storydelete');
+  if(!s||String(s.uid)!==String(ME.id)||button.disabled)return;
+  button.disabled=true;
+  try{
+    if(!await ask('このストーリーを削除しますか？',false))return;
+    await API.deleteStory(s.id);storyList=storyList.filter(x=>x.id!==s.id);
+    storyGroup=storyGroup.filter(x=>x.id!==s.id);
+    if(!storyGroup.length){closeStoryViewer()}else{storyIndex=Math.min(storyIndex,storyGroup.length-1);renderStoryViewer()}
+    renderStories();toast('ストーリーを削除しました');
+  }catch(error){toast(error.message||'ストーリーを削除できませんでした')}
+  finally{button.disabled=false}
 };
 
 let tid=null,lastView='home',viewHandle=null,replyParentId=null;
@@ -3337,7 +3354,7 @@ async function loadComms(){
 function renderRail(){
   const r=$('#rail');r.innerHTML='';
   C.list.forEach((c,i)=>{
-    const active=String(c.id)===String(C.cid),name=c.name||'名前のないコミュニティ';
+    const active=String(c.id)===String(C.cid),baseName=c.name||'名前のないコミュニティ',name=baseName+(c.official?' · 公式':'');
     const b=h('button','srv c'+(i%5+1)+(active?' on':''),c.icon||[...name][0]);
     b.type='button';b.dataset.communityId=String(c.id);b.title=name;
     b.setAttribute('aria-label',name+(active?'（選択中）':''));b.setAttribute('aria-pressed',String(active));
@@ -3355,8 +3372,8 @@ function renderRail(){
 }
 async function loadChs(){
   const community=cur(),communityId=community&&community.id,requestId=++channelListRequestId,list=$('#chlist');
-  $('#cname').textContent=community?community.name:'コミュニティがありません';
-  $('#cheadbtn').hidden=!canManageCommunity(community);$('#cheadbtn').disabled=!canManageCommunity(community);$('#cq').disabled=!community;$('#mtoggle').disabled=!community;list.innerHTML='';
+  $('#cname').textContent=community?community.name+(community.official?' · 公式':''):'コミュニティがありません';
+  $('#community-settings-button').hidden=!canManageCommunity(community);$('#cheadbtn').disabled=!canManageCommunity(community);$('#cq').disabled=!community;$('#mtoggle').disabled=!community;list.innerHTML='';
   if(!community){
     C.chs=[];C.chid=null;C.mem=[];renderMembers();
     list.appendChild(h('div','hint','左の＋からコミュニティを作るか、招待コードで参加できます。'));

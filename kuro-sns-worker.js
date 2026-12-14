@@ -671,14 +671,17 @@ function safeHexEqual(left,right){
  let diff=0;for(let i=0;i<left.length;i++)diff|=left.charCodeAt(i)^right.charCodeAt(i);
  return diff===0;
 }
-async function notify(env,userId,actorId,kind,text,extra={},ctx=null){
+async function notify(env,userId,actorId,kind,text,extra={},ctx=null,actorUser=null){
  if(!userId||!actorId||userId===actorId)return null;
  if(await blocked(env,actorId,userId))return null;
  if(!await notificationAllowed(env,userId,kind,text,extra))return null;
  const notification={id:id(),user_id:userId,actor_id:actorId,kind,body:text,payload:JSON.stringify(extra),created_at:now()};
  await run(stmt(env.DB_SOCIAL,"INSERT INTO notifications(id,user_id,actor_id,kind,body,payload,created_at) VALUES(?,?,?,?,?,?,?)",notification.id,userId,actorId,kind,text,notification.payload,notification.created_at));
  await broadcast(env,userId,{type:"notification",notification:{id:notification.id,kind,text,ts:notification.created_at,...extra}});
- const pushTask=pushSendToUser(env,userId,{title:"KURO SNS",body:String(text||"新しい通知が届きました").slice(0,160),tag:"kuro-notification-"+notification.id,notificationId:notification.id});
+ const hasChatMessage=!!(actorUser&&actorUser._accessToken&&extra.conversationId&&extra.messageId);
+ const pushTask=hasChatMessage
+  ?pushSendViaSupabase(env,actorUser,{type:"sns_message",conversationId:String(extra.conversationId),conversationType:extra.group?"group":"dm",messageId:String(extra.messageId),allowedRecipientIds:[String(userId)]})
+  :pushSendToUser(env,userId,{title:"KURO SNS",body:String(text||"新しい通知が届きました").slice(0,160),tag:"kuro-notification-"+notification.id,notificationId:notification.id});
  if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(pushTask);
  else await pushTask;
  return notification;
@@ -692,14 +695,14 @@ async function notifyMentions(env,actor,text,extra={},skipIds=[],allowIds=null,c
  if(!extra.direct&&/(^|\s)@everyone(?=\s|$)/i.test(value)&&allowed){
   for(const targetId of allowed){
    if(skipped.has(String(targetId)))continue;
-   await notify(env,targetId,actor.id,"mention",String(actor.name||"ユーザー")+"さんが全員にメンションしました",{...extra,all:true,handle:actor.handle||"",snippet:value.slice(0,180)},ctx);
+   await notify(env,targetId,actor.id,"mention",String(actor.name||"ユーザー")+"さんが全員にメンションしました",{...extra,all:true,handle:actor.handle||"",snippet:value.slice(0,180)},ctx,actor);
   }
  }
  for(const handle of handles){
   if(handle==="everyone"||handle===String(actor.handle||"").toLowerCase())continue;
   const target=await resolveUserId(env,handle,actor._accessToken);
   if(!target||skipped.has(String(target))||(allowed&&!allowed.has(String(target))))continue;
-  await notify(env,target,actor.id,"mention",String(actor.name||"ユーザー")+"さんがあなたをメンションしました",{...extra,handle:actor.handle||"",snippet:value.slice(0,180)},ctx);
+  await notify(env,target,actor.id,"mention",String(actor.name||"ユーザー")+"さんがあなたをメンションしました",{...extra,handle:actor.handle||"",snippet:value.slice(0,180)},ctx,actor);
  }
 }
 
@@ -933,12 +936,24 @@ async function route(request,env,u,ctx){
  if(p==="/push/test"&&m==="POST")return await handlePushSubscriptionRoute(request,env,u,p,m);
 
  if(p==="/internal/push-targets"&&m==="POST"){
-  const b=await body(request),callId=String(b.callId||""),conversationId=String(b.conversationId||""),conversationType=String(b.conversationType||"");
-  if(!PROFILE_UUID.test(callId)||!PROFILE_UUID.test(conversationId)||!["dm","group"].includes(conversationType))return bad("通話情報が正しくありません",400);
+  const b=await body(request),conversationId=String(b.conversationId||""),conversationType=String(b.conversationType||"");
+  if(!PROFILE_UUID.test(conversationId)||!["dm","group"].includes(conversationType))return bad("会話情報が正しくありません",400);
   const db=conversationType==="dm"?env.DB_DM:env.DB_GROUP;
   const table=conversationType==="dm"?"direct_messages":"group_messages";
   const keyColumn=conversationType==="dm"?"conversation_id":"group_id";
-  if(!db)return bad("通話履歴データベースに接続できません",503);
+  if(!db)return bad("チャットデータベースに接続できません",503);
+
+  const messageId=String(b.messageId||"");
+  if(messageId){
+   if(!PROFILE_UUID.test(messageId))return bad("メッセージIDが正しくありません",400);
+   const message=await first(stmt(db,"SELECT id,sender_id,body,deleted_at FROM "+table+" WHERE id=? AND "+keyColumn+"=?",messageId,conversationId));
+   if(!message||String(message.sender_id)!==String(u.id)||message.deleted_at)return bad("送信済みメッセージを確認できません",403);
+   const members=await getCallParticipants(env,conversationType,conversationId,u.id);
+   return json({verified:true,recipientIds:members.filter(memberId=>memberId!==String(u.id)),message:String(message.body||"")});
+  }
+
+  const callId=String(b.callId||"");
+  if(!PROFILE_UUID.test(callId))return bad("通話IDが正しくありません",400);
   const historyRow=await first(stmt(db,"SELECT payload FROM "+table+" WHERE "+keyColumn+"=? AND json_valid(payload)=1 AND json_extract(payload,'$.callHistory.callId')=? LIMIT 1",conversationId,callId));
   if(!historyRow)return bad("通話履歴が見つかりません",404);
   let history={};try{history=JSON.parse(historyRow.payload||"{}").callHistory||{}}catch{}
@@ -1668,7 +1683,7 @@ async function route(request,env,u,ctx){
    await run(stmt(env.DB_DM,"UPDATE direct_conversations SET updated_at=? WHERE id=?",ts,x[1]));
    const recipients=await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",x[1],u.id));
    for(const recipient of recipients){
-    await notify(env,recipient.user_id,u.id,"dm",u.name+"さんからメッセージが届きました",{conversationId:x[1],handle:u.handle},ctx);
+    await notify(env,recipient.user_id,u.id,"dm",u.name+"さんからメッセージが届きました",{conversationId:x[1],messageId:mid,handle:u.handle},ctx,u);
     await broadcast(env,recipient.user_id,{type:"message",conversationId:x[1],message:{id:mid,text:messageText,img:mediaUrl(media[0])||"",media,ts,...realtimeSenderFields(u),replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}});
    }
    await notifyMentions(env,u,messageText,{conversationId:x[1],messageId:mid,direct:true},[],recipients.map(recipient=>recipient.user_id),ctx);
@@ -1683,12 +1698,12 @@ async function route(request,env,u,ctx){
    const notificationRecipientIds=[];
    for(const recipient of recipients){
     const mute=await first(stmt(env.DB_GROUP,"SELECT muted FROM group_member_settings WHERE group_id=? AND user_id=?",x[1],recipient.user_id));
-    if(Number(mute?.muted)!==1){notificationRecipientIds.push(String(recipient.user_id));await notify(env,recipient.user_id,u.id,"dm",u.name+"さんからグループメッセージが届きました",{conversationId:x[1],group:true,handle:u.handle},ctx)}
+    if(Number(mute?.muted)!==1){notificationRecipientIds.push(String(recipient.user_id));await notify(env,recipient.user_id,u.id,"dm",u.name+"さんからグループメッセージが届きました",{conversationId:x[1],group:true,messageId:mid,handle:u.handle},ctx,u)}
     await broadcast(env,recipient.user_id,{type:"message",conversationId:x[1],group:true,message:{id:mid,text:messageText,img:mediaUrl(media[0])||"",media,ts,...realtimeSenderFields(u),replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}});
    }
    if(b.replyTo&&b.replyTo.id){
     const parent=await first(stmt(env.DB_GROUP,"SELECT sender_id,body FROM group_messages WHERE id=? AND group_id=? AND deleted_at IS NULL",String(b.replyTo.id),x[1]));
-    if(parent&&notificationRecipientIds.includes(String(parent.sender_id)))await notify(env,parent.sender_id,u.id,"reply",u.name+"さんがあなたのメッセージに返信しました",{conversationId:x[1],group:true,messageId:mid,replyTo:String(b.replyTo.id),snippet:messageText.slice(0,180)},ctx);
+    if(parent&&notificationRecipientIds.includes(String(parent.sender_id)))await notify(env,parent.sender_id,u.id,"reply",u.name+"さんがあなたのメッセージに返信しました",{conversationId:x[1],group:true,messageId:mid,replyTo:String(b.replyTo.id),snippet:messageText.slice(0,180)},ctx,u);
    }
    await notifyMentions(env,u,messageText,{conversationId:x[1],group:true,messageId:mid},[],notificationRecipientIds,ctx);
   }

@@ -6,7 +6,7 @@
   const apiBase = secondaryHost ? window.location.origin + "/api" : apiOrigin + "/api";
   // Both public domains use the same KURO SNS Worker as the Supabase gateway.
   // This keeps auth, push subscriptions and Edge Functions off the retired KUROLAB proxy.
-  const supabaseProxyBase = apiOrigin + "/api/supabase-proxy";
+  const supabaseProxyBase = secondaryHost ? apiBase + "/supabase-proxy" : apiOrigin + "/api/supabase-proxy";
   window.KURO_SNS_CONFIG = Object.freeze({
     apiBase,
     supabaseUrl: secondaryHost ? window.location.origin : apiOrigin,

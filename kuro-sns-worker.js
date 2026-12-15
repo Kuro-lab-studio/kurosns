@@ -449,12 +449,28 @@ async function blocked(env,a,b){
  return !!await first(stmt(env.DB_SOCIAL,"SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?) LIMIT 1",a,b,b,a));
 }
 const DEFAULT_NOTIFICATION_PREFS=Object.freeze({follow:true,mention:true,reply:true,like:true,quote:true,dm:true,community:true});
+const DEFAULT_COMMUNITY_NOTIFICATION_SETTINGS=Object.freeze({notificationMode:"mentions",channelNotifications:{},desktopNotifications:false});
 function cleanNotificationSettings(preferences,mutedWords){
  const source=preferences&&typeof preferences==="object"&&!Array.isArray(preferences)?preferences:{};
  const notificationPrefs={...DEFAULT_NOTIFICATION_PREFS};
  for(const key of Object.keys(DEFAULT_NOTIFICATION_PREFS))if(typeof source[key]==="boolean")notificationPrefs[key]=source[key];
  const words=[...new Set((Array.isArray(mutedWords)?mutedWords:[]).map(value=>String(value||"").trim().toLowerCase().slice(0,100)).filter(Boolean))].slice(0,50);
  return{notificationPrefs,mutedWords:words};
+}
+function cleanCommunityNotificationSettings(value){
+ const source=value&&typeof value==="object"&&!Array.isArray(value)?value:{};
+ const rawChannels=source.channelNotifications&&typeof source.channelNotifications==="object"&&!Array.isArray(source.channelNotifications)?source.channelNotifications:{};
+ const channelNotifications={};
+ for(const [channelId,mode] of Object.entries(rawChannels).slice(0,200)){
+  const id=String(channelId||"").trim();
+  if(!id||id.length>128)continue;
+  if(mode==="none"||mode==="mentions")channelNotifications[id]=mode;
+ }
+ return{
+  notificationMode:source.notificationMode==="none"?"none":"mentions",
+  channelNotifications,
+  desktopNotifications:source.desktopNotifications===true
+ };
 }
 async function getNotificationSettings(env,userId){
  const row=await first(stmt(env.DB_SOCIAL,"SELECT preferences_json,muted_words_json FROM notification_preferences WHERE user_id=? LIMIT 1",userId));
@@ -463,11 +479,40 @@ async function getNotificationSettings(env,userId){
  try{mutedWords=JSON.parse(row&&row.muted_words_json||"[]")}catch{}
  return cleanNotificationSettings(preferences,mutedWords);
 }
-async function notificationAllowed(env,userId,kind,text,extra={}){
- const settings=await getNotificationSettings(env,userId);
+async function getCommunityNotificationSettings(env,userId,communityId){
+ const row=await first(stmt(env.DB_COMMUNITY,"SELECT settings_json FROM community_notification_preferences WHERE user_id=? AND community_id=? LIMIT 1",userId,communityId));
+ let value={};
+ try{value=JSON.parse(row&&row.settings_json||"{}")}catch{}
+ return cleanCommunityNotificationSettings(value);
+}
+function notificationPassesGlobalSettings(settings,kind,text,extra={}){
  if(settings.notificationPrefs[kind]===false)return false;
+ if(extra.communityId&&extra.channelId&&settings.notificationPrefs.community===false)return false;
  const normalized=(String(text||"")+" "+String(extra.snippet||"")).toLowerCase();
  return !settings.mutedWords.some(word=>normalized.includes(word));
+}
+async function communityNotificationAllowed(env,userId,kind,extra={},cache=null){
+ const communityId=String(extra.communityId||""),channelId=String(extra.channelId||"");
+ if(!communityId||!channelId)return true;
+ try{
+  let settings=cache instanceof Map?cache.get(communityId):null;
+  if(!settings){
+   settings=await getCommunityNotificationSettings(env,userId,communityId);
+   if(cache instanceof Map)cache.set(communityId,settings);
+  }
+  const mode=settings.channelNotifications[channelId]||settings.notificationMode;
+  if(mode==="none")return false;
+  if(mode==="mentions")return kind==="mention"||kind==="reply";
+  return true;
+ }catch(error){
+  console.warn("[community-notifications] preference lookup failed; preserving delivery",String(error&&error.message||error).slice(0,160));
+  return true;
+ }
+}
+async function notificationAllowed(env,userId,kind,text,extra={}){
+ const settings=await getNotificationSettings(env,userId);
+ if(!notificationPassesGlobalSettings(settings,kind,text,extra))return false;
+ return communityNotificationAllowed(env,userId,kind,extra);
 }
 
 const PUSH_ENCODER=new TextEncoder();
@@ -703,6 +748,11 @@ async function handlePushSubscriptionRoute(request,env,user,p,m){
 async function saveNotificationSettings(env,userId,value){
  const settings=cleanNotificationSettings(value&&value.notificationPrefs,value&&value.mutedWords);
  await run(stmt(env.DB_SOCIAL,"INSERT INTO notification_preferences(user_id,preferences_json,muted_words_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET preferences_json=excluded.preferences_json,muted_words_json=excluded.muted_words_json,updated_at=excluded.updated_at",userId,JSON.stringify(settings.notificationPrefs),JSON.stringify(settings.mutedWords),now()));
+ return settings;
+}
+async function saveCommunityNotificationSettings(env,userId,communityId,value){
+ const settings=cleanCommunityNotificationSettings(value);
+ await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_notification_preferences(user_id,community_id,settings_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id,community_id) DO UPDATE SET settings_json=excluded.settings_json,updated_at=excluded.updated_at",userId,communityId,JSON.stringify(settings),now()));
  return settings;
 }
 async function hmacSha256Hex(secret,value){
@@ -2494,6 +2544,14 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.author_id));
   return json(rows.map(row=>{const profileRow=profiles.get(String(row.author_id)),person=profileRow?profileFromRow(profileRow):null;return{id:row.id,chid:row.channel_id,channel:row.channel_name,name:person?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,ts:row.created_at};}));
  }
+ const communityNotificationSettingsMatch=p.match(/^\/communities\/([^/]+)\/notification-settings$/);
+ if(communityNotificationSettingsMatch&&(m==="GET"||m==="PUT")){
+  const communityId=String(communityNotificationSettingsMatch[1]||"");
+  const membership=await first(stmt(env.DB_COMMUNITY,"SELECT 1 AS member FROM community_members WHERE community_id=? AND user_id=? LIMIT 1",communityId,u.id));
+  if(!membership)return bad("コミュニティに参加していません",403);
+  if(m==="GET")return json(await getCommunityNotificationSettings(env,u.id,communityId));
+  return json(await saveCommunityNotificationSettings(env,u.id,communityId,await body(request)));
+ }
  if(p==="/notification-settings"&&m==="GET")return json(await getNotificationSettings(env,u.id));
  if(p==="/notification-settings"&&m==="PUT"){
   const settings=await saveNotificationSettings(env,u.id,await body(request));
@@ -2508,11 +2566,13 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
    :await all(stmt(env.DB_SOCIAL,"SELECT * FROM notifications WHERE user_id=? AND created_at>=? ORDER BY created_at DESC,id DESC LIMIT 30",u.id,retentionCutoff));
   const page=after?rows.slice(0,limit):rows,last=page[page.length-1];
   const next=after&&rows.length>limit&&last?{after:last.created_at,afterId:last.id}:null;
-  const settings=await getNotificationSettings(env,u.id);
-  const allowed=page.filter(row=>{
-   const extra=JSON.parse(row.payload||"{}"),content=(String(row.body||"")+" "+String(extra.snippet||"")).toLowerCase();
-   return settings.notificationPrefs[row.kind]!==false&&!settings.mutedWords.some(word=>content.includes(word));
-  });
+  const settings=await getNotificationSettings(env,u.id),communitySettingsCache=new Map(),allowed=[];
+  for(const row of page){
+   const extra=JSON.parse(row.payload||"{}");
+   if(!notificationPassesGlobalSettings(settings,row.kind,row.body,extra))continue;
+   if(!await communityNotificationAllowed(env,u.id,row.kind,extra,communitySettingsCache))continue;
+   allowed.push(row);
+  }
   const profiles=await getSupabaseProfiles(env,u._accessToken,allowed.map(row=>row.actor_id));
   const items=allowed.map(row=>{const extra=JSON.parse(row.payload||"{}"),profileRow=profiles.get(String(row.actor_id)),actor=profileRow?profileFromRow(profileRow):null;const text=row.kind==="follow"?((actor?.name||"ユーザー")+"さんがあなたをフォローしました"):row.body;return{...extra,id:row.id,text,actorId:row.actor_id,actorName:actor?.name||"",actorHandle:actor?.handle||"",actorAvatar:actor?.avatar||"",actorBio:actor?.bio||"",ts:row.created_at,read:!!row.read_at,kind:row.kind};});
   return json(after?{items,next}:items);

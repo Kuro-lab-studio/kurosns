@@ -256,12 +256,7 @@ async function checkCommunityPostModeration(env,communityId,channelId,userId,tex
  return null;
 }
 
-// [2026-12-15 追加] アプリ全体のスーパー管理者（最強権限）。オーナー kuro さんの許可を得て、
-// ryooooooooyaaaaaaaa のアカウントに全ページ・全コミュニティの管理権限を付けるための判定。
-// u.handle はクライアント申告ではなく、auth() が Supabase のプロフィール（username）から
-// サーバー側で取得した値なので、なりすましはできない。ハンドルは変更されうるため、
-// 将来 user id が特定できたら SUPER_ADMIN_USER_IDS に UUID を入れて固定すること
-// （その場合ハンドル判定と併用される）。オーナーの権限は奪わず、あくまで追加の許可。
+// グローバルスーパー管理者の個別登録は現在ありません。
 const SUPER_ADMIN_HANDLES=new Set([]);
 const SUPER_ADMIN_USER_IDS=new Set([]);
 function isSuperAdmin(u){

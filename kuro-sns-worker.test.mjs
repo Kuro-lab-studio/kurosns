@@ -573,59 +573,41 @@ test("GET /communities/:id/members rejects users who are not members",async t=>{
  assert.equal(membersQueryRan,false);
 });
 
-test("superadmins can inspect members and read or send messages in communities they have not joined",async t=>{
+test("an account without super-admin registration is blocked from unjoined community data",async t=>{
  const originalFetch=globalThis.fetch;
- const adminProfile={...profileRow,username:"ryooooooooyaaaaaaaa",display_name:"スーパー管理者"};
+ const adminProfile={...profileRow,username:"ryooooooooyaaaaaaaa",display_name:"以前のスーパー管理者"};
  globalThis.fetch=async(input,init={})=>{
   const url=new URL(typeof input==="string"?input:input.url);
   if(url.pathname==="/auth/v1/user")return jsonResponse(authUser);
   if(url.pathname==="/rest/v1/profiles"){
    const filter=url.searchParams.get("id")||"";
    if(filter.includes(USER_ID))return jsonResponse([adminProfile]);
-   if(filter.includes(PEER_ID))return jsonResponse([peerProfile]);
    return jsonResponse([]);
   }
   if(url.pathname==="/rest/v1/follows")return jsonResponse([]);
   throw new Error("Unexpected mocked request: "+url.pathname);
  };
  t.after(()=>{globalThis.fetch=originalFetch});
- let channelLookupSql="";
- const communityDb=new FakeD1({
-  firstValue:(sql,args)=>{
-   if(sql.includes("FROM community_channels cc")){
-    channelLookupSql=sql;
-    return{community_id:"community-1",permissions_json:null,channel_name:"雑談",member_user_id:null};
-   }
-   return null;
-  },
-  allRows:sql=>{
-   if(sql.includes("SELECT m.user_id,m.role_id AS role_id"))return[{user_id:PEER_ID,role_id:"member-role",role:"member"}];
-   if(sql.includes("SELECT user_id FROM community_members WHERE community_id=?"))return[{user_id:PEER_ID}];
-   return[];
-  }
- });
+ const communityDb=new FakeD1();
  const membersResponse=await worker.fetch(new Request("https://example.test/api/communities/community-1/members",{
   headers:{authorization:"Bearer verified-access-token"}
  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb});
- assert.equal(membersResponse.status,200);
- assert.equal((await membersResponse.json())[0].id,PEER_ID);
+ assert.equal(membersResponse.status,403);
 
  const readResponse=await worker.fetch(new Request("https://example.test/api/channels/channel-1/messages?limit=20",{
   headers:{authorization:"Bearer verified-access-token"}
  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb,DB_LIKES:new FakeD1()});
- assert.equal(readResponse.status,200);
- assert.deepEqual((await readResponse.json()).items,[]);
- assert.match(channelLookupSql,/LEFT JOIN community_members cm/);
+ assert.equal(readResponse.status,403);
 
  const sendResponse=await worker.fetch(new Request("https://example.test/api/channels/channel-1/messages",{
   method:"POST",
   headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
-  body:JSON.stringify({text:"管理者による確認投稿"})
+  body:JSON.stringify({text:"登録解除後の確認投稿"})
  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb,DB_SOCIAL:new FakeD1()});
- assert.equal(sendResponse.status,201);
- assert.ok(communityDb.calls.some(call=>call.sql.includes("INSERT INTO community_messages")&&call.args[3]==="管理者による確認投稿"));
+ assert.equal(sendResponse.status,403);
+ assert.equal(communityDb.calls.some(call=>call.sql.includes("INSERT INTO community_messages")),false);
 });
- 
+
 test("POST /conversations/group saves group avatar and records creation/join events",async t=>{
  const calls=mockSupabaseProfiles(t);
  const groupsDb=new FakeD1();

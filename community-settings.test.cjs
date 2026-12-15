@@ -92,14 +92,17 @@ test("members receive server-managed community role IDs and effective permission
   assert.match(html, /function communityRoleBadgeData\(member,communityId=C\.cid\)/);
   assert.match(html, /function hasCommunityPermission\(community,permission\)/);
   assert.match(html, /const serverPermissions=community\.permissions/);
-  assert.match(html, /getCommunityCustomRoles\(community,memberId\)\.some/);
+  assert.match(html, /const hasServerPermissions=Object\.prototype\.hasOwnProperty\.call\(community,'permissions'\)/);
+  assert.match(html, /return serverPermissions\.all===true/);
+  assert.doesNotMatch(html, /return getCommunityCustomRoles\(community,memberId\)\.some/);
   assert.match(html, /await API\.setRole\(c\.id,member\.id,select\.value\)/);
 });
 
 test("community settings and channel management are restricted to owners, admins and explicitly permitted channel managers", () => {
   assert.match(html, /const canManageCommunity=c=>!!c&&\(\(typeof ME!=='undefined'&&ME&&ME\.superAdmin\)\|\|c\.role==='owner'\|\|c\.role==='admin'\)/); // [2026-12-15] スーパー管理者も可
-  assert.match(html, /function canManageChannels\(community\)\{return isAdmin\(community\)&&hasCommunityPermission\(community,'manageChannels'\)\}/);
-  assert.match(html, /function openCommSettings\(\)\{[\s\S]*if\(!c\|\|!canManageCommunity\(c\)\)return/);
+  assert.match(html, /function canManageChannels\(community\)\{return !!community&&hasCommunityPermission\(community,'manageChannels'\)\}/);
+  assert.match(html, /const canAccessCommunitySettings=c=>!!c&&\(canManageCommunity\(c\)\|\|\['manageChannels','manageMembers','manageInvites','moderateMessages'\]/);
+  assert.match(html, /function openCommSettings\(\)\{[\s\S]*if\(!c\|\|!canAccessCommunitySettings\(c\)\)return/);
   assert.match(html, /\$\('#cheadbtn'\)\.onclick=openCommSettings/);
   assert.match(html, /if\(canManageChannels\(community\)\)\{[\s\S]*openChSettings\(x\)/);
 });
@@ -196,15 +199,26 @@ test("community administrators can manage roles without gaining owner-only assig
   assert.match(html, /isOwner=c\.role==='owner',canManageRoles=isOwner\|\|c\.role==='admin'/);
   assert.match(html, /const canAssignRole=canManageRoles&&String\(member\.id\)!==String\(ME\.id\)&&member\.role!=='owner'/);
   assert.match(html, /if\(c\.role==='owner'&&String\(c\.id\)!=='kuro-sns-official-v1'/);
-  assert.match(html, /if\(!c\|\|!canManageCommunity\(c\)\)/);
+  assert.match(html, /if\(!community\|\|\(!canEditCommunity&&!canReviewRequests\)\)/);
 });
 
 
-test("community settings and channel mutations are server-restricted to owners and admins", () => {
+test("server enforces the effective permission flags for channel and member moderation", () => {
   const worker = fs.readFileSync(path.join(__dirname, "kuro-sns-worker.js"), "utf8");
-  assert.match(worker, /if\(!isSuperAdmin\(u\)&&\(!member\|\|!\["owner","admin"\]\.includes\(member\.name\)\)\)return bad\("コミュニティ編集権限がありません",403\)/); // [2026-12-15] スーパー管理者も可
-  assert.match(worker, /if\(!isSuperAdmin\(u\)&&\(!member\|\|\(!\["owner","admin"\]\.includes\(member\.role\)&&!communityRoleAllows\(member,"manageChannels"\)\)\)\)return bad\("チャンネルを管理できる権限がありません",403\)/); // [2026-12-15] スーパー管理者も可
-  assert.match(worker, /SELECT c\.community_id,r\.name AS role,r\.permissions_json FROM community_channels c JOIN community_members/);
+  assert.match(worker, /if\(!isSuperAdmin\(u\)&&\(!member\|\|!\["owner","admin"\]\.includes\(member\.name\)\)\)return bad\("コミュニティ編集権限がありません",403\)/);
+  assert.match(worker, /if\(!isSuperAdmin\(u\)&&!communityRoleAllows\(member,"manageChannels"\)\)/);
+  assert.match(worker, /if\(!isSuperAdmin\(u\)&&!communityRoleAllows\(member,"manageMembers"\)\)/);
+  assert.match(worker, /if\(!isSuperAdmin\(u\)&&!communityRoleAllows\(member,"moderateMessages"\)\)/);
+  assert.match(worker, /if\(!isSuperAdmin\(u\)&&!communityRoleAllows\(member,"sendMessages"\)\)/);
+  assert.match(worker, /if\(!isSuperAdmin\(u\)&&\(media\.length>0\|\|sticker\)&&!communityRoleAllows\(member,"attachFiles"\)\)/);
   assert.match(worker, /function communityRoleAllows\(role,permission\)/);
-  assert.match(worker, /!\["owner","admin"\]\.includes\(member\.role\)/);
+});
+
+test("custom managers can open only the sections granted by their server role", () => {
+  assert.match(html, /const canAccessCommunitySettings=c=>!!c&&\(canManageCommunity\(c\)\|\|\['manageChannels','manageMembers','manageInvites','moderateMessages'\]/);
+  assert.match(html, /if\(!adm\).*基本情報/);
+  assert.match(html, /if\(!hasCommunityPermission\(c,'manageInvites'\)\)return/);
+  assert.match(html, /if\(!canManageRoles&&!hasCommunityPermission\(c,'manageMembers'\)\)/);
+  assert.match(html, /if\(canManageMembers\)\{/);
+  assert.match(html, /targetRoleName==='member'/);
 });

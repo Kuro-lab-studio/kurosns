@@ -2258,3 +2258,69 @@ test("moderation setting PATCH only changes the addressed community's settings_j
  assert.equal(JSON.parse(update.args[2]).iconImage,"b-icon");
  assert.equal(db.calls.some(call=>call.sql.includes("UPDATE communities")&&call.args[4]==="community-a"),false);
 });
+
+
+test("GET /communities/:id/notification-settings returns account-scoped defaults for members",async t=>{
+ mockSupabase(t);
+ const communityDb=new FakeD1({firstValue:sql=>sql.includes("FROM community_members")?{member:1}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/communities/community-1/notification-settings",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb});
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),{
+  notificationMode:"mentions",
+  channelNotifications:{},
+  desktopNotifications:false
+ });
+});
+
+test("PUT /communities/:id/notification-settings stores sanitized per-channel settings for the signed-in member",async t=>{
+ mockSupabase(t);
+ const communityDb=new FakeD1({firstValue:sql=>sql.includes("FROM community_members")?{member:1}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/communities/community-1/notification-settings",{
+  method:"PUT",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({
+   notificationMode:"none",
+   channelNotifications:{"channel-mentions":"mentions","channel-muted":"none","ignored":"invalid"},
+   desktopNotifications:true,
+   extraField:"must not be persisted"
+  })
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb});
+ assert.equal(response.status,200);
+ const saved=await response.json();
+ assert.deepEqual(saved,{
+  notificationMode:"none",
+  channelNotifications:{"channel-mentions":"mentions","channel-muted":"none"},
+  desktopNotifications:true
+ });
+ const write=communityDb.calls.find(call=>call.sql.includes("INSERT INTO community_notification_preferences"));
+ assert.ok(write);
+ assert.equal(write.args[0],USER_ID);
+ assert.equal(write.args[1],"community-1");
+ assert.deepEqual(JSON.parse(write.args[2]),saved);
+});
+
+test("GET /notifications applies community defaults and channel overrides to stored notifications",async t=>{
+ mockSupabase(t);
+ const notifications=[
+  {id:"notice-quiet",user_id:USER_ID,actor_id:PEER_ID,kind:"mention",body:"quiet channel mention",payload:JSON.stringify({communityId:"community-1",channelId:"channel-default"}),created_at:Date.now(),read_at:null},
+  {id:"notice-allowed",user_id:USER_ID,actor_id:PEER_ID,kind:"mention",body:"allowed channel mention",payload:JSON.stringify({communityId:"community-1",channelId:"channel-mentions"}),created_at:Date.now()-1,read_at:null},
+  {id:"notice-ordinary",user_id:USER_ID,actor_id:PEER_ID,kind:"community",body:"ordinary channel message",payload:JSON.stringify({communityId:"community-1",channelId:"channel-mentions"}),created_at:Date.now()-2,read_at:null}
+ ];
+ const socialDb=new FakeD1({
+  allRows:sql=>sql.includes("FROM notifications")?notifications:[],
+  firstValue:sql=>sql.includes("FROM notification_preferences")?{preferences_json:"{}",muted_words_json:"[]"}:null
+ });
+ const communityDb=new FakeD1({
+  firstValue:sql=>sql.includes("FROM community_notification_preferences")?{
+   settings_json:JSON.stringify({notificationMode:"none",channelNotifications:{"channel-mentions":"mentions"}})
+  }:null
+ });
+ const response=await worker.fetch(new Request("https://example.test/api/notifications",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:socialDb,DB_COMMUNITY:communityDb});
+ assert.equal(response.status,200);
+ const items=await response.json();
+ assert.deepEqual(items.map(item=>item.id),["notice-allowed"]);
+});

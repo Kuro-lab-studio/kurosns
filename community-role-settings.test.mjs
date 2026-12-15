@@ -337,16 +337,6 @@ test("an account without super-admin registration cannot delete a channel outsid
  assert.equal(response.status,403);
  assert.equal(db.calls.some(call=>call.sql.includes("DELETE FROM community_channels WHERE id=?")),false);
 });
- const db=new FakeD1({firstValue:sql=>{
-  if(sql.includes("LEFT JOIN community_members m ON m.community_id=c.community_id AND m.user_id=?")&&sql.includes("WHERE c.id=?"))return{community_id:"community-1",role:null,permissions_json:null,member_user_id:null};
-  if(sql.includes("SELECT COUNT(*) AS n FROM community_channels"))return{n:2};
-  return null;
- }});
- const response=await worker.fetch(request("/channels/channel-1","DELETE"),baseEnv(db));
- assert.equal(response.status,200);
- assert.ok(db.calls.some(call=>call.sql.includes("DELETE FROM community_channels WHERE id=?")));
-});
-
 
 test("admin with manageMembers disabled cannot assign roles",async t=>{
  mockAuth(t);

@@ -2187,6 +2187,31 @@ window.UUID_RE = UUID_RE;
 
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+/* [2026-12-15] Message actions (reactions/reply/delete...) open on
+   long-press (touch/pen, ~450ms) or right-click, not on a plain tap/click.
+   Moving/scrolling cancels the long-press. Links and buttons inside the
+   message keep their own tap behavior. Enter/Space still opens the menu
+   for keyboard users. */
+function attachMessageLongPress(el,open,excludeSelector){
+  let timer=null,startX=0,startY=0,fired=false;
+  const cancel=()=>{if(timer){clearTimeout(timer);timer=null}};
+  const excluded=event=>!!event.target.closest('button,a,input,textarea,select'+(excludeSelector?','+excludeSelector:''));
+  el.addEventListener('pointerdown',event=>{
+    if(event.pointerType==='mouse'||excluded(event))return;
+    fired=false;startX=event.clientX;startY=event.clientY;cancel();
+    const point={clientX:event.clientX,clientY:event.clientY,currentTarget:el};
+    timer=setTimeout(()=>{timer=null;fired=true;if(navigator.vibrate)navigator.vibrate(10);open(point)},450);
+  });
+  el.addEventListener('pointermove',event=>{if(timer&&(Math.abs(event.clientX-startX)>10||Math.abs(event.clientY-startY)>10))cancel()});
+  ['pointerup','pointercancel','pointerleave'].forEach(type=>el.addEventListener(type,cancel));
+  el.addEventListener('click',event=>{
+    if(excluded(event))return;
+    event.stopPropagation();
+    if(fired){event.preventDefault();fired=false}
+  });
+  el.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();cancel();open(event)});
+  el.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open(event)}});
+}
 const ic=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('class','i');s.innerHTML='<use href="#'+n+'"/>';return s};
 function avatarRetrySource(source,attempt){
   if(!attempt||/^data:|^blob:/i.test(String(source||'')))return source;
@@ -3699,9 +3724,7 @@ function renderChatMessageNode(m,conversationId,query=''){
   if(m.sticker&&m.sticker.id==="custom"&&!m.text&&!m.replyTo&&!m.storyReply&&!m.forwardedFrom&&!m.pinned&&!m.poll&&!m.event&&!(Array.isArray(m.media)&&m.media.length)&&!m.img)bubble.classList.add("sticker-only");
   appendGroupInviteContent(bubble,m,conversationId);appendChatMedia(bubble,m);
   bubble.setAttribute('role','button');bubble.tabIndex=0;bubble.setAttribute('aria-label','メッセージメニューを開く');
-  bubble.onclick=event=>{event.stopPropagation();openChatMessageMenu(m,event)};
-  bubble.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();openChatMessageMenu(m,event)};
-  bubble.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openChatMessageMenu(m,event)}};
+  attachMessageLongPress(bubble,event=>openChatMessageMenu(m,event));
   const content=h('div','msg-content');
   content.appendChild(bubble);
   appendChatReactions(m,content,conversationId);
@@ -5868,9 +5891,7 @@ function msgEl(m,ch){
   appendCommunityPoll(w,m.poll);appendCommunityEvent(w,m.event);appendCommunityMedia(w,m);
   appendCommunityReactions(m,w,ch);
   d.setAttribute('role','button');d.tabIndex=0;d.setAttribute('aria-label','メッセージの操作を開く');
-  d.onclick=event=>{if(event.target.closest('button')||event.target.closest('a'))return;event.stopPropagation();openCommunityMessageMenu(m,event,ch)};
-  d.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();openCommunityMessageMenu(m,event,ch)};
-  d.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openCommunityMessageMenu(m,event,ch)}};
+  attachMessageLongPress(d,event=>openCommunityMessageMenu(m,event,ch),'.nm b');
   d.append(av(m.name,40,m.avatar||m.avatar_url),w);return d;
 }
 const communityMessageSeenIds=new Map();
@@ -9573,6 +9594,12 @@ html.dark .story-progress i.current{background:#fff}
   #kuroCallOverlay .kuro-call-control-label{font-size:10px}
   #kuroCallOverlay .kuro-call-controls button.end{flex:0 0 80px;width:80px;min-width:80px;max-width:80px;height:80px;min-height:80px;border-radius:50%}
   #kuroCallMiniBar .kuro-call-mini-controls button{min-height:44px;font-size:11px}
+}
+
+  /* [2026-12-15] long-press message menu: no text selection / iOS callout
+     while holding a message. */
+@media(max-width:760px){
+  .msg .bubble,.cm{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;cursor:default}
 }
 
 </style>

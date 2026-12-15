@@ -238,5 +238,5 @@ test("server applies banned words, link blocking, mention limits and slow mode t
   assert.match(worker, /1投稿あたりのメンション上限を超えています/);
   assert.match(worker, /スローモード中です/);
   assert.match(worker, /moderationFailure=await checkCommunityPostModeration/);
-  assert.match(worker, /SELECT created_at FROM community_messages WHERE channel_id=\\? AND author_id=\\?/);
+  assert.match(worker, /SELECT created_at FROM community_messages WHERE channel_id=\? AND author_id=\?/);
 });

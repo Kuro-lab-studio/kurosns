@@ -2100,3 +2100,113 @@ test("Market News sends personal DMs from the canonical Supabase follows table",
  assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_participants(")));
  assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_messages(")));
 });
+
+
+test("moderation settings can be stored by users with moderateMessages without granting community profile edit access",async t=>{
+ mockSupabaseProfiles(t);
+ const db=new FakeD1({firstValue:sql=>{
+  if(sql.includes("SELECT r.name,r.permissions_json FROM community_members"))return{name:"moderator",permissions_json:'{"moderateMessages":true,"manageChannels":false}'};
+  if(sql.includes("SELECT name,description,settings_json FROM communities"))return{name:"テスト",description:"説明",settings_json:'{"iconImage":"https://example.test/icon.png","joinApproval":true}'};
+  return null;
+ }});
+ const settings={bannedWords:["荒らし語"],slowModeSeconds:10,mentionLimit:2,blockLinks:true};
+ const response=await worker.fetch(new Request("https://example.test/api/communities/community-1",{
+  method:"PATCH",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({moderationSettings:settings})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:db});
+ assert.equal(response.status,200);
+ const update=db.calls.find(call=>call.sql.includes("UPDATE communities SET name=?,description=?,settings_json=?,updated_at=?"));
+ assert.ok(update);
+ const stored=JSON.parse(update.args[2]);
+ assert.deepEqual(stored.moderationSettings,settings);
+ assert.equal(stored.iconImage,"https://example.test/icon.png");
+ const result=await response.json();
+ assert.deepEqual(result.moderationSettings,settings);
+});
+
+test("a member without moderateMessages cannot change shared moderation settings",async t=>{
+ mockSupabaseProfiles(t);
+ const db=new FakeD1({firstValue:sql=>{
+  if(sql.includes("SELECT r.name,r.permissions_json FROM community_members"))return{name:"member",permissions_json:'{"sendMessages":true}'};
+  return null;
+ }});
+ const response=await worker.fetch(new Request("https://example.test/api/communities/community-1",{
+  method:"PATCH",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({moderationSettings:{bannedWords:["x"],slowModeSeconds:0,mentionLimit:5,blockLinks:false}})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:db});
+ assert.equal(response.status,403);
+ assert.equal(db.calls.some(call=>call.sql.includes("UPDATE communities SET name=")),false);
+});
+
+test("invalid moderation settings are rejected instead of silently saving unsafe values",async t=>{
+ mockSupabaseProfiles(t);
+ const db=new FakeD1({firstValue:sql=>{
+  if(sql.includes("SELECT r.name,r.permissions_json FROM community_members"))return{name:"moderator",permissions_json:'{"moderateMessages":true}'};
+  if(sql.includes("SELECT name,description,settings_json FROM communities"))return{name:"テスト",description:"",settings_json:"{}"};
+  return null;
+ }});
+ const response=await worker.fetch(new Request("https://example.test/api/communities/community-1",{
+  method:"PATCH",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({moderationSettings:{bannedWords:["x"],slowModeSeconds:7,mentionLimit:99,blockLinks:true}})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:db});
+ assert.equal(response.status,400);
+ assert.equal(db.calls.some(call=>call.sql.includes("UPDATE communities SET name=")),false);
+});
+
+test("community post API rejects banned words, links and excess mentions from server-side settings",async t=>{
+ for(const scenario of [
+  {settings:{bannedWords:["荒らし語"],slowModeSeconds:0,mentionLimit:5,blockLinks:false},text:"これは荒らし語です",message:"禁止ワード"},
+  {settings:{bannedWords:[],slowModeSeconds:0,mentionLimit:5,blockLinks:true},text:"https://example.test/path",message:"URL"},
+  {settings:{bannedWords:[],slowModeSeconds:0,mentionLimit:1,blockLinks:false},text:"@one @two",message:"メンション"}
+ ]){
+  const db=new FakeD1({firstValue:(sql)=>{
+   if(sql.includes("FROM community_channels cc"))return{community_id:"community-1",permissions_json:'{"sendMessages":true,"attachFiles":true}',channel_name:"雑談",member_user_id:USER_ID};
+   if(sql.includes("SELECT settings_json FROM communities"))return{settings_json:JSON.stringify({moderationSettings:scenario.settings})};
+   return null;
+  }});
+  const response=await worker.fetch(new Request("https://example.test/api/channels/channel-1/messages",{
+   method:"POST",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+   body:JSON.stringify({text:scenario.text})
+  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:db});
+  assert.equal(response.status,400,scenario.message+" should be blocked");
+  assert.equal(db.calls.some(call=>call.sql.includes("INSERT INTO community_messages")),false);
+ }
+});
+
+test("community message API enforces per-channel per-user slow mode on the server",async t=>{
+ mockSupabaseProfiles(t);
+ const db=new FakeD1({firstValue:sql=>{
+  if(sql.includes("FROM community_channels cc"))return{community_id:"community-1",permissions_json:'{"sendMessages":true,"attachFiles":true}',channel_name:"雑談",member_user_id:USER_ID};
+  if(sql.includes("SELECT id,author_id,body,media_json,reply_to,payload,created_at FROM community_messages"))return null;
+  if(sql.includes("SELECT settings_json FROM communities"))return{settings_json:JSON.stringify({moderationSettings:{bannedWords:[],slowModeSeconds:30,mentionLimit:5,blockLinks:false}})};
+  if(sql.includes("SELECT created_at FROM community_messages WHERE channel_id=? AND author_id=?"))return{created_at:Date.now()-5000};
+  return null;
+ }});
+ const response=await worker.fetch(new Request("https://example.test/api/channels/channel-1/messages",{
+  method:"POST",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({text:"少し早すぎる投稿"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:db});
+ assert.equal(response.status,429);
+ assert.match((await response.json()).error,/スローモード中/);
+ assert.equal(db.calls.some(call=>call.sql.includes("INSERT INTO community_messages")),false);
+});
+
+test("poll and event posts also obey community moderation settings",async t=>{
+ for(const requestSpec of [
+  {path:"/communities/community-1/polls",body:{channelId:"channel-1",question:"荒らし語を含む投票",options:["はい","いいえ"]}},
+  {path:"/communities/community-1/events",body:{channelId:"channel-1",title:"荒らし語を含むイベント",startsAt:Date.now()+60000}}
+ ]){
+  mockSupabaseProfiles(t);
+  const db=new FakeD1({firstValue:(sql)=>{
+   if(sql.includes("FROM community_members cm")||sql.includes("FROM community_members"))return{community_id:"community-1",permissions_json:'{"sendMessages":true}',id:"channel-1",name:"雑談"};
+   if(sql.includes("SELECT settings_json FROM communities"))return{settings_json:JSON.stringify({moderationSettings:{bannedWords:["荒らし語"],slowModeSeconds:0,mentionLimit:5,blockLinks:false}})};
+   return null;
+  }});
+  const response=await worker.fetch(new Request("https://example.test/api"+requestSpec.path,{
+   method:"POST",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+   body:JSON.stringify(requestSpec.body)
+  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:db});
+  assert.equal(response.status,400);
+  assert.equal(db.calls.some(call=>call.sql.includes("INSERT INTO community_polls")||call.sql.includes("INSERT INTO community_events")),false);
+ }
+});

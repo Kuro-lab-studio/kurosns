@@ -505,7 +505,7 @@ test("GET /channels/:id/messages supports after cursors for incremental sync",as
  mockSupabaseProfiles(t);
  let messageSql="";
  const communityDb=new FakeD1({
-  firstValue:sql=>sql.includes("FROM community_channels cc")?{community_id:"community-1",permissions_json:"{}"}:null,
+  firstValue:sql=>sql.includes("FROM community_channels cc")?{community_id:"community-1",permissions_json:"{}",member_user_id:USER_ID}:null,
   allRows:sql=>{
    if(sql.includes("FROM community_messages m")){
     messageSql=sql;
@@ -529,6 +529,103 @@ test("GET /channels/:id/messages supports after cursors for incremental sync",as
  assert.match(messageSql,/ORDER BY m\.created_at ASC,m\.id ASC/);
 });
 
+
+test("GET /channels/:id/messages returns a before cursor on the initial page",async t=>{
+ mockSupabaseProfiles(t);
+ let messageQuery=null;
+ const communityDb=new FakeD1({
+  firstValue:sql=>sql.includes("FROM community_channels cc")?{community_id:"community-1",permissions_json:"{}",member_user_id:USER_ID}:null,
+  allRows:(sql,args)=>{
+   if(sql.includes("FROM community_messages m")){
+    messageQuery={sql,args};
+    return [
+     {id:"message-3",channel_id:"channel-1",author_id:PEER_ID,body:"新しい3",media_json:"[]",payload:"{}",created_at:300},
+     {id:"message-2",channel_id:"channel-1",author_id:PEER_ID,body:"新しい2",media_json:"[]",payload:"{}",created_at:200},
+     {id:"message-1",channel_id:"channel-1",author_id:PEER_ID,body:"古い1",media_json:"[]",payload:"{}",created_at:100}
+    ];
+   }
+   if(sql.includes("SELECT user_id FROM community_members WHERE community_id=?"))return[{user_id:USER_ID},{user_id:PEER_ID}];
+   return [];
+  }
+ });
+ const response=await worker.fetch(new Request("https://example.test/api/channels/channel-1/messages?limit=2",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb,DB_LIKES:new FakeD1()});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.deepEqual(data.items.map(item=>item.id),["message-2","message-3"]);
+ assert.deepEqual(data.next,{before:200,beforeId:"message-2"});
+ assert.match(messageQuery.sql,/ORDER BY m\.created_at DESC,m\.id DESC/);
+ assert.equal(messageQuery.args.at(-1),3);
+});
+
+test("GET /communities/:id/members rejects users who are not members",async t=>{
+ mockSupabaseProfiles(t);
+ let membersQueryRan=false;
+ const communityDb=new FakeD1({
+  firstValue:sql=>sql.includes("SELECT 1 AS ok FROM community_members")?null:null,
+  allRows:sql=>{if(sql.includes("SELECT m.user_id,m.role_id AS role_id"))membersQueryRan=true;return[]}
+ });
+ const response=await worker.fetch(new Request("https://example.test/api/communities/community-1/members",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb});
+ assert.equal(response.status,403);
+ assert.equal(membersQueryRan,false);
+});
+
+test("superadmins can inspect members and read or send messages in communities they have not joined",async t=>{
+ const originalFetch=globalThis.fetch;
+ const adminProfile={...profileRow,username:"ryooooooooyaaaaaaaa",display_name:"スーパー管理者"};
+ globalThis.fetch=async(input,init={})=>{
+  const url=new URL(typeof input==="string"?input:input.url);
+  if(url.pathname==="/auth/v1/user")return jsonResponse(authUser);
+  if(url.pathname==="/rest/v1/profiles"){
+   const filter=url.searchParams.get("id")||"";
+   if(filter.includes(USER_ID))return jsonResponse([adminProfile]);
+   if(filter.includes(PEER_ID))return jsonResponse([peerProfile]);
+   return jsonResponse([]);
+  }
+  if(url.pathname==="/rest/v1/follows")return jsonResponse([]);
+  throw new Error("Unexpected mocked request: "+url.pathname);
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ let channelLookupSql="";
+ const communityDb=new FakeD1({
+  firstValue:(sql,args)=>{
+   if(sql.includes("SELECT cc.community_id,cr.permissions_json,cm.user_id AS member_user_id")){
+    channelLookupSql=sql;
+    return{community_id:"community-1",permissions_json:null,channel_name:"雑談",member_user_id:null};
+   }
+   return null;
+  },
+  allRows:sql=>{
+   if(sql.includes("SELECT m.user_id,m.role_id AS role_id"))return[{user_id:PEER_ID,role_id:"member-role",role:"member"}];
+   if(sql.includes("SELECT user_id FROM community_members WHERE community_id=?"))return[{user_id:PEER_ID}];
+   return[];
+  }
+ });
+ const membersResponse=await worker.fetch(new Request("https://example.test/api/communities/community-1/members",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb});
+ assert.equal(membersResponse.status,200);
+ assert.equal((await membersResponse.json())[0].id,PEER_ID);
+
+ const readResponse=await worker.fetch(new Request("https://example.test/api/channels/channel-1/messages?limit=20",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb,DB_LIKES:new FakeD1()});
+ assert.equal(readResponse.status,200);
+ assert.deepEqual((await readResponse.json()).items,[]);
+ assert.match(channelLookupSql,/LEFT JOIN community_members cm/);
+
+ const sendResponse=await worker.fetch(new Request("https://example.test/api/channels/channel-1/messages",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({text:"管理者による確認投稿"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb,DB_SOCIAL:new FakeD1()});
+ assert.equal(sendResponse.status,201);
+ assert.ok(communityDb.calls.some(call=>call.sql.includes("INSERT INTO community_messages")&&call.args[3]==="管理者による確認投稿"));
+});
+ 
 test("POST /conversations/group saves group avatar and records creation/join events",async t=>{
  const calls=mockSupabaseProfiles(t);
  const groupsDb=new FakeD1();
@@ -1459,8 +1556,8 @@ test("following a user creates a follow notification for that user",async t=>{
 test("posting in a community channel notifies members and honors @mentions",async t=>{
  mockSupabaseProfiles(t);
  const communityDb=new FakeD1({
-  firstValue:sql=>sql.includes("SELECT cm.community_id,cr.permissions_json,cc.name AS channel_name")
-   ?{community_id:"community-1",permissions_json:"{}",channel_name:"雑談"}
+  firstValue:sql=>sql.includes("FROM community_channels cc")
+   ?{community_id:"community-1",permissions_json:"{}",channel_name:"雑談",member_user_id:USER_ID}
    :null,
   allRows:sql=>sql.includes("SELECT m.user_id FROM community_members")?[{user_id:PEER_ID}]:[]
  });

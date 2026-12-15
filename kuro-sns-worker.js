@@ -2356,8 +2356,26 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   return json({ok:true});
  }
  x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)$/);
- if(x&&m==="PATCH"){const b=await body(request),message=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_messages WHERE id=? AND channel_id=?",x[2],x[1]));if(!message)return bad("メッセージが見つかりません",404);const member=await first(stmt(env.DB_COMMUNITY,"SELECT r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));const perms=JSON.parse(member?.permissions_json||"{}");if(message.author_id!==u.id&&!perms.all&&!perms.moderateMessages&&!isSuperAdmin(u))return bad("編集権限がありません",403); /* [2026-12-15] スーパー管理者も可 */await run(stmt(env.DB_COMMUNITY,"UPDATE community_messages SET body=?,edited_at=? WHERE id=?",String(b.text||"").slice(0,5000),now(),x[2]));return json({ok:true});}
- if(x&&m==="DELETE"){const message=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_messages WHERE id=? AND channel_id=?",x[2],x[1]));if(!message)return bad("メッセージが見つかりません",404);const member=await first(stmt(env.DB_COMMUNITY,"SELECT r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));const perms=JSON.parse(member?.permissions_json||"{}");if(message.author_id!==u.id&&!perms.all&&!perms.moderateMessages&&!isSuperAdmin(u))return bad("削除権限がありません",403); /* [2026-12-15] スーパー管理者も可 */await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE id=?",x[2]));return json({ok:true});}
+ if(x&&m==="PATCH"){
+  const b=await body(request),message=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_messages WHERE id=? AND channel_id=?",x[2],x[1]));
+  if(!message)return bad("メッセージが見つかりません",404);
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT c.community_id,r.name AS role,r.permissions_json,m.user_id AS member_user_id FROM community_channels c LEFT JOIN community_members m ON m.community_id=c.community_id AND m.user_id=? LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=?",u.id,x[1]));
+  if(!member)return bad("チャンネルが見つかりません",404);
+  if(!member.member_user_id&&!isSuperAdmin(u))return bad("チャンネルに参加していません",403);
+  if(String(message.author_id)!==String(u.id)&&!isSuperAdmin(u)&&!communityRoleAllows(member,"moderateMessages"))return bad("編集権限がありません",403);
+  await run(stmt(env.DB_COMMUNITY,"UPDATE community_messages SET body=?,edited_at=? WHERE id=?",String(b.text||"").slice(0,5000),now(),x[2]));
+  return json({ok:true});
+ }
+ if(x&&m==="DELETE"){
+  const message=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_messages WHERE id=? AND channel_id=?",x[2],x[1]));
+  if(!message)return bad("メッセージが見つかりません",404);
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT c.community_id,r.name AS role,r.permissions_json,m.user_id AS member_user_id FROM community_channels c LEFT JOIN community_members m ON m.community_id=c.community_id AND m.user_id=? LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=?",u.id,x[1]));
+  if(!member)return bad("チャンネルが見つかりません",404);
+  if(!member.member_user_id&&!isSuperAdmin(u))return bad("チャンネルに参加していません",403);
+  if(String(message.author_id)!==String(u.id)&&!isSuperAdmin(u)&&!communityRoleAllows(member,"moderateMessages"))return bad("削除権限がありません",403);
+  await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE id=?",x[2]));
+  return json({ok:true});
+ }
  x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/reactions$/);
  if(x&&m==="PUT"){
   const message=await first(stmt(env.DB_COMMUNITY,"SELECT m.author_id,c.community_id,c.id AS channel_id FROM community_messages m JOIN community_channels c ON c.id=m.channel_id JOIN community_members cm ON cm.community_id=c.community_id AND cm.user_id=? WHERE m.id=? AND m.channel_id=? AND m.deleted_at IS NULL",u.id,x[2],x[1]));

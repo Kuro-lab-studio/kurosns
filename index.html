@@ -6645,17 +6645,28 @@ function openCommSettings(){
     async function renderModeration(){
       const canModerate=hasCommunityPermission(c,'moderateMessages'),canManageMembers=hasCommunityPermission(c,'manageMembers');
       if(canModerate){
-        const settings=readCommunitySettings(c),box=card('投稿の安全設定','この端末で送信前にチェックする設定です。サーバー全体の強制適用とは別のブラウザ設定です。');
+        const settings=readCommunitySettings(c),box=card('投稿の安全設定','ここで保存したルールはサーバー側で検証され、すべてのメンバー・端末に適用されます。');
         const words=h('textarea');words.value=settings.bannedWords.join('\n');words.placeholder='禁止ワードを1行ずつ入力';
         const slow=h('select');[[0,'なし'],[5,'5秒'],[10,'10秒'],[30,'30秒'],[60,'1分']].forEach(([value,label])=>{const option=h('option',null,label);option.value=String(value);slow.appendChild(option)});slow.value=String(settings.slowModeSeconds||0);
         const mention=inp(String(settings.mentionLimit==null?5:settings.mentionLimit),2,'5');mention.type='number';mention.min='0';mention.max='20';
         const links=h('input');links.type='checkbox';links.checked=!!settings.blockLinks;
-        const save=settingButton('モデレーション設定を保存','',()=>{
-          const limit=Number(mention.value);if(!Number.isInteger(limit)||limit<0||limit>20)return toast('メンション上限は0〜20で入力してください');
-          settings.bannedWords=[...new Set(words.value.split(/\r?\n/).map(value=>value.trim()).filter(Boolean))].slice(0,100);
-          settings.slowModeSeconds=Number(slow.value)||0;settings.mentionLimit=limit;settings.blockLinks=links.checked;
-          writeCommunitySettings(c,settings);recordCommunityAudit(c,'モデレーション設定を更新','禁止ワード・スローモード等');toast('モデレーション設定を保存しました');
-        });
+        const save=settingButton('モデレーション設定を保存','',async()=>runDialogAction(save,'保存中…',async()=>{
+          const limit=Number(mention.value);if(!Number.isInteger(limit)||limit<0||limit>20)throw new Error('メンション上限は0〜20で入力してください');
+          const moderationSettings={
+            bannedWords:[...new Set(words.value.split(/\r?\n/).map(value=>value.trim()).filter(Boolean))].slice(0,100),
+            slowModeSeconds:Number(slow.value)||0,
+            mentionLimit:limit,
+            blockLinks:links.checked
+          };
+          const result=await API.updateCommunity(c.id,{moderationSettings});
+          c.moderationSettings=result.moderationSettings||moderationSettings;
+          settings.bannedWords=c.moderationSettings.bannedWords;
+          settings.slowModeSeconds=c.moderationSettings.slowModeSeconds;
+          settings.mentionLimit=c.moderationSettings.mentionLimit;
+          settings.blockLinks=c.moderationSettings.blockLinks;
+          writeCommunitySettings(c,settings);
+          recordCommunityAudit(c,'モデレーション設定を更新','禁止ワード・スローモード等');toast('全メンバーに適用する設定を保存しました');
+        }));
         box.append(field('禁止ワード（1行に1つ）',words),field('スローモード',slow),field('1投稿あたりのメンション上限（0〜20）',mention));
         const linkLabel=h('label','community-settings-permission');linkLabel.append(links,h('span',null,'URLを含む投稿をブロックする'));box.append(linkLabel,row(save));
         main.appendChild(box);

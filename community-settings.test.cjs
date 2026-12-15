@@ -210,7 +210,7 @@ test("community administrators can manage roles without gaining owner-only assig
 
 test("server enforces the effective permission flags for channel and member moderation", () => {
   const worker = fs.readFileSync(path.join(__dirname, "kuro-sns-worker.js"), "utf8");
-  assert.match(worker, /if\(!isSuperAdmin\(u\)&&\(!member\|\|!\["owner","admin"\]\.includes\(member\.name\)\)\)return bad\("コミュニティ編集権限がありません",403\)/);
+  assert.match(worker, /if\(hasGeneralChanges&&!isSuperAdmin\(u\)&&\(!member\|\|!\["owner","admin"\]\.includes\(member\.name\)\)\)return bad\("コミュニティ編集権限がありません",403\)/);
   assert.match(worker, /if\(!isSuperAdmin\(u\)&&!communityRoleAllows\(member,"manageChannels"\)\)/);
   assert.match(worker, /if\(!isSuperAdmin\(u\)&&!communityRoleAllows\(actor,"manageMembers"\)\)/);
   assert.match(worker, /if\(!isSuperAdmin\(u\)&&!communityRoleAllows\(member,"moderateMessages"\)\)/);

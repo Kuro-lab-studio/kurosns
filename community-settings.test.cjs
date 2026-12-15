@@ -24,11 +24,16 @@ test("channel and message controls respect configured permissions", () => {
   assert.match(html, /hasCommunityPermission\(community,'attachFiles'\)/);
 });
 
-test("local moderation settings are checked before message send", () => {
+test("community moderation settings are stored on the server and hydrated for every member", () => {
   for (const rule of ["bannedWords", "blockLinks", "mentionLimit", "slowModeSeconds"]) {
     assert.ok(html.includes(rule), "missing moderation rule: " + rule);
   }
+  assert.match(html, /const serverModeration=community&&community\.moderationSettings/);
+  assert.match(html, /await API\.updateCommunity\(c\.id,\{moderationSettings\}\)/);
+  assert.match(html, /c\.moderationSettings=result\.moderationSettings\|\|moderationSettings/);
+  assert.match(html, /ここで保存したルールはサーバー側で検証/);
   assert.match(html, /async function cSend\(payload\)/);
+  assert.doesNotMatch(html, /settings\.lastSentAt=now/);
 });
 
 test("existing community management actions remain available", () => {
@@ -221,4 +226,17 @@ test("custom managers can open only the sections granted by their server role", 
   assert.match(html, /if\(!canManageRoles&&!hasCommunityPermission\(c,'manageMembers'\)\)/);
   assert.match(html, /if\(canManageMembers\)\{/);
   assert.match(html, /targetRoleName==='member'/);
+});
+
+
+test("server applies banned words, link blocking, mention limits and slow mode to every channel post type", () => {
+  const worker = fs.readFileSync(path.join(__dirname, "kuro-sns-worker.js"), "utf8");
+  assert.match(worker, /function normalizeCommunityModerationSettings\(value\)/);
+  assert.match(worker, /async function checkCommunityPostModeration\(env,communityId,channelId,userId,text,at=now\(\)\)/);
+  assert.match(worker, /禁止ワードが含まれているため送信できません/);
+  assert.match(worker, /URLを含む投稿はこのコミュニティでは送信できません/);
+  assert.match(worker, /1投稿あたりのメンション上限を超えています/);
+  assert.match(worker, /スローモード中です/);
+  assert.match(worker, /moderationFailure=await checkCommunityPostModeration/);
+  assert.match(worker, /SELECT created_at FROM community_messages WHERE channel_id=\\? AND author_id=\\?/);
 });

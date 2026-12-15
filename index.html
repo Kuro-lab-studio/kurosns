@@ -384,10 +384,10 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .cm .nm span{font-size:12px;font-weight:400;color:var(--muted);margin-left:8px}
 .cm .nm .community-role-badge{display:inline-flex;align-items:center;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:1.45;font-weight:800;margin-left:7px;padding:2px 7px;border-radius:999px;color:var(--community-role-color);background:color-mix(in srgb,var(--community-role-color) 14%,transparent)}
 .community-role-tag{background:color-mix(in srgb,var(--community-role-color) 14%,transparent)!important;color:var(--community-role-color)!important}
-.cm .tx{font-size:15px;line-height:1.65;margin-top:2px;word-break:break-word}
+.cm .tx{font-size:15px;line-height:1.65;margin-top:2px;word-break:break-word;white-space:pre-wrap} /* [2026-12-15] 改行を表示 */
 .composer2{flex:none;padding:0 20px 20px}
-.composer2 .field{height:48px;border-radius:14px;background:var(--bg);display:flex;align-items:center;padding:0 6px 0 16px}
-.composer2 input{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink)}
+.composer2 .field{min-height:48px;border-radius:14px;background:var(--bg);display:flex;align-items:flex-end;padding:4px 6px 4px 16px} /* [2026-12-15] 複数行入力で伸びる */
+.composer2 textarea{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink);resize:none;line-height:1.4;max-height:calc(1.4em*6);overflow-y:auto;padding:9px 0;font-family:inherit} /* [2026-12-15] 最大6行まで伸びて全体が見える */
 .composer2 .send{width:42px;height:42px;flex:none}
 .composer2 button:disabled{opacity:.42;cursor:not-allowed}
 .community-empty{margin:auto;padding:28px 20px;text-align:center;color:var(--muted);font-size:14px;line-height:1.8}
@@ -499,7 +499,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .msg{display:flex;gap:10px;align-items:flex-end}
 .msg.me{justify-content:flex-end;gap:8px}
 .msg .avatar{width:36px;height:36px;font-size:14px}
-.bubble{max-width:420px;background:var(--card);border-radius:20px 20px 20px 4px;padding:11px 16px;font-size:15px;line-height:1.6;word-break:break-word}
+.bubble{max-width:420px;background:var(--card);border-radius:20px 20px 20px 4px;padding:11px 16px;font-size:15px;line-height:1.6;word-break:break-word;white-space:pre-wrap} /* [2026-12-15] 改行を表示 */
 .msg.me .bubble{background:var(--accent);color:#fff;border-radius:20px 20px 4px 20px}
 .stamp{font-size:11px;color:var(--muted);flex:none;display:flex;flex-direction:column}
 .msg.me .stamp{align-items:flex-end}
@@ -511,9 +511,9 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .typing i{width:7px;height:7px;border-radius:4px;background:#B8B8CC;animation:blink 1.2s infinite}
 .typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
 @keyframes blink{0%,60%,100%{opacity:.35}30%{opacity:1}}
-.inputbar{flex:none;display:flex;align-items:center;gap:4px;padding:12px 16px;background:var(--card);border-top:1px solid var(--line)}
-.inputbar .field{flex:1;min-width:0;height:48px;border-radius:24px;background:var(--bg);display:flex;align-items:center;padding:0 6px 0 18px}
-.inputbar input{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink)}
+.inputbar{flex:none;display:flex;align-items:flex-end;gap:4px;padding:12px 16px;background:var(--card);border-top:1px solid var(--line)} /* [2026-12-15] ボタンは下端に残す */
+.inputbar .field{flex:1;min-width:0;min-height:48px;border-radius:24px;background:var(--bg);display:flex;align-items:flex-end;padding:4px 6px 4px 18px} /* [2026-12-15] 複数行入力で伸びる */
+.inputbar textarea{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink);resize:none;line-height:1.4;max-height:calc(1.4em*6);overflow-y:auto;padding:9px 0;font-family:inherit} /* [2026-12-15] 最大6行まで伸びて全体が見える */
 .send{width:48px;height:48px;border-radius:24px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;margin-left:6px}
 
 /* ===== PROFILE ===== */
@@ -1942,7 +1942,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
       <label class="search sm"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">このコミュニティ内を検索</span><input type="text" id="cq" placeholder="メッセージを検索"></label>
       <button type="button" class="post-tool" id="comm-pins" disabled>固定一覧</button><button type="button" class="iconbtn" id="comm-notif-mute" aria-label="通知をONにする" title="通知をONにする" aria-pressed="false" disabled><svg class="i"><use href="#bell"/></svg></button><button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button></div>
     <div class="msgs" id="cmsgs"></div><div class="chat-message-menu" id="communitymessagemenu" role="menu" hidden></div>
-    <div class="community-reply-preview" id="communityreplypreview" hidden><div style="min-width:0"><b>返信先</b><span id="communityreplytext"></span></div><button type="button" id="communityreplycancel" aria-label="返信を解除">×</button></div><div class="composer2" id="cform" aria-label="コミュニティのメッセージ入力"><div class="field"><label class="sr" for="cinput">メッセージ</label><input id="cinput" type="text" autocomplete="off" maxlength="1000" placeholder="チャンネルを選択してください" disabled><button type="button" class="iconbtn" id="cimg" aria-label="写真を送る" disabled><svg class="i"><use href="#image"/></svg></button><button type="button" class="iconbtn" id="csticker" aria-label="スタンプを送る" title="スタンプを送る" disabled>☺</button><button type="button" class="send" id="csend" data-submit aria-label="メッセージを送信" disabled><svg class="i" style="width:18px;height:18px"><use href="#send"/></svg></button></div></div>
+    <div class="community-reply-preview" id="communityreplypreview" hidden><div style="min-width:0"><b>返信先</b><span id="communityreplytext"></span></div><button type="button" id="communityreplycancel" aria-label="返信を解除">×</button></div><div class="composer2" id="cform" aria-label="コミュニティのメッセージ入力"><div class="field"><label class="sr" for="cinput">メッセージ</label><textarea id="cinput" rows="1" autocomplete="off" maxlength="1000" placeholder="チャンネルを選択してください" disabled></textarea><button type="button" class="iconbtn" id="cimg" aria-label="写真を送る" disabled><svg class="i"><use href="#image"/></svg></button><button type="button" class="iconbtn" id="csticker" aria-label="スタンプを送る" title="スタンプを送る" disabled>☺</button><button type="button" class="send" id="csend" data-submit aria-label="メッセージを送信" disabled><svg class="i" style="width:18px;height:18px"><use href="#send"/></svg></button></div></div>
   </div>
   <aside class="members" id="members"><label class="search"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">メンバーを検索</span><input type="text" id="mq" placeholder="メンバーを検索"></label><div id="mlist"></div></aside>
 </section>
@@ -1960,7 +1960,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
     <div class="chat-reply-preview" id="chatreplypreview" hidden><div><small>返信先</small><span id="chatreplytext"></span></div><button type="button" id="chatreplycancel" aria-label="返信を解除">×</button></div>
     <div class="chat-message-menu" id="chatmessagemenu" role="menu" hidden></div>
     <div class="inputbar" id="chatform" hidden><button type="button" class="iconbtn" id="chimg" aria-label="ファイル・動画・音声を添付" title="ファイル・動画・音声を添付"><svg class="i"><use href="#image"/></svg></button><button type="button" class="iconbtn" id="chsticker" aria-label="スタンプを送る" title="スタンプを送る">☺</button><button type="button" class="iconbtn" id="chprofileshare" aria-label="プロフィールを送信" title="プロフィールを送信">👤</button>
-      <div class="field"><label class="sr" for="msg">メッセージ</label><input id="msg" type="text" placeholder="メッセージを入力" autocomplete="off"></div>
+      <div class="field"><label class="sr" for="msg">メッセージ</label><textarea id="msg" rows="1" placeholder="メッセージを入力" autocomplete="off"></textarea></div>
       <button type="button" class="send" data-submit aria-label="送信"><svg class="i" style="width:20px;height:20px"><use href="#send"/></svg></button></div>
   </div>
 </section>
@@ -2356,7 +2356,18 @@ function rich(el,t){
 document.addEventListener('click',e=>{const i=e.target.closest('.pimg');if(i){$('#lbi').src=i.src;$('#lb').hidden=false}else if(e.target.closest('#lb'))$('#lb').hidden=true});
 const setBadge=(s,n)=>{const e=$(s);e.textContent=n;e.style.display=n?'':'none'};
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2400)}
-function sub(sel,fn){const f=$(sel);f.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();fn()}});$$('[data-submit]',f).forEach(b=>b.onclick=()=>fn())}
+function autoGrowMessageInput(input){ /* [2026-12-15] 入力欄を内容に合わせて伸縮（最大6行はCSS側） */
+  if(!input||input.tagName!=='TEXTAREA')return;
+  input.style.height='auto';input.style.height=input.scrollHeight+'px';
+}
+function sub(sel,fn){const f=$(sel);f.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
+  // [2026-12-15] メンション候補選択中は送信しない
+  if(typeof kuroMentionPickerState!=='undefined'&&kuroMentionPickerState&&kuroMentionPickerState.input===e.target)return;
+  if(e.target.tagName==='INPUT'){e.preventDefault();fn();return}
+  // [2026-12-15] テキストエリア: パソコンはEnter送信/Shift+Enter改行、スマホは改行キーで改行・送信ボタンで送信
+  if(e.target.tagName==='TEXTAREA'&&!e.shiftKey&&window.matchMedia('(pointer:fine)').matches){e.preventDefault();fn()}
+});$$('[data-submit]',f).forEach(b=>b.onclick=()=>fn())}
 function ask(title,withInput=true,init='',max=40){return new Promise(res=>{const m=$('#ask'),i=$('#ainput');$('#atitle').textContent=title;i.style.display=withInput?'':'none';i.maxLength=max;i.value=init;m.hidden=false;(withInput?i:$('#aok')).focus();
   const done=v=>{m.hidden=true;res(v)};$('#aok').onclick=()=>done(withInput?i.value.trim():true);$('#acancel').onclick=()=>done(null);
   i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)$('#aok').click()}})}
@@ -6172,11 +6183,11 @@ async function cSend(payload){
   sendPendingCommunityMessage(clientId).catch(error=>console.warn('Optimistic community send failed:',error));
   return true;
 }
-$('#cinput').addEventListener('input',()=>{updateCommunityComposer();void updateKuroMentionPicker($('#cinput'))});
+$('#cinput').addEventListener('input',()=>{autoGrowMessageInput($('#cinput'));updateCommunityComposer();void updateKuroMentionPicker($('#cinput'))}); /* [2026-12-15] 自動で高さ調整 */
 $('#cinput').addEventListener('keydown',handleKuroMentionKeydown);
 $('#csticker').onclick=()=>{if(C.chid&&!communitySendBusy)openKuroStickerPicker(sticker=>cSend({sticker}))};
 $('#chsticker').onclick=()=>{if(conv)openKuroStickerPicker(sticker=>sendChat({sticker}))};
-sub('#cform',async()=>{const input=$('#cinput'),text=input.value.trim();if(!text||!C.chid||communitySendBusy)return;input.value='';closeKuroMentionPicker();updateCommunityComposer();const sent=await cSend({text});if(!sent){input.value=text;updateCommunityComposer()}});
+sub('#cform',async()=>{const input=$('#cinput'),text=input.value.trim();if(!text||!C.chid||communitySendBusy)return;input.value='';autoGrowMessageInput(input);closeKuroMentionPicker();updateCommunityComposer();const sent=await cSend({text});if(!sent){input.value=text;autoGrowMessageInput(input);updateCommunityComposer()}});
 $('#cimg').onclick=()=>{
   if(!C.chid||communitySendBusy)return;
   const input=h('input');input.type='file';input.multiple=true;input.accept='image/*,video/mp4,video/webm,video/quicktime';input.style.display='none';document.body.appendChild(input);
@@ -8131,12 +8142,12 @@ $('#newconv').onclick=async()=>{
   try{const c=await API.createConv(hd);if(!REMOTE)toast('ローカルモードのため、相手には届きません');selectConv(c)}
   catch(error){toast(error.message||'トークを開始できませんでした')}
 };
-$('#msg').addEventListener('input',()=>void updateKuroMentionPicker($('#msg')));
+$('#msg').addEventListener('input',()=>{autoGrowMessageInput($('#msg'));void updateKuroMentionPicker($('#msg'))}); /* [2026-12-15] 自動で高さ調整 */
 $('#msg').addEventListener('keydown',handleKuroMentionKeydown);
 sub('#chatform',async()=>{
   const input=$('#msg'),text=input.value.trim();if(!text||!conv)return;
-  input.value='';closeKuroMentionPicker();
-  try{await sendChat({text})}catch(error){input.value=text;toast(error.message||'送信できませんでした')}
+  input.value='';autoGrowMessageInput(input);closeKuroMentionPicker();
+  try{await sendChat({text})}catch(error){input.value=text;autoGrowMessageInput(input);toast(error.message||'送信できませんでした')}
 });
 $('#chprofileshare').onclick=()=>{if(!conv)return toast('トークを選択してください');void openProfileShareDialog()};
 $('#chimg').onclick=()=>{
@@ -9612,7 +9623,7 @@ html.dark .story-progress i.current{background:#fff}
   .chatbody{padding:14px 12px;gap:10px}
   .bubble{max-width:78%}
   .inputbar{padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
-  .inputbar .field{height:46px}
+  .inputbar .field{min-height:46px;height:auto} /* [2026-12-15] 複数行で伸びる */
   .send{width:46px;height:46px}
 
   /* community: one pane at a time (channel list <-> chat) */
@@ -9637,7 +9648,7 @@ html.dark .story-progress i.current{background:#fff}
   .cm .tx{overflow-wrap:anywhere}
   .msg-system span{max-width:100%!important;font-size:12.5px!important}
   .composer2{padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
-  .composer2 .field{height:50px;padding:0 4px 0 14px}
+  .composer2 .field{min-height:50px;height:auto;padding:4px 4px 4px 14px} /* [2026-12-15] 複数行で伸びる */
   .members.show{width:min(280px,85vw)}
 
   /* notifications / discover rows */

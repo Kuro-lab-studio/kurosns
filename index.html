@@ -1929,7 +1929,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
   <aside class="rail" id="rail" aria-label="コミュニティ一覧"></aside>
   <div class="chpanel"><div class="chhead"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><button class="row" id="cheadbtn" aria-label="コミュニティの設定" style="min-width:0"><span id="cname"></span><svg class="i" style="width:18px;height:18px;color:var(--muted)"><use href="#settings"/></svg></button><div style="display:flex;gap:4px"><button type="button" class="post-tool" id="comm-admin-features" hidden>管理</button><button type="button" class="post-tool" id="comm-events-shortcut">作成</button></div></div></div><div class="chlist" id="chlist"></div></div>
   <div class="msgpane">
-    <div class="msghead"><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
+    <div class="msghead"><button class="iconbtn backbtn" id="commback" aria-label="チャンネル一覧に戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
       <label class="search sm"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">このコミュニティ内を検索</span><input type="text" id="cq" placeholder="メッセージを検索"></label>
       <button type="button" class="post-tool" id="comm-pins" disabled>固定一覧</button><button type="button" class="iconbtn" id="comm-notif-mute" aria-label="通知をONにする" title="通知をONにする" aria-pressed="false" disabled><svg class="i"><use href="#bell"/></svg></button><button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button></div>
     <div class="msgs" id="cmsgs"></div><div class="chat-message-menu" id="communitymessagemenu" role="menu" hidden></div>
@@ -5559,7 +5559,7 @@ function renderRail(){
     if(c.unread&&!active)b.appendChild(h('span','badge',c.unread>99?'99+':c.unread));
     b.onclick=()=>{
       if(String(C.cid)===String(c.id))return;
-      communityListRequestId++;C.cid=c.id;C.chid=null;$('#cq').value='';renderRail();
+      communityListRequestId++;C.cid=c.id;C.chid=null;$('#cq').value='';$('#view-community').classList.remove('chopen');renderRail();
       loadChs().catch(error=>toast(error.message||'コミュニティを開けませんでした'));
     };
     r.appendChild(b);
@@ -5615,7 +5615,7 @@ async function loadChs(){
     button.type='button';button.dataset.channelId=String(x.id);button.setAttribute('aria-pressed',String(active));button.setAttribute('aria-label','#'+x.name+(active?'（選択中）':''));
     const typeIcon=({chat:'💬',game:'🎮',development:'🛠️',question:'❔',design:'🎨',announcement:'📢'})[x.type]||'#';
     button.append(h('span','h',typeIcon),h('span','n',x.name));if(un)button.appendChild(h('span','badge',x.unread>99?'99+':x.unread));
-    button.onclick=()=>{if(String(C.chid)===String(x.id))return;C.chid=x.id;$('#cq').value='';loadChs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};w.appendChild(button);
+    button.onclick=()=>{$('#view-community').classList.add('chopen');if(String(C.chid)===String(x.id))return;C.chid=x.id;$('#cq').value='';loadChs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};w.appendChild(button);
     if(canManageChannels(community)){const gear=h('button','gear iconbtn');gear.type='button';gear.setAttribute('aria-label',x.name+'の設定');gear.appendChild(ic('settings'));gear.onclick=e=>{e.stopPropagation();openChSettings(x)};w.appendChild(gear)}
     group.appendChild(w);
     });
@@ -5855,7 +5855,7 @@ function notifyCommunityMessageUpdates(messages,community,channel,mergeSeen=fals
       const mentionsMe=communityMessageMentionsMe(message.text),isReply=!!(message.replyTo&&message.replyTo.id);
       if(!mentionsMe&&!isReply)return;
       const notification=new window.Notification('#'+channel.name+' · '+(message.name||'新しいメッセージ'),{body:String(message.text||'[画像]').slice(0,160),tag:'kuro-community-'+community.id+'-'+channel.id});
-      notification.onclick=()=>{window.focus();C.cid=community.id;C.chid=channel.id;go('community');loadChs().catch(error=>console.warn(error))};
+      notification.onclick=()=>{window.focus();C.cid=community.id;C.chid=channel.id;go('community');$('#view-community').classList.add('chopen');loadChs().catch(error=>console.warn(error))};
     });
   }
   communityMessageSeenIds.set(key,current);
@@ -5941,7 +5941,7 @@ async function runSearch(){
   const requestId=++communitySearchRequestId,q=$('#cq').value.trim(),community=cur(),box=$('#cmsgs');if(!community)return;if(!q)return loadChMsgs();
   const communityId=community.id;box.innerHTML='';box.appendChild(h('div','hint','検索中…'));
   try{const list=await API.searchComm(communityId,q);if(requestId!==communitySearchRequestId||String(C.cid)!==String(communityId)||$('#cq').value.trim()!==q)return;box.innerHTML='';box.appendChild(h('div','sect','「'+q+'」の検索結果 — '+list.length+'件'));
-    list.map(normalizeCommunityMessage).forEach(message=>{const b=h('button','cm sres'),w=h('div'),name=h('div','nm');b.type='button';w.style.cssText='flex:1;min-width:0';name.append(h('b',null,message.name),h('span',null,'#'+message.channel+' ・ '+ago(message.ts)));w.append(name,h('div','tx',message.text||'[画像]'));b.append(av(message.name,40,message.avatar),w);b.onclick=()=>{$('#cq').value='';C.chid=message.chid;loadChs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};box.appendChild(b)});
+    list.map(normalizeCommunityMessage).forEach(message=>{const b=h('button','cm sres'),w=h('div'),name=h('div','nm');b.type='button';w.style.cssText='flex:1;min-width:0';name.append(h('b',null,message.name),h('span',null,'#'+message.channel+' ・ '+ago(message.ts)));w.append(name,h('div','tx',message.text||'[画像]'));b.append(av(message.name,40,message.avatar),w);b.onclick=()=>{$('#view-community').classList.add('chopen');$('#cq').value='';C.chid=message.chid;loadChs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};box.appendChild(b)});
     if(!list.length)box.appendChild(h('div','hint','見つかりませんでした'));
   }catch(error){if(requestId===communitySearchRequestId&&String(C.cid)===String(communityId)){box.innerHTML='';box.appendChild(h('div','community-empty','検索できませんでした。'));toast(error.message||'検索に失敗しました')}}
 }
@@ -7128,6 +7128,7 @@ async function selectConv(c){
   await loadMsgs();
 }
 $('#chback').onclick=()=>$('#view-chat').classList.remove('convopen');
+$('#commback').onclick=()=>$('#view-community').classList.remove('chopen');
 let conversationListRequestId=0;
 async function loadConvs(options={}){
   const preserveScroll=options.preserveScroll===true,box=$('#convs'),oldScrollTop=box.scrollTop;
@@ -9381,10 +9382,30 @@ html.dark .story-progress i.current{background:#fff}
   .inputbar .field{height:46px}
   .send{width:46px;height:46px}
 
-  /* community */
-  .rail{width:56px;padding:12px 0}
-  .srv{width:42px;height:42px}
-  .chpanel{width:128px}
+  /* community: one pane at a time (channel list <-> chat) */
+  #view-community:not(.chopen) .msgpane{display:none}
+  #view-community.chopen .rail,#view-community.chopen .chpanel{display:none}
+  .rail{width:64px;padding:12px 0}
+  .srv{width:48px;height:48px}
+  .chpanel{flex:1;width:auto;min-width:0}
+  .chhead{padding:14px 16px}
+  .chhead .post-tool{white-space:nowrap;padding:8px 10px;font-size:13px}
+  .chlist{padding:10px 12px}
+  .ch{height:50px;font-size:15px;padding:0 12px}
+  .ch .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+  .msgpane{width:100%}
+  .msghead{height:56px;padding:0 6px;gap:4px}
+  #chtitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .msghead .search.sm{width:44px;padding:0 10px;transition:width .2s}
+  .msghead .search.sm:focus-within{width:150px}
+  .msghead .post-tool{white-space:nowrap;padding:8px 6px}
+  .msgs{padding:16px 14px;gap:14px}
+  .cm{gap:10px}
+  .cm .tx{overflow-wrap:anywhere}
+  .msg-system span{max-width:100%!important;font-size:12.5px!important}
+  .composer2{padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+  .composer2 .field{height:50px;padding:0 4px 0 14px}
+  .members.show{width:min(280px,85vw)}
 
   /* notifications / discover rows */
   .notif{padding:14px 16px;min-height:64px}

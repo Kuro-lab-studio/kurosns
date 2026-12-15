@@ -592,7 +592,7 @@ test("superadmins can inspect members and read or send messages in communities t
  let channelLookupSql="";
  const communityDb=new FakeD1({
   firstValue:(sql,args)=>{
-   if(sql.includes("SELECT cc.community_id,cr.permissions_json,cm.user_id AS member_user_id")){
+   if(sql.includes("FROM community_channels cc")){
     channelLookupSql=sql;
     return{community_id:"community-1",permissions_json:null,channel_name:"雑談",member_user_id:null};
    }

@@ -208,3 +208,132 @@ test("community role listing exposes renamed built-in display names",async t=>{
  assert.equal(roles[0].name,"admin");
  assert.equal(roles[0].displayName,"運営チーム");
 });
+
+
+test("an explicit false permission overrides the role-wide all flag",async t=>{
+ mockAuth(t);
+ const db=new FakeD1({firstValue:sql=>sql.includes("SELECT r.name AS role,r.permissions_json FROM community_members")
+  ?{role:"admin",permissions_json:'{"all":true,"manageChannels":false}'}
+  :null});
+ const response=await worker.fetch(request("/communities/community-1/channels","POST",{name:"拒否されるチャンネル"}),baseEnv(db));
+ assert.equal(response.status,403);
+ assert.equal(db.calls.some(call=>call.sql.includes("INSERT INTO community_channels")),false);
+});
+
+test("an admin whose manageInvites permission is disabled cannot rotate the invite code",async t=>{
+ mockAuth(t);
+ const db=new FakeD1({firstValue:sql=>sql.includes("SELECT r.name,r.permissions_json FROM community_members")
+  ?{name:"admin",permissions_json:'{"all":true,"manageInvites":false}'}
+  :null});
+ const response=await worker.fetch(request("/communities/community-1/invite","POST"),baseEnv(db));
+ assert.equal(response.status,403);
+ assert.equal(db.calls.some(call=>call.sql.includes("UPDATE communities SET invite_code")),false);
+});
+
+test("moderator role names do not bypass a disabled manageMembers permission",async t=>{
+ mockAuth(t);
+ const db=new FakeD1({firstValue:sql=>{
+  if(sql.includes("SELECT r.name,r.permissions_json FROM community_members"))return{name:"moderator",permissions_json:'{"all":true,"manageMembers":false}'};
+  if(sql.includes("SELECT r.name FROM community_members"))return{name:"member"};
+  return null;
+ }});
+ const kick=await worker.fetch(request("/communities/community-1/members/"+TARGET_ID,"DELETE"),baseEnv(db));
+ assert.equal(kick.status,403);
+ assert.equal(db.calls.some(call=>call.sql.includes("DELETE FROM community_members")),false);
+ const bans=await worker.fetch(request("/communities/community-1/bans"),baseEnv(db));
+ assert.equal(bans.status,403);
+});
+
+test("a custom role with manageMembers can remove a regular member but cannot remove another role",async t=>{
+ mockAuth(t);
+ const db=new FakeD1({firstValue:(sql,args)=>{
+  if(sql.includes("SELECT r.name,r.permissions_json FROM community_members"))return{name:"メンバー係",permissions_json:'{"manageMembers":true}'};
+  if(sql.includes("SELECT r.name FROM community_members"))return String(args[1])===TARGET_ID?{name:"member"}:{name:"moderator"};
+  return null;
+ }});
+ const removeMember=await worker.fetch(request("/communities/community-1/members/"+TARGET_ID,"DELETE"),baseEnv(db));
+ assert.equal(removeMember.status,200);
+ assert.ok(db.calls.some(call=>call.sql.includes("DELETE FROM community_members")&&call.args[1]===TARGET_ID));
+ const removeModerator=await worker.fetch(request("/communities/community-1/members/"+TARGET_ID,"DELETE"),baseEnv(new FakeD1({firstValue:(sql,args)=>{
+  if(sql.includes("SELECT r.name,r.permissions_json FROM community_members"))return{name:"メンバー係",permissions_json:'{"manageMembers":true}'};
+  if(sql.includes("SELECT r.name FROM community_members"))return{name:"moderator"};
+  return null;
+ }})));
+ assert.equal(removeModerator.status,403);
+});
+
+test("custom role with manageInvites can rotate the invite code",async t=>{
+ mockAuth(t);
+ const db=new FakeD1({firstValue:sql=>sql.includes("SELECT r.name,r.permissions_json FROM community_members")
+  ?{name:"招待係",permissions_json:'{"manageInvites":true}'}
+  :null});
+ const response=await worker.fetch(request("/communities/community-1/invite","POST"),baseEnv(db));
+ assert.equal(response.status,200);
+ assert.match((await response.json()).invite,/^KURO-/);
+ assert.ok(db.calls.some(call=>call.sql.includes("UPDATE communities SET invite_code")));
+});
+
+test("a custom manageMembers role can review join requests",async t=>{
+ mockAuth(t);
+ const db=new FakeD1({
+  firstValue:sql=>sql.includes("SELECT r.name AS role,r.permissions_json FROM community_members")
+   ?{role:"参加受付",permissions_json:'{"manageMembers":true}'}
+   :null,
+  allRows:sql=>sql.includes("FROM community_join_requests WHERE community_id=? AND status='pending'")
+   ?[{id:"request-1",user_id:USER_ID,created_at:123}]
+   :[]
+ });
+ const response=await worker.fetch(request("/communities/community-1/join-requests"),baseEnv(db));
+ assert.equal(response.status,200);
+ const requests=await response.json();
+ assert.equal(requests.length,1);
+ assert.equal(requests[0].id,"request-1");
+});
+
+test("sendMessages is required for text posts and attachFiles is required for media and stickers",async t=>{
+ mockAuth(t);
+ const makeDb=permissions=>new FakeD1({
+  firstValue:sql=>sql.includes("FROM community_channels cc")
+   ?{community_id:"community-1",permissions_json:JSON.stringify(permissions),channel_name:"雑談",member_user_id:USER_ID}
+   :null
+ });
+ const noSend=await worker.fetch(request("/channels/channel-1/messages","POST",{text:"送信禁止"}),{
+  ...baseEnv(makeDb({attachFiles:true})),DB_SOCIAL:new FakeD1()
+ });
+ assert.equal(noSend.status,403);
+ const noAttachDb=makeDb({sendMessages:true,attachFiles:false});
+ const noAttach=await worker.fetch(request("/channels/channel-1/messages","POST",{
+  text:"添付は禁止",media:[{url:"https://example.test/image.png",type:"image"}]
+ }),{...baseEnv(noAttachDb),DB_SOCIAL:new FakeD1()});
+ assert.equal(noAttach.status,403);
+ assert.equal(noAttachDb.calls.some(call=>call.sql.includes("INSERT INTO community_messages")),false);
+});
+
+test("moderator role name does not bypass disabled moderateMessages when pinning",async t=>{
+ mockAuth(t);
+ const db=new FakeD1({firstValue:sql=>sql.includes("SELECT r.name AS role,r.permissions_json FROM community_channels c JOIN community_members")
+  ?{role:"moderator",permissions_json:'{"all":true,"moderateMessages":false}'}
+  :null});
+ const response=await worker.fetch(request("/channels/channel-1/pins","POST",{messageId:"message-1"}),baseEnv(db));
+ assert.equal(response.status,403);
+ assert.equal(db.calls.some(call=>call.sql.includes("INSERT INTO community_pins")),false);
+});
+
+test("a superadmin can delete a channel without being a member of its community",async t=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async input=>{
+  const url=new URL(typeof input==="string"?input:input.url);
+  if(url.pathname==="/auth/v1/user")return Response.json(authUser);
+  if(url.pathname==="/rest/v1/profiles")return Response.json([{...profileRow,username:"ryooooooooyaaaaaaaa"}]);
+  throw new Error("Unexpected request: "+url.pathname);
+ };
+ t.after(()=>{globalThis.fetch=original});
+ const db=new FakeD1({firstValue:sql=>{
+  if(sql.includes("LEFT JOIN community_members m ON m.community_id=c.community_id AND m.user_id=?")&&sql.includes("WHERE c.id=?"))return{community_id:"community-1",role:null,permissions_json:null,member_user_id:null};
+  if(sql.includes("SELECT COUNT(*) AS n FROM community_channels"))return{n:2};
+  return null;
+ }});
+ const response=await worker.fetch(request("/channels/channel-1","DELETE"),baseEnv(db));
+ assert.equal(response.status,200);
+ assert.ok(db.calls.some(call=>call.sql.includes("DELETE FROM community_channels WHERE id=?")));
+});

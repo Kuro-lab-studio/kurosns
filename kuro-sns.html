@@ -2089,7 +2089,14 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
     <div class="workspace-scroll"><div id="workspace-content" class="workspace-content" role="region" aria-live="polite"></div></div>
   </div>
 </section>
-</main></div>
+</main><header class="mobile-topbar" aria-label="KURO SNS">
+  <button type="button" class="mobile-topbar-logo" data-go="home" aria-label="ホームへ"><img src="/logo/kurolab_icon_toumei_160.png" alt="" width="32" height="32" decoding="async"><span>KURO SNS</span></button>
+  <div class="mobile-topbar-actions">
+    <button type="button" class="mobile-topbar-btn" data-go="notif" aria-label="通知"><svg class="i"><use href="#bell"/></svg></button>
+    <button type="button" class="mobile-topbar-btn" data-go="chat" aria-label="トーク"><svg class="i"><use href="#send"/></svg></button>
+    <button type="button" class="mobile-topbar-btn" data-go="settings" aria-label="設定"><svg class="i"><use href="#settings"/></svg></button>
+  </div>
+</header></div>
 
 <script src="/kuro-sns-config.js?v=20261214-kuro2-same-origin3"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
@@ -9291,6 +9298,109 @@ html.dark .story-progress i.done,
 html.dark .story-progress i.current{background:#fff}
 </style>
 
+<style id="kuroMobileInstagram">
+/* ===== Mobile Instagram-style layout (<=760px only; desktop untouched) ===== */
+.mobile-topbar{display:none}
+@media(max-width:760px){
+  html,body{overflow-x:hidden}
+  .shell{height:100dvh}
+  .main{flex:1;min-height:0;min-width:0}
+  .view{min-width:0}
+  img,video{max-width:100%}
+  input,textarea,select{font-size:16px}
+
+  /* top bar: logo + notifications / DM / settings */
+  .mobile-topbar{
+    display:flex;flex:none;align-items:center;justify-content:space-between;gap:8px;
+    min-height:calc(52px + env(safe-area-inset-top));
+    padding:env(safe-area-inset-top) 8px 0 14px;
+    background:var(--card);border-bottom:1px solid var(--line);z-index:40;
+  }
+  .mobile-topbar-logo{display:flex;align-items:center;gap:8px;min-height:44px;font-size:20px;font-weight:900;letter-spacing:.01em}
+  .mobile-topbar-logo img{width:30px;height:30px;object-fit:contain;border-radius:8px;display:block}
+  html.dark .mobile-topbar-logo img{filter:invert(1)}
+  .mobile-topbar-actions{display:flex;align-items:center;gap:2px}
+  .mobile-topbar-btn{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%}
+  .mobile-topbar-btn:active{background:var(--bg)}
+  .mobile-topbar-btn svg.i{width:25px;height:25px}
+
+  /* bottom tab bar (settings lives in the top bar on mobile) */
+  .nav{height:calc(56px + env(safe-area-inset-bottom));padding:0 2px env(safe-area-inset-bottom);z-index:40}
+  .navitem[data-go="settings"]{display:none}
+  .navitem{height:56px;border-radius:0}
+  .navitem svg.i{width:26px;height:26px}
+  .navitem.active{background:transparent;color:var(--ink)}
+  .navitem.active svg.i{stroke-width:2.6}
+  .navitem .badge{top:6px;right:calc(50% - 24px)}
+
+  /* compose FAB sits above the tab bar */
+  .compose-fab{right:16px;bottom:calc(56px + env(safe-area-inset-bottom) + 16px);width:56px;height:56px}
+  #toast{bottom:calc(56px + env(safe-area-inset-bottom) + 18px);max-width:calc(100vw - 32px)}
+
+  /* feed */
+  .feedcol{max-width:none;width:100%}
+  .feedhead{max-height:96px}
+  .tabs button{height:44px}
+  .stories{gap:14px;min-height:0;padding:12px 14px 10px}
+  .story{width:68px;flex-basis:68px;font-size:11px}
+  .story-bubble-slot{height:34px}
+  .story-bubble{width:72px}
+  .ring{width:62px;height:62px}
+  .ring .avatar{width:56px!important;height:56px!important}
+  .story .story-label{max-width:66px}
+  .post{margin-top:0;border-top:0}
+  .post.text{padding:14px 16px;gap:12px}
+  .photohead{padding:10px 12px}
+  .caption{padding:2px 14px 14px}
+  .photobar{padding:4px 6px 0}
+  .pimg,.post-video{width:100%;border-radius:0;border-left:0;border-right:0;max-height:70dvh;object-fit:cover}
+  .kuro-gallery{gap:2px}
+  .kuro-gallery img{border-radius:0;border:0}
+  .actions{gap:16px}
+  .act{min-width:44px}
+  .act svg{width:23px;height:23px}
+
+  /* profile */
+  .prof{border-left:0;border-right:0}
+  .banner{height:118px}
+  .pmain{padding:0 16px}
+  .pav{width:88px;height:88px;margin-top:-44px}
+  .pname{font-size:19px}
+  .pstats{gap:22px;flex-wrap:wrap}
+  .hl{gap:16px;padding:16px 16px 12px}
+  .ptabs button{height:48px}
+  .grid{gap:2px;padding:2px 0}
+
+  /* chat / DM: full-screen panes */
+  .convlist,.chatpane{width:100%}
+  .conv{padding:12px 16px;min-height:72px}
+  .chathead{min-height:56px;height:auto;padding:6px 8px 6px 12px}
+  .chatbody{padding:14px 12px;gap:10px}
+  .bubble{max-width:78%}
+  .inputbar{padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+  .inputbar .field{height:46px}
+  .send{width:46px;height:46px}
+
+  /* community */
+  .rail{width:56px;padding:12px 0}
+  .srv{width:42px;height:42px}
+  .chpanel{width:128px}
+
+  /* notifications / discover rows */
+  .notif{padding:14px 16px;min-height:64px}
+  .discover-card{padding:14px 16px}
+
+  /* bottom-sheet modals (auth screen keeps its own layout) */
+  .modal:not(.auth-screen){align-items:flex-end}
+  .modal:not(.auth-screen)>div{
+    width:100%;max-height:92dvh;border-radius:20px 20px 0 0;
+    padding:22px 20px calc(22px + env(safe-area-inset-bottom));
+  }
+  .kuro-modal{align-items:flex-end;padding:0}
+  .kuro-modal-card{width:100%;max-height:92dvh;border-radius:20px 20px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
+  .story-modal>div.story-stage{width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding:calc(14px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom))}
+}
+</style>
 </body>
 </html>
 <!-- KURO SNS full-page UI deployment refresh: dedicated deploy -->

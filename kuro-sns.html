@@ -3387,6 +3387,7 @@ async function syncNewChatMessages(){
     if(!next)break;
     cursor=next;
   }
+  scheduleChatReadStateRefresh(conversationId); /* [2026-12-15] 再接続時の差分取得後に既読表示も追いつかせる */
   return true;
 }
 async function syncNewCommunityMessages(){
@@ -3738,7 +3739,7 @@ function renderChatMessageNode(m,conversationId,query=''){
           box.append(count,list,row(bx('閉じる','ghost',close)));
         },true);
         stamp.appendChild(status);
-      }else if(m.edited)stamp.appendChild(h('small','msg-stamp-status','編集済み'));else if(read)stamp.appendChild(h('small','msg-stamp-status','既読'));
+      }else{ /* [2026-12-15] 編集済みでも既読を表示する */ if(m.edited)stamp.appendChild(h('small','msg-stamp-status','編集済み'));if(read)stamp.appendChild(h('small','msg-stamp-status','既読')) }
     }
   }
   const bubble=h('div','bubble');
@@ -3826,6 +3827,8 @@ function appendRealtimeChatMessage(event){
   const body=$('#chatbody'),existing=body.querySelector('[data-message-id="'+CSS.escape(String(m.id))+'"]');
   if(existing){
     if(m.delivery==='sent'||m.mine)existing.replaceWith(renderChatMessageNode(m,conversationId,$('#msgsearch').value.trim()));
+    // [2026-12-15] 既存ノードでも相手の新着なら既読更新と既読表示の再取得を行う
+    if(!isMine&&!isSystem){scheduleChatReadReceipt(conversationId,m.ts||m.created_at);scheduleChatReadStateRefresh(conversationId)}
     return;
   }
   if(!body.querySelector('[data-message-id]'))body.replaceChildren();
@@ -3843,6 +3846,7 @@ function appendRealtimeChatMessage(event){
   if(!isMine){
     const readScope={kind:conv&&conv.group?'group':'direct',id:conversationId};
     scheduleChatReadReceipt(conversationId,m.ts||m.created_at);
+    scheduleChatReadStateRefresh(conversationId); /* [2026-12-15] 相手の返信時に自分の既読表示を再取得 */
     scheduleChatNotificationAutoRead(readScope);
   }
 }
@@ -3876,6 +3880,7 @@ function appendRealtimeCommunityMessage(event){
   if(!incoming.mine){
     const readScope={kind:'community',id:channelId,communityId:String(C.cid||'')};
     scheduleCommunityReadReceipt(channelId,incoming.ts||incoming.created_at);
+    scheduleCommunityReadStateRefresh(channelId); /* [2026-12-15] 新着時に自分の既読数を再取得 */
     scheduleChatNotificationAutoRead(readScope);
   }
   if(wasAtBottom)bottom(box);else box.scrollTop=oldTop+(box.scrollHeight-oldHeight);
@@ -5979,8 +5984,9 @@ async function loadChMsgs(options={}){
     const messages=communityMessagesCache;
     if(!olderPage)notifyCommunityMessageUpdates(pageItems,cur(),ch);
     const channelLastReadAt=Number(ch&&ch.lastReadAt||0)||Date.parse(ch&&ch.lastReadAt||'')||0;
+    // [2026-12-15] lastReadAt未取得(0)でも受信メッセージがあれば既読を付ける
     const hasUnreadCommunity=!olderPage&&(Number(ch&&ch.unread||0)>0||(
-      channelLastReadAt>0&&pageItems.some(message=>{
+      pageItems.some(message=>{
         if(!message||message.mine)return false;
         const messageTime=Number(message.ts||message.created_at||0)||Date.parse(message.ts||message.created_at||'')||0;
         return messageTime>channelLastReadAt;
@@ -6003,7 +6009,7 @@ async function loadChMsgs(options={}){
       }catch(error){console.warn('コミュニティの既読更新に失敗しました',error)}
     }
     if(!olderPage)await markChatNotificationsRead({kind:'community',id:String(channelId),communityId:String(communityId)},!silent);
-    const signature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.avatar||message.avatar_url||'',message.communityRoleBadge&&message.communityRoleBadge.name||'',message.communityRoleBadge&&message.communityRoleBadge.color||'']));
+    const signature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.avatar||message.avatar_url||'',message.communityRoleBadge&&message.communityRoleBadge.name||'',message.communityRoleBadge&&message.communityRoleBadge.color||'',Number(message.readCount)||0,Number(message.readTotal)||0,(Array.isArray(message.readBy)?message.readBy:[]).map(person=>String(person&&person.id||'')).sort().join(',')])); /* [2026-12-15] 既読数の変化でも再描画する */
     if(silent&&!olderPage&&messageKey===communityLastMessageKey&&signature===communityLastMessageSignature)return;
     communityLastMessageKey=messageKey;communityLastMessageSignature=signature;
     box.replaceChildren();
@@ -7641,8 +7647,9 @@ async function loadMsgs(options={}){
     await markChatNotificationsRead({kind:conv&&conv.group?'group':'direct',id:String(selectedConversationId)});
     return;
   }
+  // [2026-12-15] lastReadAt未取得(0)でも受信メッセージがあれば既読を付ける
   const hasUnreadIncoming=!olderPage&&(unreadCountAtOpen>0||(
-    lastReadAt>0&&pageItems.some(message=>{
+    pageItems.some(message=>{
       if(!message||message.mine)return false;
       const messageTime=Number(message.ts||message.created_at||0)||Date.parse(message.ts||message.created_at||'')||0;
       return messageTime>lastReadAt;
@@ -8510,6 +8517,32 @@ function scheduleChatNotificationAutoRead(scope){
   chatNotificationReadTimers.set(key,timer);
 }
 let chatReadReceiptTimers=new Map(),communityReadReceiptTimers=new Map();
+let chatReadRefreshTimer=null,communityReadRefreshTimer=null;
+// [2026-12-15] read_receiptイベントを取りこぼしても既読表示が追いつくよう、
+// 相手の新着・再接続時にサーバーの既読状態を静かに再取得する
+function scheduleChatReadStateRefresh(conversationId){
+ const key=String(conversationId||'');if(!key||!REMOTE)return;
+ if(chatReadRefreshTimer)clearTimeout(chatReadRefreshTimer);
+ chatReadRefreshTimer=setTimeout(()=>{
+  chatReadRefreshTimer=null;
+  if(!conv||String(conv.id)!==key||!$('#view-chat').classList.contains('active')||!$('#view-chat').classList.contains('convopen'))return;
+  const needsRefresh=chatMessagesCache.some(message=>{
+   if(!message||!message.mine||message.delivery==='sending'||message.delivery==='failed')return false;
+   return conv.group?!(Number(message.readTotal)>0&&Number(message.readCount)>=Number(message.readTotal)):!(message.readAt||message.read_at||message.status==='read');
+  });
+  if(needsRefresh)loadMsgs({silent:true,preserveScroll:true}).catch(error=>console.warn('既読状態の再取得に失敗しました',error));
+ },700);
+}
+function scheduleCommunityReadStateRefresh(channelId){
+ const key=String(channelId||'');if(!key||!REMOTE)return;
+ if(communityReadRefreshTimer)clearTimeout(communityReadRefreshTimer);
+ communityReadRefreshTimer=setTimeout(()=>{
+  communityReadRefreshTimer=null;
+  if(!$('#view-community').classList.contains('active')||String(C.chid||'')!==key)return;
+  const needsRefresh=communityMessagesCache.some(message=>message&&message.mine&&message.delivery!=='sending'&&message.delivery!=='failed'&&Number(message.readTotal)>0&&Number(message.readCount)<Number(message.readTotal));
+  if(needsRefresh)loadChMsgs({silent:true,preserveScroll:true}).catch(error=>console.warn('コミュニティ既読状態の再取得に失敗しました',error));
+ },700);
+}
 function scheduleChatReadReceipt(conversationId,messageTimestamp){
  const key=String(conversationId||'');if(!key||!REMOTE||typeof API.markRead!=='function')return;
  const previous=chatReadReceiptTimers.get(key);

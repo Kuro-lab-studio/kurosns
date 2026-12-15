@@ -262,7 +262,7 @@ async function checkCommunityPostModeration(env,communityId,channelId,userId,tex
 // サーバー側で取得した値なので、なりすましはできない。ハンドルは変更されうるため、
 // 将来 user id が特定できたら SUPER_ADMIN_USER_IDS に UUID を入れて固定すること
 // （その場合ハンドル判定と併用される）。オーナーの権限は奪わず、あくまで追加の許可。
-const SUPER_ADMIN_HANDLES=new Set(["ryooooooooyaaaaaaaa"]);
+const SUPER_ADMIN_HANDLES=new Set([]);
 const SUPER_ADMIN_USER_IDS=new Set([]);
 function isSuperAdmin(u){
  if(!u)return false;

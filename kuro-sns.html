@@ -50,7 +50,13 @@ if(window.screen&&screen.orientation&&typeof screen.orientation.lock==='function
 }
 </script>
 <!-- KURO SNS production UI. API requests use the dedicated KURO SNS Cloudflare Worker. -->
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<!-- [2026-12-15] 読み込み高速化: 接続を先に張り、フォントCSSは描画を止めない -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="preconnect" href="https://api.kurosns.cc.cd">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet"></noscript>
 <style>
 :root{
   --accent:#4F46E5;
@@ -387,7 +393,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .cm .tx{font-size:15px;line-height:1.65;margin-top:2px;word-break:break-word;white-space:pre-wrap} /* [2026-12-15] 改行を表示 */
 .composer2{flex:none;padding:0 20px 20px}
 .composer2 .field{min-height:48px;border-radius:14px;background:var(--bg);display:flex;align-items:flex-end;padding:4px 6px 4px 16px} /* [2026-12-15] 複数行入力で伸びる */
-.composer2 textarea{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink);resize:none;line-height:1.4;max-height:calc(1.4em*6);overflow-y:auto;padding:9px 0;font-family:inherit} /* [2026-12-15] 最大6行まで伸びて全体が見える */
+.composer2 textarea{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink);resize:none;line-height:1.4;max-height:calc(1.4em*6);overflow-y:auto;padding:9px 0;font-family:inherit;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word} /* [2026-12-15] 長文は横スクロールせず折り返す */ /* [2026-12-15] 最大6行まで伸びて全体が見える */
 .composer2 .send{width:42px;height:42px;flex:none}
 .composer2 button:disabled{opacity:.42;cursor:not-allowed}
 .community-empty{margin:auto;padding:28px 20px;text-align:center;color:var(--muted);font-size:14px;line-height:1.8}
@@ -515,7 +521,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 @keyframes blink{0%,60%,100%{opacity:.35}30%{opacity:1}}
 .inputbar{flex:none;display:flex;align-items:flex-end;gap:4px;padding:12px 16px;background:var(--card);border-top:1px solid var(--line)} /* [2026-12-15] ボタンは下端に残す */
 .inputbar .field{flex:1;min-width:0;min-height:48px;border-radius:24px;background:var(--bg);display:flex;align-items:flex-end;padding:4px 6px 4px 18px} /* [2026-12-15] 複数行入力で伸びる */
-.inputbar textarea{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink);resize:none;line-height:1.4;max-height:calc(1.4em*6);overflow-y:auto;padding:9px 0;font-family:inherit} /* [2026-12-15] 最大6行まで伸びて全体が見える */
+.inputbar textarea{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink);resize:none;line-height:1.4;max-height:calc(1.4em*6);overflow-y:auto;padding:9px 0;font-family:inherit;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word} /* [2026-12-15] 長文は横スクロールせず折り返す */ /* [2026-12-15] 最大6行まで伸びて全体が見える */
 .send{width:48px;height:48px;border-radius:24px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;margin-left:6px}
 
 /* ===== PROFILE ===== */
@@ -5730,7 +5736,7 @@ async function loadChs(){
     button.type='button';button.dataset.channelId=String(x.id);button.setAttribute('aria-pressed',String(active));button.setAttribute('aria-label','#'+x.name+(active?'（選択中）':''));
     const typeIcon=({chat:'💬',game:'🎮',development:'🛠️',question:'❔',design:'🎨',announcement:'📢'})[x.type]||'#';
     button.append(h('span','h',typeIcon),h('span','n',x.name));if(un)button.appendChild(h('span','badge',x.unread>99?'99+':x.unread));
-    button.onclick=()=>{$('#view-community').classList.add('chopen');if(String(C.chid)===String(x.id))return;C.chid=x.id;$('#cq').value='';loadChs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};w.appendChild(button);
+    button.onclick=()=>{ /* [2026-12-15] 高速化: 同じコミュニティ内の切替はチャンネル一覧・メンバーを再取得しない */ $('#view-community').classList.add('chopen');if(String(C.chid)===String(x.id))return;C.chid=x.id;$('#cq').value='';document.querySelectorAll('#chlist .ch').forEach(b=>{const on=String(b.dataset.channelId)===String(x.id);b.classList.toggle('sel',on);if(on)b.classList.remove('unread');b.setAttribute('aria-pressed',String(on))});updateCommunityNotificationButton($('#comm-notif-mute'),x);const pb=$('#comm-pins');if(pb)pb.disabled=false;updateCommunityComposer(x);loadChMsgs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};w.appendChild(button);
     if(canManageChannels(community)){const gear=h('button','gear iconbtn');gear.type='button';gear.setAttribute('aria-label',x.name+'の設定');gear.appendChild(ic('settings'));gear.onclick=e=>{e.stopPropagation();openChSettings(x)};w.appendChild(gear)}
     group.appendChild(w);
     });
@@ -5741,8 +5747,8 @@ async function loadChs(){
     add.onclick=async()=>{const name=await ask('チャンネル名',true,'',30);if(!name)return;try{await API.createChannel(communityId,name);recordCommunityAudit(community,'チャンネルを作成','#'+name,'channels');await loadChs();toast('チャンネルを追加しました')}catch(error){toast(error.message||'チャンネルを追加できませんでした')}};list.appendChild(add);
   }
   updateCommunityComposer(C.chs.find(x=>String(x.id)===String(C.chid))||null);
-  await loadMembers();
-  await loadChMsgs();
+  /* [2026-12-15] 高速化: メンバーとメッセージを並列取得 */
+  await Promise.all([loadMembers(),loadChMsgs()]);
 }
 async function loadMembers(options={}){
   const community=cur(),communityId=community&&community.id,requestId=++memberListRequestId,key=String(communityId||''),pane=$('#members'),previousScroll=options.silent&&pane?pane.scrollTop:0;
@@ -5868,7 +5874,7 @@ function appendCommunityMedia(target,message){
       const video=h('video','community-media-video');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';video.setAttribute('aria-label',item.name||'送信動画');
       video.addEventListener('click',event=>event.stopPropagation());target.appendChild(video);
     }else{
-      const image=h('img','pimg');image.src=url;image.alt=item.name||'送信画像';image.loading='lazy';image.addEventListener('click',event=>event.stopPropagation());target.appendChild(image);
+      const image=h('img','pimg');image.src=url;image.alt=item.name||'送信画像';image.loading='lazy';image.decoding='async';image.addEventListener('click',event=>event.stopPropagation());target.appendChild(image);
     }
   });
 }
@@ -5946,6 +5952,7 @@ function msgEl(m,ch){
 }
 const communityMessageSeenIds=new Map();
 let communityMessageDisplayCount=100,communityMessageDisplayKey='',communityLastMessageKey='',communityLastMessageSignature='',communityMessagesCache=[],communityMessageNext=null,communityOlderBusy=false;
+const channelMessagesCache=new Map(); /* [2026-12-15] チャンネル別メッセージキャッシュ（切替時に即表示） */
 function communityMessageMentionsMe(text){
   if(!ME||!ME.handle)return false;
   const value=String(text||'').toLowerCase();if(/(^|\s)@everyone(?=\s|$)/i.test(value))return true;
@@ -5975,6 +5982,25 @@ function notifyCommunityMessageUpdates(messages,community,channel,mergeSeen=fals
   communityMessageSeenIds.set(key,current);
 }
 
+/* [2026-12-15] 高速化: 署名と描画を切り出し、キャッシュ即表示に使う */
+function communityMessageSignature(messages){
+  return JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.avatar||message.avatar_url||'',message.communityRoleBadge&&message.communityRoleBadge.name||'',message.communityRoleBadge&&message.communityRoleBadge.color||'',Number(message.readCount)||0,Number(message.readTotal)||0,(Array.isArray(message.readBy)?message.readBy:[]).map(person=>String(person&&person.id||'')).sort().join(',')]));
+}
+function renderCommunityMessageList(messages,ch,previousLastReadAt,previousUnreadCount){
+  const box=$('#cmsgs');box.replaceChildren();
+  if(!messages.length)box.appendChild(h('div','community-empty','#'+ch.name+' の最初のメッセージを送ってみましょう。'));
+  if(communityMessageNext){
+    const older=h('button','community-history-more','過去のメッセージを読み込む');
+    older.type='button';older.onclick=()=>loadChMsgs({older:true,preserveScroll:true});box.appendChild(older);
+  }
+  let unreadMarkerAdded=false;
+  messages.forEach(message=>{
+    if(!unreadMarkerAdded&&previousLastReadAt>0&&previousUnreadCount>0&&!message.mine&&Number(message.ts)>previousLastReadAt){
+      box.appendChild(h('div','unread-divider','未読メッセージ'));unreadMarkerAdded=true;
+    }
+    box.appendChild(msgEl(message,ch));
+  });
+}
 async function loadChMsgs(options={}){
   const silent=options.silent===true,preserveScroll=options.preserveScroll===true,olderPage=options.older===true;
   if(olderPage&&(!communityMessageNext||communityOlderBusy))return;
@@ -5985,7 +6011,14 @@ async function loadChMsgs(options={}){
   if(!communityId){if(olderPage)communityOlderBusy=false;box.replaceChildren(h('div','community-empty','コミュニティを選択してください'));return}
   if(!ch){if(olderPage)communityOlderBusy=false;box.replaceChildren(h('div','community-empty','チャンネルを選択してください'));return}
   if($('#cq').value.trim()){if(olderPage)communityOlderBusy=false;return runSearch()}
-  if(!silent&&!olderPage)box.replaceChildren(h('div','hint','メッセージを読み込み中…'));
+  const cacheKey=String(communityId)+':'+String(channelId),cachedPage=!olderPage?channelMessagesCache.get(cacheKey):null;
+  let cachedSignature='';
+  if(cachedPage&&!silent){
+    /* [2026-12-15] 高速化: 前回表示を即出して、最新は裏で取得して差し替える */
+    communityMessagesCache=cachedPage.messages;communityMessageNext=cachedPage.next;communityMessageDisplayKey=cacheKey;
+    cachedSignature=communityMessageSignature(cachedPage.messages);
+    renderCommunityMessageList(cachedPage.messages,ch,previousLastReadAt,previousUnreadCount);bottom(box);
+  }else if(!silent&&!olderPage)box.replaceChildren(h('div','hint','メッセージを読み込み中…'));
   try{
     const response=await API.chMessages(channelId,olderPage?communityMessageNext:null);
     const pageItems=(Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[])).map(normalizeCommunityMessage);
@@ -5997,8 +6030,9 @@ async function loadChMsgs(options={}){
     pageItems.forEach(message=>merged.set(String(message.id),message));
     communityMessagesCache=[...merged.values()].sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
     if(olderPage||newChannel||!communityMessageNext)communityMessageNext=response&&response.next||null;
+    channelMessagesCache.set(messageKey,{messages:communityMessagesCache,next:communityMessageNext}); /* [2026-12-15] 次回切替用に保存 */
     const messages=communityMessagesCache;
-    if(!olderPage)notifyCommunityMessageUpdates(pageItems,cur(),ch);
+    if(!olderPage)notifyCommunityMessageUpdates(pageItems,cur(),ch).catch(error=>console.warn(error)); /* [2026-12-15] 高速化: 描画を待たせない */
     const channelLastReadAt=Number(ch&&ch.lastReadAt||0)||Date.parse(ch&&ch.lastReadAt||'')||0;
     // [2026-12-15] lastReadAt未取得(0)でも受信メッセージがあれば既読を付ける
     const hasUnreadCommunity=!olderPage&&(Number(ch&&ch.unread||0)>0||(
@@ -6009,38 +6043,26 @@ async function loadChMsgs(options={}){
       })
     ));
     if(hasUnreadCommunity&&typeof API.markChannelRead==='function'){
-      try{
-        const readResult=await API.markChannelRead(channelId),readAt=Number(readResult&&readResult.lastReadAt)||Date.now();
-        const meId=String(ME&&ME.id||'');
-        pageItems.forEach(message=>{
-          if(message.mine||!meId)return;
-          message.readBy=Array.isArray(message.readBy)?message.readBy:[];
-          if(!message.readBy.some(person=>String(person.id)===meId)){
-            message.readBy.push({id:meId,name:ME.name||'あなた',handle:ME.handle||'',avatar:ME.avatar||'',readAt});
-            message.readCount=Number(message.readCount||0)+1;
-          }
-        });
-        if(ch){ch.unread=0;ch.lastReadAt=Math.max(Number(ch.lastReadAt)||0,readAt)}
-        const muteButton=$('#comm-notif-mute');if(muteButton&&ch)updateCommunityNotificationButton(muteButton,ch)
-      }catch(error){console.warn('コミュニティの既読更新に失敗しました',error)}
+      /* [2026-12-15] 高速化: 既読は画面に先に反映し、APIは裏で送る（描画を待たせない） */
+      const readAt=Date.now(),meId=String(ME&&ME.id||'');
+      pageItems.forEach(message=>{
+        if(message.mine||!meId)return;
+        message.readBy=Array.isArray(message.readBy)?message.readBy:[];
+        if(!message.readBy.some(person=>String(person.id)===meId)){
+          message.readBy.push({id:meId,name:ME.name||'あなた',handle:ME.handle||'',avatar:ME.avatar||'',readAt});
+          message.readCount=Number(message.readCount||0)+1;
+        }
+      });
+      if(ch){ch.unread=0;ch.lastReadAt=Math.max(Number(ch.lastReadAt)||0,readAt)}
+      const muteButton=$('#comm-notif-mute');if(muteButton&&ch)updateCommunityNotificationButton(muteButton,ch);
+      API.markChannelRead(channelId).catch(error=>console.warn('コミュニティの既読更新に失敗しました',error));
     }
-    if(!olderPage)await markChatNotificationsRead({kind:'community',id:String(channelId),communityId:String(communityId)},!silent);
-    const signature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.avatar||message.avatar_url||'',message.communityRoleBadge&&message.communityRoleBadge.name||'',message.communityRoleBadge&&message.communityRoleBadge.color||'',Number(message.readCount)||0,Number(message.readTotal)||0,(Array.isArray(message.readBy)?message.readBy:[]).map(person=>String(person&&person.id||'')).sort().join(',')])); /* [2026-12-15] 既読数の変化でも再描画する */
+    if(!olderPage)markChatNotificationsRead({kind:'community',id:String(channelId),communityId:String(communityId)},!silent).catch(error=>console.warn(error)); /* [2026-12-15] 高速化: 描画を待たせない */
+    const signature=communityMessageSignature(messages); /* [2026-12-15] 既読数の変化でも再描画する */
     if(silent&&!olderPage&&messageKey===communityLastMessageKey&&signature===communityLastMessageSignature)return;
     communityLastMessageKey=messageKey;communityLastMessageSignature=signature;
-    box.replaceChildren();
-    if(!messages.length)box.appendChild(h('div','community-empty','#'+ch.name+' の最初のメッセージを送ってみましょう。'));
-    if(communityMessageNext){
-      const older=h('button','community-history-more','過去のメッセージを読み込む');
-      older.type='button';older.onclick=()=>loadChMsgs({older:true,preserveScroll:true});box.appendChild(older);
-    }
-    let unreadMarkerAdded=false;
-    messages.forEach(message=>{
-      if(!unreadMarkerAdded&&previousLastReadAt>0&&previousUnreadCount>0&&!message.mine&&Number(message.ts)>previousLastReadAt){
-        box.appendChild(h('div','unread-divider','未読メッセージ'));unreadMarkerAdded=true;
-      }
-      box.appendChild(msgEl(message,ch));
-    });
+    if(cachedPage&&!silent&&signature===cachedSignature)return; /* [2026-12-15] キャッシュ表示と同一なら再描画しない */
+    renderCommunityMessageList(messages,ch,previousLastReadAt,previousUnreadCount);
     if(preserveScroll)box.scrollTop=Math.max(0,oldTop+(box.scrollHeight-oldHeight));
     else if(silent&&!wasAtBottom)box.scrollTop=Math.min(oldTop,Math.max(0,box.scrollHeight-box.clientHeight));
     else bottom(box);
@@ -7465,7 +7487,7 @@ function appendChatMedia(target,message){
     }else if(type==='file'){
       const link=h('a','chat-attachment-file',item.name||'ファイルを開く');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.addEventListener('click',event=>event.stopPropagation());target.appendChild(link);
     }else{
-      const image=h('img','pimg');image.src=url;image.alt=item.name||'送信画像';image.loading='lazy';image.addEventListener('click',event=>event.stopPropagation());target.appendChild(image);
+      const image=h('img','pimg');image.src=url;image.alt=item.name||'送信画像';image.loading='lazy';image.decoding='async';image.addEventListener('click',event=>event.stopPropagation());target.appendChild(image);
     }
   });
 }

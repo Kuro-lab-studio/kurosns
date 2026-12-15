@@ -2066,8 +2066,8 @@ async function route(request,env,u,ctx){
  }
  x=p.match(/^\/communities\/([^/]+)\/members\/([^/]+)$/);
  if(x&&m==="PUT"){
-  const adminId=String(x[1])===OFFICIAL_COMMUNITY_ID?await resolveOfficialCommunityAdminId(env,u._accessToken):"",b=await body(request),actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
-  if(!isSuperAdmin(u)&&(!actor||!["owner","admin"].includes(actor.name)))return bad("ロールを変更する権限がありません",403); // [2026-12-15] スーパー管理者も可
+  const adminId=String(x[1])===OFFICIAL_COMMUNITY_ID?await resolveOfficialCommunityAdminId(env,u._accessToken):"",b=await body(request),actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
+  if(!isSuperAdmin(u)&&!communityRoleAllows(actor,"manageMembers"))return bad("メンバーのロールを変更する権限がありません",403);
   const target=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],x[2]));
   if(!target)return bad("メンバーが見つかりません",404);
   const requestedRoleId=String(b.roleId||""),requestedRole=String(b.role||"member");

@@ -500,6 +500,8 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .msg.me{justify-content:flex-end;gap:8px}
 .msg .avatar{width:36px;height:36px;font-size:14px}
 .bubble{max-width:420px;background:var(--card);border-radius:20px 20px 20px 4px;padding:11px 16px;font-size:15px;line-height:1.6;word-break:break-word;white-space:pre-wrap} /* [2026-12-15] 改行を表示 */
+/* [2026-12-15] 長押しでiOSの青いテキスト選択が出ないよう、メッセージ行と子要素全て選択不可に（コピーは長押しメニューから） */
+.msg,.cm,.msg *,.cm *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .msg.me .bubble{background:var(--accent);color:#fff;border-radius:20px 20px 4px 20px}
 .stamp{font-size:11px;color:var(--muted);flex:none;display:flex;flex-direction:column}
 .msg.me .stamp{align-items:flex-end}
@@ -2195,12 +2197,15 @@ const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=nul
 function attachMessageLongPress(el,open,excludeSelector){
   let timer=null,startX=0,startY=0,fired=false;
   const cancel=()=>{if(timer){clearTimeout(timer);timer=null}};
+  // [2026-12-15] 長押し時の青いテキスト選択を出さない・残さない
+  const clearSelection=()=>{try{const selection=window.getSelection&&window.getSelection();if(selection&&selection.rangeCount)selection.removeAllRanges()}catch(_){}};
+  el.addEventListener('selectstart',event=>event.preventDefault());
   const excluded=event=>!!event.target.closest('button,a,input,textarea,select'+(excludeSelector?','+excludeSelector:''));
   el.addEventListener('pointerdown',event=>{
     if(event.pointerType==='mouse'||excluded(event))return;
-    fired=false;startX=event.clientX;startY=event.clientY;cancel();
+    fired=false;startX=event.clientX;startY=event.clientY;cancel();clearSelection();
     const point={clientX:event.clientX,clientY:event.clientY,currentTarget:el};
-    timer=setTimeout(()=>{timer=null;fired=true;if(navigator.vibrate)navigator.vibrate(10);open(point)},450);
+    timer=setTimeout(()=>{timer=null;fired=true;clearSelection();if(navigator.vibrate)navigator.vibrate(10);open(point)},450);
   });
   el.addEventListener('pointermove',event=>{if(timer&&(Math.abs(event.clientX-startX)>10||Math.abs(event.clientY-startY)>10))cancel()});
   ['pointerup','pointercancel','pointerleave'].forEach(type=>el.addEventListener(type,cancel));
@@ -2209,7 +2214,7 @@ function attachMessageLongPress(el,open,excludeSelector){
     event.stopPropagation();
     if(fired){event.preventDefault();fired=false}
   });
-  el.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();cancel();open(event)});
+  el.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();cancel();clearSelection();open(event)});
   el.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open(event)}});
 }
 /* [2026-12-15] On mobile the message long-press menu opens as a bottom

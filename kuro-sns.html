@@ -9721,7 +9721,10 @@ html.dark .story-progress i.current{background:#fff}
 .line-plus-panel,.line-drawer-backdrop,.line-drawer{display:none}
 @media(max-width:760px){
   /* input bar: original tool buttons move into the "+" panel */
-  #chimg,#chsticker,#chprofileshare,#cimg,#csticker{display:none!important}
+  #chimg,#chprofileshare,#cimg{display:none!important}
+  /* [2026-12-15] sticker button stays visible next to "+" (used often) */
+  #chsticker,#csticker{display:flex;width:44px;height:44px;flex:none;align-items:center;justify-content:center;font-size:24px;color:var(--muted)}
+  #chsticker:disabled,#csticker:disabled{opacity:.4}
   .line-plus-btn{display:flex;width:44px;height:44px;flex:none;align-items:center;justify-content:center;border-radius:50%;color:var(--muted);transition:transform .18s}
   .line-plus-btn svg.i{width:26px;height:26px}
   .line-plus-btn.open{transform:rotate(45deg)}
@@ -9735,6 +9738,10 @@ html.dark .story-progress i.current{background:#fff}
   .line-plus-item:disabled{opacity:.4}
   .line-plus-icon{width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:25px;background:var(--bg);border:1px solid var(--line)}
   .line-plus-icon svg.i{width:26px;height:26px}
+
+  /* [2026-12-15] chat photos: small thumbnail, tap opens fullscreen viewer (#lb) */
+  .bubble .pimg,.cm .pimg{width:auto;max-width:min(56vw,240px);max-height:240px;border-radius:14px;border:1px solid var(--line);cursor:zoom-in}
+  #lbi{max-width:100vw!important;max-height:100dvh!important;border-radius:0!important}
 
   /* header: hamburger replaces "..." (chat) and pins/mute/members (community) */
   #chatsettings{display:none!important}
@@ -9802,13 +9809,20 @@ html.dark .story-progress i.current{background:#fff}
   }
   const chatPlus=buildPlusPanel($('#chatform'),[
     {label:'写真・ファイル',icon:svgUse('image'),target:'#chimg'},
-    {label:'スタンプ',icon:'☺',target:'#chsticker'},
     {label:'プロフィール',icon:'👤',target:'#chprofileshare'}
   ]);
   const commPlus=buildPlusPanel($('#cform'),[
-    {label:'写真',icon:svgUse('image'),target:'#cimg'},
-    {label:'スタンプ',icon:'☺',target:'#csticker'}
+    {label:'写真',icon:svgUse('image'),target:'#cimg'}
   ]);
+  /* [2026-12-15] community sticker button sits next to "+" on mobile;
+     restore its original place inside the field on desktop */
+  (function(){
+    const sticker=$('#csticker'),field=$('#cform .field'),send=$('#csend');
+    if(!sticker||!field)return;
+    const mq=window.matchMedia('(max-width:760px)');
+    const place=()=>{if(mq.matches)commPlus.plus.after(sticker);else field.insertBefore(sticker,send)};
+    place();if(mq.addEventListener)mq.addEventListener('change',place);
+  })();
   /* close the panel when the message field is focused (keyboard takes its place) */
   ['#msg','#cinput'].forEach(sel=>{const el=$(sel);if(el)el.addEventListener('focus',()=>{chatPlus.closePanel();commPlus.closePanel()})});
 

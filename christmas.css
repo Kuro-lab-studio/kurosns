@@ -96,8 +96,22 @@ body::before{left:0;bottom:var(--xm-floor);width:80px;height:98px;
 
 /* ===== 4. 止めたいとき ===== */
 html.xmas-off::before,html.xmas-off::after,html.xmas-off body::before{display:none}
+/* 動きを減らす設定の端末でも、演出は静止画として表示する。
+   OS設定を尊重してアニメーションだけ止め、クリスマス装飾自体は消さない。 */
 @media(prefers-reduced-motion:reduce){
-  html::before,html::after,body::before{display:none}
+  html::before,html::after,body::before{
+    display:block !important;
+    animation:none !important;
+    transition:none !important;
+  }
+  /* 雪は画面全体に静止表示。ソリと雪だるまは画面上部に固定。 */
+  html::after{
+    background-position:8px 8vh,calc(100% - 52px) calc(100% - var(--xm-floor)) !important;
+  }
+  body::before{
+    transform:none !important;
+    left:0;
+  }
 }
 
 /* ===== KURO SNS auth-page compatibility =====

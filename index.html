@@ -2212,6 +2212,34 @@ function attachMessageLongPress(el,open,excludeSelector){
   el.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();cancel();open(event)});
   el.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open(event)}});
 }
+/* [2026-12-15] On mobile the message long-press menu opens as a bottom
+   sheet (full width, dimmed backdrop, swipe-down / backdrop tap to close)
+   instead of a floating box at the touch point that covered the input
+   bar and ran off-screen. Desktop keeps the right-click popover. */
+function messageMenuBackdrop(){
+  let backdrop=$('#messagemenubackdrop');
+  if(!backdrop){
+    backdrop=h('div','message-menu-backdrop');backdrop.id='messagemenubackdrop';backdrop.hidden=true;
+    backdrop.addEventListener('click',()=>{closeChatMessageMenu();closeCommunityMessageMenu()});
+    document.body.appendChild(backdrop);
+  }
+  return backdrop;
+}
+function presentMessageMenu(menu){
+  const sheet=window.innerWidth<=760;
+  menu.classList.toggle('sheet',sheet);
+  messageMenuBackdrop().hidden=!sheet;
+  if(sheet&&!menu.dataset.sheetSwipe){
+    menu.dataset.sheetSwipe='1';
+    let startY=null;
+    menu.addEventListener('pointerdown',event=>{startY=menu.scrollTop<=0?event.clientY:null});
+    menu.addEventListener('pointermove',event=>{
+      if(startY!=null&&event.clientY-startY>70){startY=null;closeChatMessageMenu();closeCommunityMessageMenu()}
+    });
+    ['pointerup','pointercancel'].forEach(type=>menu.addEventListener(type,()=>{startY=null}));
+  }
+}
+function dismissMessageMenuBackdrop(){const backdrop=$('#messagemenubackdrop');if(backdrop)backdrop.hidden=true}
 const ic=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('class','i');s.innerHTML='<use href="#'+n+'"/>';return s};
 function avatarRetrySource(source,attempt){
   if(!attempt||/^data:|^blob:/i.test(String(source||'')))return source;
@@ -5740,7 +5768,7 @@ let communityReplyTarget=null;
 function clearCommunityReply(){communityReplyTarget=null;$('#communityreplypreview').hidden=true;$('#communityreplytext').textContent=''}
 function setCommunityReply(message){if(!message)return;communityReplyTarget={id:String(message.id),name:message.name||'メンバー',text:message.text||(message.img?'画像':'メッセージ')};$('#communityreplytext').textContent=communityReplyTarget.name+'：'+communityReplyTarget.text;$('#communityreplypreview').hidden=false;$('#cinput').focus()}
 $('#communityreplycancel').onclick=clearCommunityReply;
-function closeCommunityMessageMenu(){const menu=$('#communitymessagemenu');if(menu){menu.hidden=true;menu.replaceChildren()}}
+function closeCommunityMessageMenu(){const menu=$('#communitymessagemenu');if(menu){menu.hidden=true;menu.replaceChildren()}dismissMessageMenuBackdrop()}
 function openCommunityMessageMenu(message,event,ch){
   if(!message||!ch)return;const menu=$('#communitymessagemenu');menu.replaceChildren();
   const add=(label,icon,action,kind='')=>{const b=h('button',kind);b.type='button';b.append(h('span',null,icon),h('span',null,label));b.onclick=async()=>{closeCommunityMessageMenu();await action()};menu.appendChild(b)};
@@ -5755,6 +5783,7 @@ function openCommunityMessageMenu(message,event,ch){
   menu.hidden=false;const rect=event&&event.currentTarget&&event.currentTarget.getBoundingClientRect?event.currentTarget.getBoundingClientRect():null;
   const x=event&&Number.isFinite(event.clientX)&&event.clientX?event.clientX:(rect?rect.left:16),y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
   menu.style.left=Math.max(8,Math.min(x,window.innerWidth-220))+'px';menu.style.top=Math.max(8,Math.min(y,window.innerHeight-300))+'px';
+  presentMessageMenu(menu);
 }
 document.addEventListener('click',event=>{const menu=$('#communitymessagemenu');if(menu&&!menu.hidden&&!menu.contains(event.target)&&!event.target.closest('.cm'))closeCommunityMessageMenu()});
 document.addEventListener('keydown',event=>{if(event.key==='Escape')closeCommunityMessageMenu()});
@@ -7467,7 +7496,7 @@ let chatMessageLoadId=0,chatMessageDisplayCount=100,lastChatMessageKey='',lastCh
 let activeChatMenuMessage=null;
 function closeChatMessageMenu(){
   const menu=$('#chatmessagemenu');if(!menu)return;
-  menu.hidden=true;menu.replaceChildren();activeChatMenuMessage=null;
+  menu.hidden=true;menu.replaceChildren();activeChatMenuMessage=null;dismissMessageMenuBackdrop();
 }
 async function openProfileShareDialog(){
   try{
@@ -7552,6 +7581,7 @@ function openChatMessageMenu(message,event){
   const y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
   menu.style.left=Math.max(8,Math.min(x,window.innerWidth-220))+'px';
   menu.style.top=Math.max(8,Math.min(y,window.innerHeight-260))+'px';
+  presentMessageMenu(menu);
 }
 document.addEventListener('click',event=>{const menu=$('#chatmessagemenu');if(menu&&!menu.hidden&&!menu.contains(event.target)&&!event.target.closest('.bubble'))closeChatMessageMenu()});
 document.addEventListener('keydown',event=>{if(event.key==='Escape')closeChatMessageMenu()});
@@ -9617,6 +9647,19 @@ html.dark .story-progress i.current{background:#fff}
      while holding a message. */
 @media(max-width:760px){
   .msg .bubble,.cm{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;cursor:default}
+
+  /* [2026-12-15] message long-press menu as a bottom sheet on mobile:
+     full width above the tab bar, dimmed backdrop, reaction row fits,
+     tall tap targets, scrolls inside the sheet when items are many. */
+  .message-menu-backdrop{position:fixed;inset:0;z-index:1190;background:rgba(10,10,20,.45)}
+  .message-menu-backdrop[hidden]{display:none}
+  .chat-message-menu.sheet{left:8px!important;right:8px;top:auto!important;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;min-width:0;max-width:none;max-height:72dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;border-radius:20px;padding:10px 8px calc(10px + env(safe-area-inset-bottom));z-index:1200;animation:kuroSheetUp .18s ease-out}
+  @keyframes kuroSheetUp{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
+  .chat-message-menu.sheet::before{content:'';display:block;width:40px;height:4px;border-radius:2px;background:var(--line);margin:2px auto 8px}
+  .chat-message-menu.sheet .emoji-options{gap:2px;padding:6px 2px 10px;overflow-x:auto;scrollbar-width:none}
+  .chat-message-menu.sheet .emoji-options::-webkit-scrollbar{display:none}
+  .chat-message-menu.sheet .emoji-options button{flex:1 0 40px;width:auto;height:48px;font-size:25px;border-radius:12px}
+  .chat-message-menu.sheet>button{min-height:52px;padding:12px 14px;font-size:15px;border-radius:12px}
 }
 
 </style>

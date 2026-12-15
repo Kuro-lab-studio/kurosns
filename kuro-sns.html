@@ -9476,6 +9476,33 @@ html.dark .story-progress i.current{background:#fff}
   .kuro-modal-card{width:100%;max-height:92dvh;border-radius:20px 20px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
   .story-modal>div.story-stage{width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding:calc(14px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom))}
 }
+  /* [2026-12-15] chat header: keep title/subtitle on one line (was wrapping
+     into a tall header). Search / mute / group-settings icons are hidden on
+     mobile because the "..." menu already contains those actions. */
+  .chathead{gap:4px;padding:6px 6px 6px 2px}
+  .chathead .backbtn{width:36px;height:36px;flex:none}
+  #chav{flex:none;display:flex}
+  #chav .avatar{width:38px!important;height:38px!important}
+  .chathead .who2{flex:1;min-width:0}
+  .chathead .who2 b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;line-height:1.3}
+  .chathead .who2 span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+  .chathead .chat-head-icon{width:36px;height:36px;flex:none}
+  .chathead .chat-head-icon svg.i{width:20px;height:20px}
+  #chatgroupinfo,#chatsearchtoggle,#chatmutebtn{display:none!important}
+  .chat-call-choices button{padding:0 8px}
+  .chat-call-choices button span{display:none}
+
+  /* [2026-12-15] other headers: one-line titles with ellipsis */
+  .msghead #chtopic{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .feedhead h1,.workspace-header h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .story-head>div{min-width:0}
+  .story-head b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* [2026-12-15] toast: in dark mode --ink is near-white, so white text on
+     var(--ink) was unreadable. Pair ink background with card text color. */
+  #toast{background:var(--ink);color:var(--card);text-align:center;overflow-wrap:anywhere}
+
 </style>
 </body>
 </html>

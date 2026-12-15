@@ -72,7 +72,7 @@ test("ordinary member cannot create or change community roles",async t=>{
 test("community PATCH stores and clears the shared icon image in settings_json",async t=>{
  mockAuth(t);
  const db=new FakeD1({firstValue:sql=>{
-  if(sql.includes("SELECT r.name FROM community_members"))return{name:"admin"};
+  if(sql.includes("SELECT r.name,r.permissions_json FROM community_members"))return{name:"admin",permissions_json:'{"all":true}'};
   if(sql.includes("SELECT name,description,settings_json FROM communities"))return{name:"テスト",description:"説明",settings_json:'{"welcomeMessage":"hello"}'};
   return null;
  }});

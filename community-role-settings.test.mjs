@@ -131,8 +131,8 @@ test("custom community roles without manageChannels are denied channel creation"
 test("member role assignment accepts a community role id rather than only a built-in role name",async t=>{
  mockAuth(t);
  const db=new FakeD1({firstValue:(sql,args)=>{
-  if(sql.includes("SELECT r.name,r.permissions_json FROM community_members")&&sql.includes("user_id=?"))return String(args[1])===USER_ID?{name:"admin",permissions_json:'{"manageMembers":true}'}:null;
-  if(sql.includes("SELECT r.name FROM community_members")&&sql.includes("user_id=?"))return{name:"member"};
+  if(sql.includes("FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?"))
+   return String(args[1])===USER_ID?{name:"admin",permissions_json:'{"manageMembers":true}'}:{name:"member"};
   if(sql.includes("SELECT id,name FROM community_roles WHERE community_id=? AND id=?"))return{id:"role-custom",name:"イベント担当"};
   return null;
  }});

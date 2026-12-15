@@ -2304,6 +2304,8 @@ const formatMessageDateTime=value=>{
   return date.toLocaleString('ja-JP',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
 };
 const tm=ts=>new Date(ts).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
+/* [2026-12-15] トーク一覧の時刻をLINE風に: 今日=時刻 / 昨日 / それ以前=日付（年が違えば年付き） */
+const listTime=ts=>{const d=new Date(ts);if(isNaN(d))return'';const now=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime(),diff=Math.round((day(now)-day(d))/86400000);if(diff<=0)return tm(ts);if(diff===1)return'昨日';return (d.getFullYear()!==now.getFullYear()?d.getFullYear()+'/':'')+(d.getMonth()+1)+'/'+d.getDate()};
 const ago=ts=>{const m=Math.floor((Date.now()-ts)/6e4);return m<1?'たった今':m<60?m+'分':m<1440?Math.floor(m/60)+'時間':new Date(ts).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'})};
 const safeImg=u=>/^(https?:\/\/|data:image\/|\/)/.test(u||'')?u:'';
 // KURO SNS custom stickers are served from the SNS Cloudinary asset space.
@@ -7341,7 +7343,7 @@ async function loadConvs(options={}){
     box.innerHTML='';
     list.filter(c=>!query||c.name.toLowerCase().includes(query)||(c.handle||'').toLowerCase().includes(query)||(c.last||'').toLowerCase().includes(query)).forEach(c=>{
     const b=h('button','conv'+(conv&&conv.id===c.id?' sel':''));b.dataset.conversationId=String(c.id);
-    const t=h('div','t'),r=h('div','r',c.ts?tm(c.ts):'');
+    const t=h('div','t'),r=h('div','r',c.ts?listTime(c.ts):'');
     const title=h('b');title.textContent=c.name;
     if(c.group)title.appendChild(h('small','conv-muted',' · グループ'));
     if(c.muted)title.appendChild(h('small','conv-muted',' · ミュート中'));

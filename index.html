@@ -5521,8 +5521,8 @@ $('#dlg').addEventListener('mousedown',e=>{if(e.target.id==='dlg')e.target.hidde
 let C={list:[],available:[],cid:null,chs:[],chid:null,mem:[],mq:''};
 let communityListRequestId=0,channelListRequestId=0,memberListRequestId=0,communityMessageRequestId=0,communitySearchRequestId=0,communitySendBusy=false;
 const cur=()=>C.list.find(x=>String(x.id)===String(C.cid));
-const isAdmin=c=>!!c&&(c.role==='owner'||c.role==='admin'||c.role==='moderator'||['manageChannels','manageMembers','moderateMessages'].some(permission=>typeof hasCommunityPermission==='function'&&hasCommunityPermission(c,permission)));
-const canManageCommunity=c=>!!c&&(c.role==='owner'||c.role==='admin');
+const isAdmin=c=>!!c&&((typeof ME!=='undefined'&&ME&&ME.superAdmin)||c.role==='owner'||c.role==='admin'||c.role==='moderator'||['manageChannels','manageMembers','moderateMessages'].some(permission=>typeof hasCommunityPermission==='function'&&hasCommunityPermission(c,permission)));
+const canManageCommunity=c=>!!c&&((typeof ME!=='undefined'&&ME&&ME.superAdmin)||c.role==='owner'||c.role==='admin'); // [2026-12-15] スーパー管理者は全コミュニティを管理可
 const RL={owner:'オーナー',admin:'管理者',moderator:'モデレーター',member:'メンバー'},RK={owner:4,admin:3,moderator:2,member:1};
 const communityRoleCache=new Map(),communityRoleSyncAt=new Map();
 const COMMUNITY_ROLE_FALLBACK_COLORS={owner:'#d97706',admin:'#dc2626',moderator:'#2563eb'};
@@ -6283,7 +6283,7 @@ function hasCommunityPermission(community,permission){
 function canManageChannels(community){return isAdmin(community)&&hasCommunityPermission(community,'manageChannels')}
 function openCommSettings(){
   const c=cur();if(!c||!canManageCommunity(c))return toast('コミュニティ設定は管理者のみ利用できます。');
-  const isOwner=c.role==='owner',canManageRoles=isOwner||c.role==='admin',adm=canManageCommunity(c),moderate=isAdmin(c);
+  const isOwner=c.role==='owner',canManageRoles=isOwner||c.role==='admin'||(ME&&ME.superAdmin),adm=canManageCommunity(c),moderate=isAdmin(c);
   openWorkspacePage(c.name+' のコミュニティ設定',(page,close)=>{
     const layout=h('div','community-settings'),nav=h('nav','community-settings-nav'),main=h('div','community-settings-main');
     page.appendChild(layout);layout.append(nav,main);
@@ -8720,7 +8720,7 @@ async function showRelationships(handle,kind){
 let ptab=0;
 function paintMe(){
   $('#navav').replaceChildren(av(ME.name,44,ME.avatar));$('#myav').replaceChildren(av(ME.name,48,ME.avatar));
-  $('#navname').textContent=ME.name;$('#navid').textContent='@'+ME.handle;
+  $('#navname').textContent=ME.name+(ME.superAdmin?' 👑最強権限':'');$('#navid').textContent='@'+ME.handle; // [2026-12-15] スーパー管理者バッジ表示
 }
 
 const PROFILE_EXTERNAL_ACCOUNT_TABLE='account_external_accounts';

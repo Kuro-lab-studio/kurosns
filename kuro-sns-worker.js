@@ -221,6 +221,19 @@ function communityRoleAllows(role,permission){
  const permissions=parseCommunitySettings(role?.permissions_json);
  return permissions.all===true||permissions[permission]===true;
 }
+// [2026-12-15 追加] アプリ全体のスーパー管理者（最強権限）。オーナー kuro さんの許可を得て、
+// ryooooooooyaaaaaaaa のアカウントに全ページ・全コミュニティの管理権限を付けるための判定。
+// u.handle はクライアント申告ではなく、auth() が Supabase のプロフィール（username）から
+// サーバー側で取得した値なので、なりすましはできない。ハンドルは変更されうるため、
+// 将来 user id が特定できたら SUPER_ADMIN_USER_IDS に UUID を入れて固定すること
+// （その場合ハンドル判定と併用される）。オーナーの権限は奪わず、あくまで追加の許可。
+const SUPER_ADMIN_HANDLES=new Set(["ryooooooooyaaaaaaaa"]);
+const SUPER_ADMIN_USER_IDS=new Set([]);
+function isSuperAdmin(u){
+ if(!u)return false;
+ if(SUPER_ADMIN_USER_IDS.has(String(u.id||"")))return true;
+ return SUPER_ADMIN_HANDLES.has(String(u.handle||"").trim().toLowerCase());
+}
 async function supabaseRest(env,token,resource,options={}){
  if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY)throw Object.assign(new Error("Supabase環境変数が未設定です"),{status:503});
  const headers={apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+token,accept:"application/json"};
@@ -382,7 +395,8 @@ async function handleAuthGate(request,env){
  }
  return bad("Unsupported auth gate operation",400);
 }
-function profile(u){return{id:u.id,name:u.name,handle:u.handle,avatar:u.avatar,bio:u.bio,link:u.link,socials:u.socials||{},kuroId:u.kuroId||""};}
+// [2026-12-15 追加] superAdmin はフロントの表示制御用。実際の認可は各APIで isSuperAdmin(u) を判定する。
+function profile(u){return{id:u.id,name:u.name,handle:u.handle,avatar:u.avatar,bio:u.bio,link:u.link,socials:u.socials||{},kuroId:u.kuroId||"",superAdmin:isSuperAdmin(u)};}
 function realtimeSenderFields(user){
  return{senderId:user.id,senderName:user.name||"ユーザー",senderHandle:user.handle||"",senderAvatar:user.avatar||"",name:user.name||"ユーザー",handle:user.handle||"",avatar:user.avatar||""};
 }
@@ -1128,7 +1142,7 @@ async function route(request,env,u,ctx){
    replies
   });
  }
- if(x&&m==="DELETE"){const r=await first(stmt(env.DB_POSTS,"SELECT author_id FROM posts WHERE id=?",x[1]));if(!r)return bad("投稿が見つかりません",404);if(r.author_id!==u.id)return bad("削除権限がありません",403);await run(stmt(env.DB_POSTS,"DELETE FROM posts WHERE id=?",x[1]));await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE post_id=?",x[1]));return json({ok:true});}
+ if(x&&m==="DELETE"){const r=await first(stmt(env.DB_POSTS,"SELECT author_id FROM posts WHERE id=?",x[1]));if(!r)return bad("投稿が見つかりません",404);if(r.author_id!==u.id&&!isSuperAdmin(u))return bad("削除権限がありません",403);await run(stmt(env.DB_POSTS,"DELETE FROM posts WHERE id=?",x[1]));await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE post_id=?",x[1]));return json({ok:true});}
  if(x&&m==="PATCH"){const b=await body(request),r=await first(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE id=?",x[1]));if(!r)return bad("投稿が見つかりません",404);if(r.author_id!==u.id)return bad("編集権限がありません",403);await run(stmt(env.DB_POSTS,"INSERT INTO post_edits(id,post_id,editor_id,body,edited_at) VALUES(?,?,?,?,?)",id(),x[1],u.id,r.body,now()));await run(stmt(env.DB_POSTS,"UPDATE posts SET body=?,updated_at=? WHERE id=?",String(b.text||"").slice(0,10000),now(),x[1]));return json({ok:true});}
  x=p.match(/^\/posts\/([^/]+)\/(like|repost|save)$/);
  if(x&&(m==="PUT"||m==="DELETE")){
@@ -1189,7 +1203,7 @@ async function route(request,env,u,ctx){
   return json({id:cid,postId:x[1],uid:u.id,text:commentText,ts,mine:true},201);
  }
  x=p.match(/^\/comments\/([^/]+)$/);
- if(x&&m==="DELETE"){const c=await first(stmt(env.DB_COMMENTS,"SELECT author_id FROM comments WHERE id=?",x[1]));if(!c)return bad("コメントが見つかりません",404);if(c.author_id!==u.id)return bad("削除権限がありません",403);await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE id=?",x[1]));return json({ok:true});}
+ if(x&&m==="DELETE"){const c=await first(stmt(env.DB_COMMENTS,"SELECT author_id FROM comments WHERE id=?",x[1]));if(!c)return bad("コメントが見つかりません",404);if(c.author_id!==u.id&&!isSuperAdmin(u))return bad("削除権限がありません",403); /* [2026-12-15] スーパー管理者も可 */await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE id=?",x[1]));return json({ok:true});}
  x=p.match(/^\/comments\/([^/]+)\/like$/);
  if(x&&(m==="PUT"||m==="DELETE")){
   const comment=await first(stmt(env.DB_COMMENTS,"SELECT author_id,post_id FROM comments WHERE id=?",x[1]));
@@ -1226,7 +1240,7 @@ async function route(request,env,u,ctx){
  if(x&&m==="DELETE"){
   const story=await first(stmt(env.DB_SOCIAL,"SELECT author_id FROM stories WHERE id=?",x[1]));
   if(!story)return bad("ストーリーが見つかりません",404);
-  if(story.author_id!==u.id)return bad("削除権限がありません",403);
+  if(story.author_id!==u.id&&!isSuperAdmin(u))return bad("削除権限がありません",403); // [2026-12-15] スーパー管理者も可
   await run(stmt(env.DB_LIKES,"DELETE FROM story_reactions WHERE story_id=?",x[1]));
   await run(stmt(env.DB_SOCIAL,"DELETE FROM stories WHERE id=?",x[1]));
   return json({ok:true});
@@ -1711,7 +1725,7 @@ async function route(request,env,u,ctx){
  }
  x=p.match(/^\/conversations\/([^/]+)\/messages\/([^/]+)$/);
  if(x&&m==="PATCH"){const b=await body(request),direct=await first(stmt(env.DB_DM,"SELECT sender_id FROM direct_messages WHERE id=? AND conversation_id=?",x[2],x[1]));if(direct){if(direct.sender_id!==u.id)return bad("自分のメッセージだけ編集できます",403);await run(stmt(env.DB_DM,"UPDATE direct_messages SET body=?,edited_at=? WHERE id=?",String(b.text||"").slice(0,5000),now(),x[2]));return json({ok:true});}const group=await first(stmt(env.DB_GROUP,"SELECT sender_id FROM group_messages WHERE id=? AND group_id=?",x[2],x[1]));if(!group)return bad("メッセージが見つかりません",404);if(group.sender_id!==u.id)return bad("自分のメッセージだけ編集できます",403);await run(stmt(env.DB_GROUP,"UPDATE group_messages SET body=?,edited_at=? WHERE id=?",String(b.text||"").slice(0,5000),now(),x[2]));return json({ok:true});}
- if(x&&m==="DELETE"){const direct=await first(stmt(env.DB_DM,"SELECT sender_id FROM direct_messages WHERE id=? AND conversation_id=?",x[2],x[1]));if(direct){if(direct.sender_id!==u.id)return bad("自分のメッセージだけ削除できます",403);await run(stmt(env.DB_DM,"UPDATE direct_messages SET deleted_at=? WHERE id=?",now(),x[2]));return json({ok:true});}const group=await first(stmt(env.DB_GROUP,"SELECT sender_id FROM group_messages WHERE id=? AND group_id=?",x[2],x[1]));if(!group)return bad("メッセージが見つかりません",404);if(group.sender_id!==u.id)return bad("自分のメッセージだけ削除できます",403);await run(stmt(env.DB_GROUP,"UPDATE group_messages SET deleted_at=? WHERE id=?",now(),x[2]));return json({ok:true});}
+ if(x&&m==="DELETE"){const direct=await first(stmt(env.DB_DM,"SELECT sender_id FROM direct_messages WHERE id=? AND conversation_id=?",x[2],x[1]));if(direct){if(direct.sender_id!==u.id&&!isSuperAdmin(u))return bad("自分のメッセージだけ削除できます",403); /* [2026-12-15] スーパー管理者も可 */await run(stmt(env.DB_DM,"UPDATE direct_messages SET deleted_at=? WHERE id=?",now(),x[2]));return json({ok:true});}const group=await first(stmt(env.DB_GROUP,"SELECT sender_id FROM group_messages WHERE id=? AND group_id=?",x[2],x[1]));if(!group)return bad("メッセージが見つかりません",404);if(group.sender_id!==u.id&&!isSuperAdmin(u))return bad("自分のメッセージだけ削除できます",403); /* [2026-12-15] スーパー管理者も可 */await run(stmt(env.DB_GROUP,"UPDATE group_messages SET deleted_at=? WHERE id=?",now(),x[2]));return json({ok:true});}
  x=p.match(/^\/conversations\/([^/]+)\/messages\/([^/]+)\/reactions$/);
  if(x&&m==="PUT"){
   const b=await body(request),emoji=String(b.emoji||"❤️");
@@ -1793,9 +1807,12 @@ async function route(request,env,u,ctx){
  }
  if(p==="/communities"&&m==="GET"){
   await ensureOfficialCommunity(env,u._accessToken,u.id);
-  const rows=await all(stmt(env.DB_COMMUNITY,"SELECT c.*,m.role_id AS role_id,r.name AS role,r.permissions_json AS role_permissions_json,(SELECT COUNT(*) FROM community_members cm2 WHERE cm2.community_id=c.id) AS member_count FROM communities c JOIN community_members m ON m.community_id=c.id LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.user_id=? ORDER BY c.created_at DESC",u.id));
+  // [2026-12-15 追加] スーパー管理者は参加していないコミュニティも含め全件を owner 相当で見る。
+  const rows=isSuperAdmin(u)
+   ?await all(stmt(env.DB_COMMUNITY,"SELECT c.*,m.role_id AS role_id,r.name AS role,r.permissions_json AS role_permissions_json,(SELECT COUNT(*) FROM community_members cm2 WHERE cm2.community_id=c.id) AS member_count FROM communities c LEFT JOIN community_members m ON m.community_id=c.id AND m.user_id=? LEFT JOIN community_roles r ON r.id=m.role_id ORDER BY c.created_at DESC",u.id))
+   :await all(stmt(env.DB_COMMUNITY,"SELECT c.*,m.role_id AS role_id,r.name AS role,r.permissions_json AS role_permissions_json,(SELECT COUNT(*) FROM community_members cm2 WHERE cm2.community_id=c.id) AS member_count FROM communities c JOIN community_members m ON m.community_id=c.id LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.user_id=? ORDER BY c.created_at DESC",u.id));
   const optedOut=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_opt_outs WHERE community_id=? AND user_id=?",OFFICIAL_COMMUNITY_ID,u.id));
-  const items=rows.map(r=>{let permissions={};try{permissions=JSON.parse(r.role_permissions_json||"{}")}catch{}const settings=parseCommunitySettings(r.settings_json);return{id:r.id,name:r.name,desc:r.description,invite:r.invite_code,role:r.role||"member",roleId:r.role_id||null,permissions:permissions&&typeof permissions==="object"&&!Array.isArray(permissions)?permissions:{},iconImage:cleanPublicUrl(settings.iconImage),members:Number(r.member_count||0),official:String(r.id)===OFFICIAL_COMMUNITY_ID,icon:String(r.id)===OFFICIAL_COMMUNITY_ID?"K":undefined,joinApproval:settings.joinApproval===true,welcomeMessage:String(settings.welcomeMessage||"")}});
+  const items=rows.map(r=>{let permissions={};try{permissions=JSON.parse(r.role_permissions_json||"{}")}catch{}const settings=parseCommunitySettings(r.settings_json);return{id:r.id,name:r.name,desc:r.description,invite:r.invite_code,role:isSuperAdmin(u)?"owner":(r.role||"member"),roleId:r.role_id||null,permissions:isSuperAdmin(u)?{all:true,manageChannels:true,manageMembers:true,manageInvites:true,moderateMessages:true,sendMessages:true,attachFiles:true}:(permissions&&typeof permissions==="object"&&!Array.isArray(permissions)?permissions:{}),superAdmin:isSuperAdmin(u),iconImage:cleanPublicUrl(settings.iconImage),members:Number(r.member_count||0),official:String(r.id)===OFFICIAL_COMMUNITY_ID,icon:String(r.id)===OFFICIAL_COMMUNITY_ID?"K":undefined,joinApproval:settings.joinApproval===true,welcomeMessage:String(settings.welcomeMessage||"")}});
   const available=optedOut?[{id:OFFICIAL_COMMUNITY_ID,name:"KURO SNS 公式コミュニティ",desc:"KURO SNSの公式コミュニティです。お知らせや交流に利用できます。",official:true}]:[];
   return json({items,available});
  }
@@ -1853,7 +1870,7 @@ async function route(request,env,u,ctx){
  x=p.match(/^\/communities\/([^/]+)\/join-requests$/);
  if(x&&m==="GET"){
   const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
-  if(!actor||!["owner","admin"].includes(actor.role))return bad("参加申請を確認する権限がありません",403);
+  if(!isSuperAdmin(u)&&(!actor||!["owner","admin"].includes(actor.role)))return bad("参加申請を確認する権限がありません",403); // [2026-12-15] スーパー管理者も可
   const rows=await all(stmt(env.DB_COMMUNITY,"SELECT id,user_id,created_at FROM community_join_requests WHERE community_id=? AND status='pending' ORDER BY created_at ASC",x[1]));
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.user_id));
   return json(rows.map(row=>{const profile=profiles.get(String(row.user_id)),person=profile?profileFromRow(profile):null;return{id:row.id,userId:row.user_id,name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||"",createdAt:row.created_at}}));
@@ -1861,7 +1878,7 @@ async function route(request,env,u,ctx){
  x=p.match(/^\/communities\/([^/]+)\/join-requests\/([^/]+)$/);
  if(x&&m==="POST"){
   const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
-  if(!actor||!["owner","admin"].includes(actor.role))return bad("参加申請を処理する権限がありません",403);
+  if(!isSuperAdmin(u)&&(!actor||!["owner","admin"].includes(actor.role)))return bad("参加申請を処理する権限がありません",403); // [2026-12-15] スーパー管理者も可
   const b=await body(request),action=String(b.action||"");
   if(!["approve","reject"].includes(action))return bad("操作が正しくありません");
   const requestRow=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_join_requests WHERE id=? AND community_id=? AND status='pending'",x[2],x[1]));
@@ -1881,7 +1898,7 @@ async function route(request,env,u,ctx){
  x=p.match(/^\/communities\/([^/]+)$/);
  if(x&&m==="PATCH"){
   const b=await body(request),member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
-  if(!member||!["owner","admin"].includes(member.name))return bad("コミュニティ編集権限がありません",403);
+  if(!isSuperAdmin(u)&&(!member||!["owner","admin"].includes(member.name)))return bad("コミュニティ編集権限がありません",403); // [2026-12-15] スーパー管理者も可
   const current=await first(stmt(env.DB_COMMUNITY,"SELECT name,description,settings_json FROM communities WHERE id=?",x[1]));
   if(!current)return bad("コミュニティが見つかりません",404);
   const nextName=b.name?String(b.name).trim().slice(0,60):String(current.name||""),description=b.desc!=null?String(b.desc).slice(0,500):String(current.description||"");
@@ -1893,7 +1910,7 @@ async function route(request,env,u,ctx){
   if(nextName!==String(current.name||""))await appendCommunitySystemEvent(env,x[1],u.id,{type:"community_renamed",actorName:u.name,oldName:current.name,newName:nextName,text:u.name+"さんがコミュニティ名を「"+current.name+"」から「"+nextName+"」に変更しました"});
   return json({ok:true,iconImage:settings.iconImage||"",joinApproval:settings.joinApproval===true,welcomeMessage:String(settings.welcomeMessage||"")});
  }
-  if(x&&m==="DELETE"){if(String(x[1])===OFFICIAL_COMMUNITY_ID)return bad("公式コミュニティは削除できません",403);const community=await first(stmt(env.DB_COMMUNITY,"SELECT owner_id FROM communities WHERE id=?",x[1]));if(!community)return bad("コミュニティが見つかりません",404);if(community.owner_id!==u.id)return bad("削除できるのはオーナーだけです",403);const channels=await all(stmt(env.DB_COMMUNITY,"SELECT id FROM community_channels WHERE community_id=?",x[1]));for(const channel of channels)await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE channel_id=?",channel.id));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_channels WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_members WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_roles WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_invites WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_member_invites WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_bans WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM communities WHERE id=?",x[1]));return json({ok:true});}
+  if(x&&m==="DELETE"){if(String(x[1])===OFFICIAL_COMMUNITY_ID)return bad("公式コミュニティは削除できません",403);const community=await first(stmt(env.DB_COMMUNITY,"SELECT owner_id FROM communities WHERE id=?",x[1]));if(!community)return bad("コミュニティが見つかりません",404);if(community.owner_id!==u.id&&!isSuperAdmin(u))return bad("削除できるのはオーナーだけです",403); /* [2026-12-15] スーパー管理者も可（公式コミュニティは従来通り削除不可） */const channels=await all(stmt(env.DB_COMMUNITY,"SELECT id FROM community_channels WHERE community_id=?",x[1]));for(const channel of channels)await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE channel_id=?",channel.id));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_channels WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_members WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_roles WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_invites WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_member_invites WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_bans WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM communities WHERE id=?",x[1]));return json({ok:true});}
  x=p.match(/^\/communities\/([^/]+)\/leave$/);
  if(x&&m==="POST"){
   const communityId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",communityId,u.id));
@@ -1928,7 +1945,7 @@ async function route(request,env,u,ctx){
  x=p.match(/^\/communities\/([^/]+)\/invite$/);
  if(x&&m==="POST"){
   const member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
-  if(!member||(!["owner","admin"].includes(member.name)&&!communityRoleAllows(member,"manageInvites")))return bad("招待コードの管理権限がありません",403);
+  if(!isSuperAdmin(u)&&(!member||(!["owner","admin"].includes(member.name)&&!communityRoleAllows(member,"manageInvites"))))return bad("招待コードの管理権限がありません",403); // [2026-12-15] スーパー管理者も可
   const code="KURO-"+crypto.randomUUID().slice(0,8).toUpperCase();
   await run(stmt(env.DB_COMMUNITY,"UPDATE communities SET invite_code=?,updated_at=? WHERE id=?",code,now(),x[1]));
   await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_invites(code,community_id,created_by,created_at) VALUES(?,?,?,?)",code,x[1],u.id,now()));
@@ -1938,7 +1955,7 @@ async function route(request,env,u,ctx){
  if(x&&m==="POST"){
   const communityId=x[1],actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",communityId,u.id));
   let permissions={};try{permissions=JSON.parse(actor?.permissions_json||"{}")}catch{}
-  if(!actor||(!["owner","admin"].includes(actor.name)&&permissions.all!==true&&permissions.manageInvites!==true))return bad("メンバーを招待する権限がありません",403);
+  if(!isSuperAdmin(u)&&(!actor||(!["owner","admin"].includes(actor.name)&&permissions.all!==true&&permissions.manageInvites!==true)))return bad("メンバーを招待する権限がありません",403); // [2026-12-15] スーパー管理者も可
   if(!env.DB_DM)return bad("DMデータベースに接続できません",503);
   const community=await first(stmt(env.DB_COMMUNITY,"SELECT id,name FROM communities WHERE id=?",communityId));
   if(!community)return bad("コミュニティが見つかりません",404);
@@ -2050,7 +2067,7 @@ async function route(request,env,u,ctx){
  x=p.match(/^\/communities\/([^/]+)\/members\/([^/]+)$/);
  if(x&&m==="PUT"){
   const adminId=String(x[1])===OFFICIAL_COMMUNITY_ID?await resolveOfficialCommunityAdminId(env,u._accessToken):"",b=await body(request),actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
-  if(!actor||!["owner","admin"].includes(actor.name))return bad("ロールを変更する権限がありません",403);
+  if(!isSuperAdmin(u)&&(!actor||!["owner","admin"].includes(actor.name)))return bad("ロールを変更する権限がありません",403); // [2026-12-15] スーパー管理者も可
   const target=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],x[2]));
   if(!target)return bad("メンバーが見つかりません",404);
   const requestedRoleId=String(b.roleId||""),requestedRole=String(b.role||"member");
@@ -2058,27 +2075,27 @@ async function route(request,env,u,ctx){
   const role=roleById||await first(stmt(env.DB_COMMUNITY,"SELECT id,name FROM community_roles WHERE community_id=? AND name=?",x[1],requestedRole));
   if(!role)return bad("ロールが見つかりません",404);
   if(target.name==="owner"||role.name==="owner")return bad("オーナーの役割はこの操作では変更できません",403);
-  if(actor.name!=="owner"&&(target.name==="admin"||role.name==="admin"))return bad("管理者ロールの変更はオーナーのみ可能です",403);
+  if(!isSuperAdmin(u)&&actor?.name!=="owner"&&(target.name==="admin"||role.name==="admin"))return bad("管理者ロールの変更はオーナーのみ可能です",403); // [2026-12-15] スーパー管理者も可
   if(String(x[1])===OFFICIAL_COMMUNITY_ID){if(String(x[2])===adminId&&role.name!=="admin")return bad("公式管理者の権限は変更できません",403);if(role.name==="admin"&&String(x[2])!==adminId)return bad("公式管理者は指定されたアカウントに限定されています",403);}
   await run(stmt(env.DB_COMMUNITY,"UPDATE community_members SET role_id=? WHERE community_id=? AND user_id=?",role.id,x[1],x[2]));
   await appendCommunitySystemEvent(env,x[1],u.id,{type:"member_role_changed",actorName:u.name,targetId:x[2],text:u.name+"さんがメンバーの役職を変更しました"});
   return json({ok:true,role:role.name,roleId:role.id});
  }
- if(x&&m==="DELETE"){const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id)),target=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],x[2]));if(!actor||!target||x[2]===u.id||(!["owner","admin","moderator"].includes(actor.name)&&!communityRoleAllows(actor,"manageMembers")))return bad("メンバーを退出させる権限がありません",403);if(actor.name!=="owner"&&target.name!=="member")return bad("同等以上のロールは退出させられません",403);await appendCommunitySystemEvent(env,x[1],u.id,{type:url.searchParams.get("ban")==="1"?"member_banned":"member_removed",actorName:u.name,targetId:x[2],text:u.name+"さんがコミュニティのメンバーを"+(url.searchParams.get("ban")==="1"?"BANしました":"削除しました")});await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_members WHERE community_id=? AND user_id=?",x[1],x[2]));if(url.searchParams.get("ban")==="1")await run(stmt(env.DB_COMMUNITY,"INSERT OR REPLACE INTO community_bans(community_id,user_id,actor_id,created_at) VALUES(?,?,?,?)",x[1],x[2],u.id,now()));return json({ok:true});}
+ if(x&&m==="DELETE"){const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id)),target=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],x[2]));if(!target||x[2]===u.id||(!isSuperAdmin(u)&&(!actor||(!["owner","admin","moderator"].includes(actor.name)&&!communityRoleAllows(actor,"manageMembers")))))return bad("メンバーを退出させる権限がありません",403);if(target.name==="owner")return bad("オーナーは退出させられません",403);if(!isSuperAdmin(u)&&actor?.name!=="owner"&&target.name!=="member")return bad("同等以上のロールは退出させられません",403); /* [2026-12-15] スーパー管理者も可（オーナー本人は保護） */await appendCommunitySystemEvent(env,x[1],u.id,{type:url.searchParams.get("ban")==="1"?"member_banned":"member_removed",actorName:u.name,targetId:x[2],text:u.name+"さんがコミュニティのメンバーを"+(url.searchParams.get("ban")==="1"?"BANしました":"削除しました")});await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_members WHERE community_id=? AND user_id=?",x[1],x[2]));if(url.searchParams.get("ban")==="1")await run(stmt(env.DB_COMMUNITY,"INSERT OR REPLACE INTO community_bans(community_id,user_id,actor_id,created_at) VALUES(?,?,?,?)",x[1],x[2],u.id,now()));return json({ok:true});}
  x=p.match(/^\/communities\/([^/]+)\/bans$/);
  if(x&&m==="GET"){
   const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
-  if(!actor||(!["owner","admin","moderator"].includes(actor.name)&&!communityRoleAllows(actor,"manageMembers")))return bad("BAN一覧を表示する権限がありません",403);
+  if(!isSuperAdmin(u)&&(!actor||(!["owner","admin","moderator"].includes(actor.name)&&!communityRoleAllows(actor,"manageMembers"))))return bad("BAN一覧を表示する権限がありません",403); // [2026-12-15] スーパー管理者も可
   const rows=await all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_bans WHERE community_id=? ORDER BY created_at DESC",x[1]));
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.user_id));
   return json(rows.map(row=>{const profileRow=profiles.get(String(row.user_id)),person=profileRow?profileFromRow(profileRow):null;return{id:row.user_id,name:person?.name||(row.user_id===u.id?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||""};}));
  }
  x=p.match(/^\/communities\/([^/]+)\/bans\/([^/]+)$/);
- if(x&&m==="DELETE"){const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));if(!actor||(!["owner","admin","moderator"].includes(actor.name)&&!communityRoleAllows(actor,"manageMembers")))return bad("BAN解除権限がありません",403);await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_bans WHERE community_id=? AND user_id=?",x[1],x[2]));return json({ok:true});}
+ if(x&&m==="DELETE"){const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));if(!isSuperAdmin(u)&&(!actor||(!["owner","admin","moderator"].includes(actor.name)&&!communityRoleAllows(actor,"manageMembers"))))return bad("BAN解除権限がありません",403); /* [2026-12-15] スーパー管理者も可 */await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_bans WHERE community_id=? AND user_id=?",x[1],x[2]));return json({ok:true});}
  x=p.match(/^\/communities\/([^/]+)\/channels$/);
  if(x&&m==="GET"){
   const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",x[1],u.id));
-  if(!member)return bad("コミュニティに参加していません",403);
+  if(!member&&!isSuperAdmin(u))return bad("コミュニティに参加していません",403); // [2026-12-15] スーパー管理者は未参加でも閲覧可
   const rows=await all(stmt(env.DB_COMMUNITY,"SELECT * FROM community_channels WHERE community_id=? ORDER BY position",x[1]));
   const items=[];
   for(const channel of rows){
@@ -2088,17 +2105,17 @@ async function route(request,env,u,ctx){
   }
   return json(items);
  }
- if(x&&m==="POST"){const b=await body(request),member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));if(!member||(!["owner","admin"].includes(member.role)&&!communityRoleAllows(member,"manageChannels")))return bad("チャンネルを管理できる権限がありません",403);const chid=id(),ts=now();await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_channels(id,community_id,name,position,created_at) VALUES(?,?,?,?,?)",chid,x[1],String(b.name||"新しいチャンネル").slice(0,50),Date.now(),ts));return json({id:chid,name:b.name,topic:""},201);}
+ if(x&&m==="POST"){const b=await body(request),member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));if(!isSuperAdmin(u)&&(!member||(!["owner","admin"].includes(member.role)&&!communityRoleAllows(member,"manageChannels"))))return bad("チャンネルを管理できる権限がありません",403); /* [2026-12-15] スーパー管理者も可 */const chid=id(),ts=now();await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_channels(id,community_id,name,position,created_at) VALUES(?,?,?,?,?)",chid,x[1],String(b.name||"新しいチャンネル").slice(0,50),Date.now(),ts));return json({id:chid,name:b.name,topic:""},201);}
  x=p.match(/^\/communities\/([^/]+)\/roles$/);
  if(x&&m==="GET"){
   const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",x[1],u.id));
-  if(!member)return bad("コミュニティに参加していません",403);
+  if(!member&&!isSuperAdmin(u))return bad("コミュニティに参加していません",403); // [2026-12-15] スーパー管理者は未参加でも閲覧可
   const rows=await all(stmt(env.DB_COMMUNITY,"SELECT id,name,display_name,color,permissions_json,position,is_default FROM community_roles WHERE community_id=? ORDER BY position DESC,name ASC",x[1]));
   return json(rows.map(role=>{let permissions={};try{permissions=JSON.parse(role.permissions_json||"{}")}catch{}return{id:role.id,name:role.name,displayName:role.display_name||null,color:role.color||"#777777",permissions:permissions&&typeof permissions==="object"&&!Array.isArray(permissions)?permissions:{},position:Number(role.position||0),isDefault:Number(role.is_default)===1,isBuiltIn:["owner","admin","moderator","member"].includes(String(role.name))}}));
  }
  if(x&&m==="POST"){
   const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
-  if(!actor||!["owner","admin"].includes(actor.name))return bad("ロールを管理できるのはオーナーまたは管理者だけです",403);
+  if(!isSuperAdmin(u)&&(!actor||!["owner","admin"].includes(actor.name)))return bad("ロールを管理できるのはオーナーまたは管理者だけです",403); // [2026-12-15] スーパー管理者も可
   const b=await body(request),name=String(b.name||"").trim().slice(0,24),color=String(b.color||"#64748b");
   if(!name)return bad("ロール名を入力してください",400);
   if(["owner","admin","moderator","member"].includes(name.toLowerCase()))return bad("この名前は標準ロールに使用されています",409);
@@ -2116,7 +2133,7 @@ async function route(request,env,u,ctx){
  x=p.match(/^\/communities\/([^/]+)\/roles\/([^/]+)$/);
  if(x&&m==="PATCH"){
   const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
-  if(!actor||!["owner","admin"].includes(actor.name))return bad("ロールを管理できるのはオーナーまたは管理者だけです",403);
+  if(!isSuperAdmin(u)&&(!actor||!["owner","admin"].includes(actor.name)))return bad("ロールを管理できるのはオーナーまたは管理者だけです",403); // [2026-12-15] スーパー管理者も可
   const current=await first(stmt(env.DB_COMMUNITY,"SELECT id,name,display_name,color,permissions_json,position,is_default FROM community_roles WHERE community_id=? AND id=?",x[1],x[2]));
   if(!current)return bad("ロールが見つかりません",404);
   const b=await body(request),builtIn=["owner","admin","moderator","member"].includes(String(current.name));
@@ -2149,7 +2166,7 @@ async function route(request,env,u,ctx){
  }
  if(x&&m==="DELETE"){
   const actor=await first(stmt(env.DB_COMMUNITY,"SELECT r.name FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));
-  if(!actor||!["owner","admin"].includes(actor.name))return bad("ロールを管理できるのはオーナーまたは管理者だけです",403);
+  if(!isSuperAdmin(u)&&(!actor||!["owner","admin"].includes(actor.name)))return bad("ロールを管理できるのはオーナーまたは管理者だけです",403); // [2026-12-15] スーパー管理者も可
   const role=await first(stmt(env.DB_COMMUNITY,"SELECT id,name,is_default FROM community_roles WHERE community_id=? AND id=?",x[1],x[2]));
   if(!role)return bad("ロールが見つかりません",404);
   if(Number(role.is_default)===1||["owner","admin","moderator","member"].includes(String(role.name)))return bad("標準ロールは削除できません",403);
@@ -2168,7 +2185,7 @@ async function route(request,env,u,ctx){
   x=p.match(/^\/communities\/([^/]+)\/messages$/);
  if(x&&m==="GET"){
   const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",x[1],u.id));
-  if(!member)return bad("権限がありません",403);
+  if(!member&&!isSuperAdmin(u))return bad("権限がありません",403); // [2026-12-15] スーパー管理者は未参加でも閲覧可
   const rows=await all(stmt(env.DB_COMMUNITY,"SELECT * FROM community_messages WHERE channel_id=? AND deleted_at IS NULL ORDER BY created_at ASC LIMIT 200",url.searchParams.get("channel")||""));
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.author_id));
   return json(rows.map(row=>{const profileRow=profiles.get(String(row.author_id)),person=profileRow?profileFromRow(profileRow):null;return{id:row.id,uid:row.author_id,name:person?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,ts:row.created_at,mine:row.author_id===u.id};}));
@@ -2176,7 +2193,7 @@ async function route(request,env,u,ctx){
   x=p.match(/^\/channels\/([^/]+)\/settings$/);
  if(x&&m==="PATCH"){
   const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_channels c JOIN community_members m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?",x[1],u.id));
-  if(!member)return bad("チャンネルに参加していません",403);
+  if(!member&&!isSuperAdmin(u))return bad("チャンネルに参加していません",403); // [2026-12-15] スーパー管理者は未参加でも可
   const b=await body(request),muted=b.muted===true||b.muted===1,ts=now();
   await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_channel_settings(channel_id,user_id,muted,updated_at) VALUES(?,?,?,?) ON CONFLICT(channel_id,user_id) DO UPDATE SET muted=excluded.muted,updated_at=excluded.updated_at",x[1],u.id,muted?1:0,ts));
   return json({ok:true,muted});
@@ -2184,7 +2201,7 @@ async function route(request,env,u,ctx){
  x=p.match(/^\/channels\/([^/]+)\/read$/);
  if(x&&m==="POST"){
   const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_channels c JOIN community_members m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?",x[1],u.id));
-  if(!member)return bad("チャンネルに参加していません",403);
+  if(!member&&!isSuperAdmin(u))return bad("チャンネルに参加していません",403); // [2026-12-15] スーパー管理者は未参加でも可
   const ts=now();
   await run(stmt(env.DB_COMMUNITY,"INSERT OR IGNORE INTO community_message_reads(message_id,user_id,read_at) SELECT id,?,? FROM community_messages WHERE channel_id=? AND author_id<>? AND deleted_at IS NULL AND created_at<=?",u.id,ts,x[1],u.id,ts));
   await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_channel_settings(channel_id,user_id,muted,last_read_at,updated_at) VALUES(?,?,0,?,?) ON CONFLICT(channel_id,user_id) DO UPDATE SET last_read_at=excluded.last_read_at,updated_at=excluded.updated_at",x[1],u.id,ts,ts));
@@ -2193,7 +2210,7 @@ async function route(request,env,u,ctx){
  x=p.match(/^\/channels\/([^/]+)\/pins$/);
  if(x&&m==="GET"){
   const member=await first(stmt(env.DB_COMMUNITY,"SELECT c.community_id FROM community_channels c JOIN community_members m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?",x[1],u.id));
-  if(!member)return bad("チャンネルに参加していません",403);
+  if(!member&&!isSuperAdmin(u))return bad("チャンネルに参加していません",403); // [2026-12-15] スーパー管理者は未参加でも可
   const rows=await all(stmt(env.DB_COMMUNITY,"SELECT p.message_id,p.pinned_by,p.created_at,m.body,m.media_json,m.author_id,m.created_at AS message_created_at FROM community_pins p JOIN community_messages m ON m.id=p.message_id WHERE p.channel_id=? AND m.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 50",x[1]));
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.author_id));
   return json({items:rows.map(row=>{const profile=profiles.get(String(row.author_id)),person=profile?profileFromRow(profile):null;let media=[];try{media=JSON.parse(row.media_json||"[]")}catch{}return{id:row.message_id,text:row.body,media,img:media[0]?.url||media[0]||"",name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||"",pinnedBy:row.pinned_by,createdAt:row.created_at,messageCreatedAt:row.message_created_at}})});
@@ -2201,7 +2218,7 @@ async function route(request,env,u,ctx){
  x=p.match(/^\/channels\/([^/]+)\/pins$/);
  if(x&&m==="POST"){
   const member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role,r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));
-  if(!member||!["owner","admin"].includes(member.role))return bad("メッセージを固定できるのは管理者のみです",403);
+  if(!isSuperAdmin(u)&&(!member||!["owner","admin"].includes(member.role)))return bad("メッセージを固定できるのは管理者のみです",403); // [2026-12-15] スーパー管理者も可
   const b=await body(request),message=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_messages WHERE id=? AND channel_id=? AND deleted_at IS NULL",String(b.messageId||""),x[1]));
   if(!message)return bad("固定するメッセージが見つかりません",404);
   await run(stmt(env.DB_COMMUNITY,"INSERT OR IGNORE INTO community_pins(channel_id,message_id,pinned_by,created_at) VALUES(?,?,?,?)",x[1],message.id,u.id,now()));
@@ -2210,14 +2227,14 @@ async function route(request,env,u,ctx){
  x=p.match(/^\/channels\/([^/]+)\/pins\/([^/]+)$/);
  if(x&&m==="DELETE"){
   const member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role,r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));
-  if(!member||!["owner","admin"].includes(member.role))return bad("メッセージを固定できるのは管理者のみです",403);
+  if(!isSuperAdmin(u)&&(!member||!["owner","admin"].includes(member.role)))return bad("メッセージを固定できるのは管理者のみです",403); // [2026-12-15] スーパー管理者も可
   await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_pins WHERE channel_id=? AND message_id=?",x[1],x[2]));
   return json({ok:true});
  }
 x=p.match(/^\/channels\/([^/]+)\/messages$/);
  if(x&&m==="GET"){
   const channelId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT cm.community_id,cr.permissions_json FROM community_channels cc JOIN community_members cm ON cm.community_id=cc.community_id LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=? AND cm.user_id=?",channelId,u.id));
-  if(!member)return bad("チャンネルに参加していません",403);
+  if(!member&&!isSuperAdmin(u))return bad("チャンネルに参加していません",403); // [2026-12-15] スーパー管理者は未参加でも可
   const limit=Math.min(60,Math.max(1,Number(url.searchParams.get("limit")||40)));
   const before=String(url.searchParams.get("before")||""),beforeId=String(url.searchParams.get("beforeId")||"");
   const after=String(url.searchParams.get("after")||""),afterId=String(url.searchParams.get("afterId")||"");
@@ -2269,9 +2286,9 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
  }
  if(x&&m==="POST"){
   const channelId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT cm.community_id,cr.permissions_json,cc.name AS channel_name FROM community_channels cc JOIN community_members cm ON cm.community_id=cc.community_id LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=? AND cm.user_id=?",channelId,u.id));
-  if(!member)return bad("チャンネルに参加していません",403);
-  const perms=JSON.parse(member.permissions_json||"{}");
-  if(perms.sendMessages===false)return bad("送信権限がありません",403);
+  if(!member&&!isSuperAdmin(u))return bad("チャンネルに参加していません",403); // [2026-12-15] スーパー管理者は未参加でも可
+  const perms=JSON.parse(member?.permissions_json||"{}");
+  if(perms.sendMessages===false&&!isSuperAdmin(u))return bad("送信権限がありません",403);
   const b=await body(request),mid=clientMessageId(b.clientId),ts=now(),messageText=String(b.text||"").slice(0,5000),media=normalizeChatMedia(b);
   const replyInfo=b.replyTo&&typeof b.replyTo==="object"?b.replyTo:null,replyId=replyInfo?String(replyInfo.id||""):String(b.replyTo||"");
   const sticker=await normalizeSticker(b.sticker,env);
@@ -2296,11 +2313,11 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   return json({id:mid,uid:u.id,name:u.name,handle:u.handle,text:messageText,img:media[0]?.url||media[0]||"",media,ts,mine:true,replyTo:replyInfo,forwardedFrom:payload.forwardedFrom,sticker:payload.sticker},201);
  }
  x=p.match(/^\/channels\/([^/]+)$/);
- if(x&&m==="PATCH"){const b=await body(request),member=await first(stmt(env.DB_COMMUNITY,"SELECT c.community_id,r.name AS role,r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));if(!member||(!["owner","admin"].includes(member.role)&&!communityRoleAllows(member,"manageChannels")))return bad("チャンネルを管理できる権限がありません",403);await run(stmt(env.DB_COMMUNITY,"UPDATE community_channels SET name=COALESCE(?,name),topic=COALESCE(?,topic) WHERE id=?",b.name?String(b.name).slice(0,50):null,b.topic!=null?String(b.topic).slice(0,200):null,x[1]));return json({ok:true});}
- if(x&&m==="DELETE"){const member=await first(stmt(env.DB_COMMUNITY,"SELECT c.community_id,r.name AS role,r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));if(!member||(!["owner","admin"].includes(member.role)&&!communityRoleAllows(member,"manageChannels")))return bad("チャンネルを管理できる権限がありません",403);const count=await first(stmt(env.DB_COMMUNITY,"SELECT COUNT(*) AS n FROM community_channels WHERE community_id=?",member.community_id));if(count.n<=1)return bad("最後のチャンネルは削除できません",409);await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE channel_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_channels WHERE id=?",x[1]));return json({ok:true});}
+ if(x&&m==="PATCH"){const b=await body(request),member=await first(stmt(env.DB_COMMUNITY,"SELECT c.community_id,r.name AS role,r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));if(!isSuperAdmin(u)&&(!member||(!["owner","admin"].includes(member.role)&&!communityRoleAllows(member,"manageChannels"))))return bad("チャンネルを管理できる権限がありません",403); /* [2026-12-15] スーパー管理者も可 */await run(stmt(env.DB_COMMUNITY,"UPDATE community_channels SET name=COALESCE(?,name),topic=COALESCE(?,topic) WHERE id=?",b.name?String(b.name).slice(0,50):null,b.topic!=null?String(b.topic).slice(0,200):null,x[1]));return json({ok:true});}
+ if(x&&m==="DELETE"){const member=await first(stmt(env.DB_COMMUNITY,"SELECT c.community_id,r.name AS role,r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));if(!isSuperAdmin(u)&&(!member||(!["owner","admin"].includes(member.role)&&!communityRoleAllows(member,"manageChannels"))))return bad("チャンネルを管理できる権限がありません",403); /* [2026-12-15] スーパー管理者も可 */const count=await first(stmt(env.DB_COMMUNITY,"SELECT COUNT(*) AS n FROM community_channels WHERE community_id=?",member.community_id));if(count.n<=1)return bad("最後のチャンネルは削除できません",409);await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE channel_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_channels WHERE id=?",x[1]));return json({ok:true});}
  x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)$/);
- if(x&&m==="PATCH"){const b=await body(request),message=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_messages WHERE id=? AND channel_id=?",x[2],x[1]));if(!message)return bad("メッセージが見つかりません",404);const member=await first(stmt(env.DB_COMMUNITY,"SELECT r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));const perms=JSON.parse(member?.permissions_json||"{}");if(message.author_id!==u.id&&!perms.all&&!perms.moderateMessages)return bad("編集権限がありません",403);await run(stmt(env.DB_COMMUNITY,"UPDATE community_messages SET body=?,edited_at=? WHERE id=?",String(b.text||"").slice(0,5000),now(),x[2]));return json({ok:true});}
- if(x&&m==="DELETE"){const message=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_messages WHERE id=? AND channel_id=?",x[2],x[1]));if(!message)return bad("メッセージが見つかりません",404);const member=await first(stmt(env.DB_COMMUNITY,"SELECT r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));const perms=JSON.parse(member?.permissions_json||"{}");if(message.author_id!==u.id&&!perms.all&&!perms.moderateMessages)return bad("削除権限がありません",403);await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE id=?",x[2]));return json({ok:true});}
+ if(x&&m==="PATCH"){const b=await body(request),message=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_messages WHERE id=? AND channel_id=?",x[2],x[1]));if(!message)return bad("メッセージが見つかりません",404);const member=await first(stmt(env.DB_COMMUNITY,"SELECT r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));const perms=JSON.parse(member?.permissions_json||"{}");if(message.author_id!==u.id&&!perms.all&&!perms.moderateMessages&&!isSuperAdmin(u))return bad("編集権限がありません",403); /* [2026-12-15] スーパー管理者も可 */await run(stmt(env.DB_COMMUNITY,"UPDATE community_messages SET body=?,edited_at=? WHERE id=?",String(b.text||"").slice(0,5000),now(),x[2]));return json({ok:true});}
+ if(x&&m==="DELETE"){const message=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_messages WHERE id=? AND channel_id=?",x[2],x[1]));if(!message)return bad("メッセージが見つかりません",404);const member=await first(stmt(env.DB_COMMUNITY,"SELECT r.permissions_json FROM community_channels c JOIN community_members m ON m.community_id=c.community_id LEFT JOIN community_roles r ON r.id=m.role_id WHERE c.id=? AND m.user_id=?",x[1],u.id));const perms=JSON.parse(member?.permissions_json||"{}");if(message.author_id!==u.id&&!perms.all&&!perms.moderateMessages&&!isSuperAdmin(u))return bad("削除権限がありません",403); /* [2026-12-15] スーパー管理者も可 */await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE id=?",x[2]));return json({ok:true});}
  x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/reactions$/);
  if(x&&m==="PUT"){
   const message=await first(stmt(env.DB_COMMUNITY,"SELECT m.author_id,c.community_id,c.id AS channel_id FROM community_messages m JOIN community_channels c ON c.id=m.channel_id JOIN community_members cm ON cm.community_id=c.community_id AND cm.user_id=? WHERE m.id=? AND m.channel_id=? AND m.deleted_at IS NULL",u.id,x[2],x[1]));
@@ -2317,8 +2334,8 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
  x=p.match(/^\/communities\/([^/]+)\/polls$/);
  if(x&&m==="POST"){
   const b=await body(request),channelId=String(b.channelId||""),member=await first(stmt(env.DB_COMMUNITY,"SELECT cc.id,cc.name,cm.community_id,cr.permissions_json FROM community_channels cc JOIN community_members cm ON cm.community_id=cc.community_id LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=? AND cc.community_id=? AND cm.user_id=?",channelId,x[1],u.id));
-  if(!member)return bad("チャンネルを選択してください",403);
-  const perms=JSON.parse(member.permissions_json||"{}");if(perms.sendMessages===false)return bad("投票を作成する権限がありません",403);
+  if(!member&&!isSuperAdmin(u))return bad("チャンネルを選択してください",403); // [2026-12-15] スーパー管理者は未参加でも可
+  const perms=JSON.parse(member?.permissions_json||"{}");if(perms.sendMessages===false&&!isSuperAdmin(u))return bad("投票を作成する権限がありません",403);
   const question=String(b.question||"").trim().slice(0,240),options=[...new Set((Array.isArray(b.options)?b.options:[]).map(value=>String(value||"").trim().slice(0,100)).filter(Boolean))].slice(0,8);
   if(!question||options.length<2)return bad("質問と2つ以上の選択肢を入力してください",400);
   const pollId=id(),messageId=id(),ts=now(),endsAt=Number(b.endsAt)||null;
@@ -2345,8 +2362,8 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
  x=p.match(/^\/communities\/([^/]+)\/events$/);
  if(x&&m==="POST"){
   const b=await body(request),channelId=String(b.channelId||""),member=await first(stmt(env.DB_COMMUNITY,"SELECT cc.id,cc.name,cm.community_id,cr.permissions_json FROM community_channels cc JOIN community_members cm ON cm.community_id=cc.community_id LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=? AND cc.community_id=? AND cm.user_id=?",channelId,x[1],u.id));
-  if(!member)return bad("チャンネルを選択してください",403);
-  const perms=JSON.parse(member.permissions_json||"{}");if(perms.sendMessages===false)return bad("イベントを作成する権限がありません",403);
+  if(!member&&!isSuperAdmin(u))return bad("チャンネルを選択してください",403); // [2026-12-15] スーパー管理者は未参加でも可
+  const perms=JSON.parse(member?.permissions_json||"{}");if(perms.sendMessages===false&&!isSuperAdmin(u))return bad("イベントを作成する権限がありません",403);
   const title=String(b.title||"").trim().slice(0,120),description=String(b.description||"").trim().slice(0,1000),location=String(b.location||"").trim().slice(0,180),startsAt=Number(b.startsAt);
   if(!title||!Number.isFinite(startsAt)||startsAt<=0)return bad("イベント名と開催日時を入力してください",400);
   const eventId=id(),messageId=id(),ts=now(),endsAt=Number(b.endsAt)||null;
@@ -2369,7 +2386,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
  x=p.match(/^\/communities\/([^/]+)\/search$/);
  if(x&&m==="GET"){
   const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",x[1],u.id));
-  if(!member)return bad("コミュニティに参加していません",403);
+  if(!member&&!isSuperAdmin(u))return bad("コミュニティに参加していません",403); // [2026-12-15] スーパー管理者は未参加でも閲覧可
   const q="%"+String(url.searchParams.get("q")||"").slice(0,100)+"%";
   const rows=await all(stmt(env.DB_COMMUNITY,"SELECT m.*,c.name AS channel_name FROM community_messages m JOIN community_channels c ON c.id=m.channel_id WHERE c.community_id=? AND m.body LIKE ? AND m.deleted_at IS NULL ORDER BY m.created_at DESC LIMIT 50",x[1],q));
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.author_id));
@@ -2525,7 +2542,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.blocked_id));
   return json(rows.map(row=>{const person=profiles.get(String(row.blocked_id));const data=person?profileFromRow(person):null;return{id:row.blocked_id,name:data?.name||"ユーザー",handle:data?.handle||"",avatar:data?.avatar||"",bio:data?.bio||""};}));
  }
- if(p==="/reports"&&m==="GET"){const rows=await all(stmt(env.DB_SOCIAL,"SELECT * FROM reports WHERE reporter_id=? ORDER BY created_at DESC LIMIT 100",u.id));return json(rows);}
+ if(p==="/reports"&&m==="GET"){const rows=isSuperAdmin(u)?await all(stmt(env.DB_SOCIAL,"SELECT * FROM reports ORDER BY created_at DESC LIMIT 100")):await all(stmt(env.DB_SOCIAL,"SELECT * FROM reports WHERE reporter_id=? ORDER BY created_at DESC LIMIT 100",u.id));return json(rows);} // [2026-12-15] スーパー管理者は通報を全件閲覧可
  x=p.match(/^\/users\/([^/]+)\/block$/);
  if(x&&(m==="PUT"||m==="DELETE")){if(m==="PUT")await run(stmt(env.DB_SOCIAL,"INSERT OR IGNORE INTO blocks(blocker_id,blocked_id,created_at) VALUES(?,?,?)",u.id,x[1],now()));else await run(stmt(env.DB_SOCIAL,"DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?",u.id,x[1]));return json({ok:true});}
  if(p==="/reports"&&m==="POST"){const b=await body(request);await run(stmt(env.DB_SOCIAL,"INSERT INTO reports(id,reporter_id,target_type,target_id,reason,created_at) VALUES(?,?,?,?,?,?)",id(),u.id,String(b.type||"post"),String(b.id||""),String(b.reason||"その他").slice(0,500),now()));return json({ok:true},201);}

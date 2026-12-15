@@ -97,7 +97,7 @@ test("members receive server-managed community role IDs and effective permission
 });
 
 test("community settings and channel management are restricted to owners, admins and explicitly permitted channel managers", () => {
-  assert.match(html, /const canManageCommunity=c=>!!c&&\(c\.role==='owner'\|\|c\.role==='admin'\)/);
+  assert.match(html, /const canManageCommunity=c=>!!c&&\(\(typeof ME!=='undefined'&&ME&&ME\.superAdmin\)\|\|c\.role==='owner'\|\|c\.role==='admin'\)/); // [2026-12-15] スーパー管理者も可
   assert.match(html, /function canManageChannels\(community\)\{return isAdmin\(community\)&&hasCommunityPermission\(community,'manageChannels'\)\}/);
   assert.match(html, /function openCommSettings\(\)\{[\s\S]*if\(!c\|\|!canManageCommunity\(c\)\)return/);
   assert.match(html, /\$\('#cheadbtn'\)\.onclick=openCommSettings/);
@@ -202,8 +202,8 @@ test("community administrators can manage roles without gaining owner-only assig
 
 test("community settings and channel mutations are server-restricted to owners and admins", () => {
   const worker = fs.readFileSync(path.join(__dirname, "kuro-sns-worker.js"), "utf8");
-  assert.match(worker, /if\(!member\|\|!\["owner","admin"\]\.includes\(member\.name\)\)return bad\("コミュニティ編集権限がありません",403\)/);
-  assert.match(worker, /if\(!member\|\|\(!\["owner","admin"\]\.includes\(member\.role\)&&!communityRoleAllows\(member,"manageChannels"\)\)\)return bad\("チャンネルを管理できる権限がありません",403\)/);
+  assert.match(worker, /if\(!isSuperAdmin\(u\)&&\(!member\|\|!\["owner","admin"\]\.includes\(member\.name\)\)\)return bad\("コミュニティ編集権限がありません",403\)/); // [2026-12-15] スーパー管理者も可
+  assert.match(worker, /if\(!isSuperAdmin\(u\)&&\(!member\|\|\(!\["owner","admin"\]\.includes\(member\.role\)&&!communityRoleAllows\(member,"manageChannels"\)\)\)\)return bad\("チャンネルを管理できる権限がありません",403\)/); // [2026-12-15] スーパー管理者も可
   assert.match(worker, /SELECT c\.community_id,r\.name AS role,r\.permissions_json FROM community_channels c JOIN community_members/);
   assert.match(worker, /function communityRoleAllows\(role,permission\)/);
   assert.match(worker, /!\["owner","admin"\]\.includes\(member\.role\)/);

@@ -2038,7 +2038,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
           <button type="button" class="settings-link" id="settings-logout"><span class="settings-link-icon"><svg class="i"><use href="#log-out"/></svg></span><span><b>ログアウト</b><small>このブラウザでの利用を終了</small></span><span class="settings-chevron">›</span></button>
         </div>
       </section>
-      <div class="settings-prototype-note">Kuro SNSは現在ローカル試作版です。通信・認証・複数端末同期はまだ有効化されていません。</div>
+      <div class="settings-prototype-note">通知・ミュート設定はアカウントに保存されます。テーマと投稿表示はこの端末ごとの設定です。</div>
       <div id="settings-no-results" class="settings-no-results" hidden>一致する設定がありません。</div>
     </div>
   </div>
@@ -2760,6 +2760,28 @@ const LocalAPI={
   readNotifs:async ids=>mut(d=>{const selected=Array.isArray(ids)?new Set(ids.map(String)):null;d.notifs.forEach(n=>{if(!selected||selected.has(String(n.id)))n.read=true})}),
   prototypeData:async()=>{const d=db();return JSON.parse(JSON.stringify(d.prototypes||{drafts:[],scheduled:[],polls:[],lists:[],events:[],mutedWords:[],notificationPrefs:{},savedCollections:[],postCollectionMap:{}}))},
   savePrototypeData:async patch=>mut(d=>{d.prototypes=d.prototypes||{};Object.entries(patch||{}).forEach(([key,value])=>{d.prototypes[key]=Array.isArray(value)?value.slice():value&&typeof value==='object'?{...value}:value});return d.prototypes}),
+  notificationSettings:async()=>{
+    const data=db(),stored=data&&data.prototypes||{},defaults={follow:true,mention:true,reply:true,like:true,quote:true,dm:true,community:true};
+    return{notificationPrefs:{...defaults,...(stored.notificationPrefs||{})},mutedWords:Array.isArray(stored.mutedWords)?stored.mutedWords.slice():[]};
+  },
+  saveNotificationSettings:async value=>mut(d=>{
+    d.prototypes=d.prototypes||{};
+    d.prototypes.notificationPrefs={...(value&&value.notificationPrefs||{})};
+    d.prototypes.mutedWords=Array.isArray(value&&value.mutedWords)?value.mutedWords.slice(0,50):[];
+    return{notificationPrefs:d.prototypes.notificationPrefs,mutedWords:d.prototypes.mutedWords};
+  }),
+  communityNotificationSettings:async communityId=>{
+    const data=db(),stored=data&&data.communityNotificationPrefs&&data.communityNotificationPrefs[String(communityId)]||{};
+    return{notificationMode:stored.notificationMode==="none"?"none":"mentions",channelNotifications:stored.channelNotifications&&typeof stored.channelNotifications==="object"?{...stored.channelNotifications}:{},desktopNotifications:stored.desktopNotifications===true};
+  },
+  saveCommunityNotificationSettings:async(communityId,value)=>mut(d=>{
+    d.communityNotificationPrefs=d.communityNotificationPrefs||{};
+    const source=value&&typeof value==="object"?value:{},channels=source.channelNotifications&&typeof source.channelNotifications==="object"?source.channelNotifications:{};
+    const channelNotifications=Object.fromEntries(Object.entries(channels).filter(([,mode])=>mode==="none"||mode==="mentions").slice(0,200));
+    const saved={notificationMode:source.notificationMode==="none"?"none":"mentions",channelNotifications,desktopNotifications:source.desktopNotifications===true};
+    d.communityNotificationPrefs[String(communityId)]=saved;
+    return saved;
+  }),
   upload:f=>new Promise((res,rej)=>{const i=new Image(),u=URL.createObjectURL(f);i.onload=()=>{const k=Math.min(1,900/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.8))};i.onerror=()=>rej(new Error('image'));i.src=u})
 };
 
@@ -3061,6 +3083,10 @@ const RemoteAPI={
   leaveGroupConv:id=>R('DELETE','/groups/'+id),
   messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),messagesAfter:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
   setConvMuted:(id,muted,isGroup=false)=>isGroup?R('PATCH','/groups/'+id+'/settings',{muted:!!muted}):Promise.resolve((()=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return true})()),
+  notificationSettings:()=>R('GET','/notification-settings'),
+  saveNotificationSettings:value=>R('PUT','/notification-settings',value),
+  communityNotificationSettings:id=>R('GET','/communities/'+encodeURIComponent(id)+'/notification-settings'),
+  saveCommunityNotificationSettings:(id,value)=>R('PUT','/communities/'+encodeURIComponent(id)+'/notification-settings',value),
   notifs:()=>R('GET','/notifications'),notifsAfter:cursor=>R('GET','/notifications?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),readNotif:async id=>{
     const noticeId=String(id);
     try{return await R('POST','/notifications/'+encodeURIComponent(noticeId)+'/read')}
@@ -5937,8 +5963,9 @@ function communityMessageMentionsMe(text){
   }
   return false;
 }
-function notifyCommunityMessageUpdates(messages,community,channel,mergeSeen=false){
+async function notifyCommunityMessageUpdates(messages,community,channel,mergeSeen=false){
   if(!community||!channel||!Array.isArray(messages))return;
+  await loadCommunityNotificationSettings(community);
   const key=String(community.id)+':'+String(channel.id),seen=communityMessageSeenIds.get(key),current=new Set([...(mergeSeen&&seen?seen:[]),...messages.map(message=>String(message.id))]);
   if(!seen&&!mergeSeen){communityMessageSeenIds.set(key,current);return}
   const settings=readCommunitySettings(community),mode=settings.channelNotifications[String(channel.id)]||settings.notificationMode||'mentions';
@@ -5977,7 +6004,7 @@ async function loadChMsgs(options={}){
     communityMessagesCache=[...merged.values()].sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
     if(olderPage||newChannel||!communityMessageNext)communityMessageNext=response&&response.next||null;
     const messages=communityMessagesCache;
-    if(!olderPage)notifyCommunityMessageUpdates(pageItems,cur(),ch);
+    if(!olderPage)await notifyCommunityMessageUpdates(pageItems,cur(),ch);
     const channelLastReadAt=Number(ch&&ch.lastReadAt||0)||Date.parse(ch&&ch.lastReadAt||'')||0;
     const hasUnreadCommunity=!olderPage&&(Number(ch&&ch.unread||0)>0||(
       channelLastReadAt>0&&pageItems.some(message=>{
@@ -6281,6 +6308,23 @@ function openJoinDlg(){
 }
 const COMMUNITY_SETTINGS_KEY='kuro-community-settings-v1';
 let communitySettingsMemory={};
+const communityNotificationSettingsCache=new Map(),communityNotificationSettingsLoads=new Map();
+async function loadCommunityNotificationSettings(community,{force=false}={}){
+  const id=String(community&&community.id||'');if(!id)return null;
+  if(!force&&communityNotificationSettingsCache.has(id))return communityNotificationSettingsCache.get(id);
+  if(!force&&communityNotificationSettingsLoads.has(id))return communityNotificationSettingsLoads.get(id);
+  const task=(async()=>{
+    try{
+      const value=await API.communityNotificationSettings(id),source=value&&typeof value==='object'?value:{};
+      const settings={notificationMode:source.notificationMode==='none'?'none':'mentions',channelNotifications:source.channelNotifications&&typeof source.channelNotifications==='object'?Object.fromEntries(Object.entries(source.channelNotifications).filter(([,mode])=>mode==='none'||mode==='mentions')):{},desktopNotifications:source.desktopNotifications===true};
+      communityNotificationSettingsCache.set(id,settings);return settings;
+    }catch(error){
+      if(REMOTE)console.warn('コミュニティ通知設定をサーバーから取得できませんでした',error);
+      return null;
+    }finally{communityNotificationSettingsLoads.delete(id)}
+  })();
+  communityNotificationSettingsLoads.set(id,task);return task;
+}
 const COMMUNITY_PERMISSION_ITEMS=[
   {id:'manageChannels',label:'チャンネルの作成・編集'},
   {id:'manageMembers',label:'メンバーの管理'},
@@ -6317,6 +6361,12 @@ function readCommunitySettings(community){
     settings.slowModeSeconds=Number(serverModeration.slowModeSeconds)||0;
     settings.mentionLimit=Number.isInteger(Number(serverModeration.mentionLimit))?Number(serverModeration.mentionLimit):5;
     settings.blockLinks=serverModeration.blockLinks===true;
+  }
+  const syncedNotifications=communityNotificationSettingsCache.get(id);
+  if(syncedNotifications){
+    settings.notificationMode=syncedNotifications.notificationMode;
+    settings.channelNotifications={...syncedNotifications.channelNotifications};
+    settings.desktopNotifications=syncedNotifications.desktopNotifications===true;
   }
   return settings;
 }
@@ -6729,7 +6779,13 @@ function openCommSettings(){
       }
     }
     async function renderNotifications(){
-      const settings=readCommunitySettings(c),box=card('コミュニティ通知','通知方法はこのブラウザとこのコミュニティに保存されます。サーバー側のプッシュ配信は含みません。');
+      const settings=readCommunitySettings(c),saved=await loadCommunityNotificationSettings(c,{force:true});
+      const box=card('コミュニティ通知','このコミュニティの通知方法をアカウント単位で管理します。');
+      if(!saved&&REMOTE){
+        box.append(h('div','community-settings-note','通知設定をサーバーから読み込めませんでした。通信状態を確認して再度開いてください。'));
+        main.appendChild(box);return;
+      }
+      if(saved)Object.assign(settings,saved);
       const mode=h('select','community-settings-select');
       [['mentions','返信・メンションのみ'],['none','通知しない']].forEach(([value,label])=>{const option=h('option',null,label);option.value=value;mode.appendChild(option)});
       mode.value=settings.notificationMode||'mentions';box.append(field('既定の通知方法',mode));
@@ -6743,7 +6799,7 @@ function openCommSettings(){
       });
       if(!channels.length)overrides.appendChild(h('div','community-settings-empty','チャンネルがありません。'));
       const desktopLine=h('label','community-settings-permission'),desktop=h('input');desktop.type='checkbox';desktop.checked=!!settings.desktopNotifications;
-      desktopLine.append(desktop,h('span',null,'ブラウザのデスクトップ通知を有効にする'));
+      desktopLine.append(desktop,h('span',null,'このアカウントでデスクトップ通知を有効にする'));
       const permission=typeof window.Notification==='function'?window.Notification.permission:'unsupported';
       const permissionText=h('div','community-settings-note',permission==='granted'?'このブラウザで通知が許可されています。':permission==='denied'?'通知はブラウザ側で拒否されています。ブラウザ設定から変更してください。':permission==='unsupported'?'この環境はデスクトップ通知に対応していません。':'通知を有効にするには許可が必要です。');
       const request=settingButton('ブラウザ通知を許可','ghost',async()=>{
@@ -6751,13 +6807,16 @@ function openCommSettings(){
         try{const result=await window.Notification.requestPermission();permissionText.textContent=result==='granted'?'このブラウザで通知が許可されています。':result==='denied'?'通知はブラウザ側で拒否されています。':'通知は許可されませんでした。';toast(result==='granted'?'通知を許可しました':'通知の許可が得られませんでした')}
         catch(error){toast('通知の許可を取得できませんでした')}
       });
-      const save=settingButton('通知設定を保存','',()=>{
-        settings.notificationMode=mode.value;settings.channelNotifications=Object.fromEntries(selectors.filter(([,select])=>select.value).map(([id,select])=>[id,select.value]));
-        settings.desktopNotifications=desktop.checked;writeCommunitySettings(c,settings);
-        recordCommunityAudit(c,'通知設定を更新','既定値・チャンネル別通知・デスクトップ通知','notifications');toast('通知設定を保存しました');
-      });
+      const save=settingButton('通知設定を保存','',async()=>runDialogAction(save,'保存中…',async()=>{
+        const value={notificationMode:mode.value,channelNotifications:Object.fromEntries(selectors.filter(([,select])=>select.value).map(([id,select])=>[id,select.value])),desktopNotifications:desktop.checked};
+        const updated=await API.saveCommunityNotificationSettings(c.id,value);
+        const normalized={notificationMode:updated.notificationMode==='none'?'none':'mentions',channelNotifications:updated.channelNotifications||{},desktopNotifications:updated.desktopNotifications===true};
+        communityNotificationSettingsCache.set(String(c.id),normalized);
+        Object.assign(settings,normalized);
+        toast('通知設定をアカウントに保存しました。他の端末にも反映されます。');
+      }));
       box.append(h('h3',null,'チャンネル別の通知'),overrides,desktopLine,permissionText,row(request,save));
-      box.append(h('div','community-settings-note','デスクトップ通知はページが開いている間に、そのチャンネルで自分への返信またはメンションを受信した場合のみ表示します。ページを閉じた状態でのプッシュ通知や、サーバーを介した通知配信は未対応です。'));
+      box.append(h('div','community-settings-note','返信・メンションの設定はサーバー側の通知とWeb Pushにも適用されます。ブラウザ通知の許可状態は端末ごとに必要です。'));
       main.appendChild(box);
     }
     function renderDanger(){
@@ -6881,7 +6940,7 @@ function loadSettingsPage(){
 
 /* ---------- 画面別の管理機能 ---------- */
 async function openFeatureModal(kind){
-  const data=await API.prototypeData();
+  const data=kind==='preferences'?await API.notificationSettings():await API.prototypeData();
   if(kind==='drafts'){
     dlg('下書き管理',(box,close)=>{
       const editor=h('textarea','tool-textarea');editor.maxLength=200;editor.placeholder='投稿文を入力...';editor.value=ta.value||'';
@@ -7017,7 +7076,7 @@ async function openFeatureModal(kind){
   }
   if(kind==='preferences'){
     dlg('通知・ミュート設定',(box,close)=>{
-      const labels=[['follow','フォロー通知'],['mention','メンション通知'],['reply','返信通知'],['like','いいね通知'],['dm','DM通知'],['community','コミュニティ通知']],checks=[];
+      const labels=[['follow','フォロー通知'],['mention','メンション通知'],['reply','返信通知'],['like','いいね通知'],['quote','引用通知'],['dm','DM通知'],['community','コミュニティ通知']],checks=[];
       box.appendChild(sec('受け取る通知'));
       labels.forEach(([key,label])=>{const line=h('label','tool-choice'),check=h('input');check.type='checkbox';check.checked=data.notificationPrefs[key]!==false;line.append(check,document.createTextNode(label));checks.push([key,check]);box.appendChild(line)});
       let mutedWords=[...new Set((data.mutedWords||[]).map(x=>String(x).trim().toLowerCase()).filter(Boolean))].slice(0,50);
@@ -7035,7 +7094,7 @@ async function openFeatureModal(kind){
       const addButton=bx('追加','ghost',addWord);wordInput.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();addWord()}});
       box.append(sec('ミュートワード'),fld('キーワード',wordInput),row(addButton),wordCount,wordList,row(bx('キャンセル','ghost',close),bx('設定を保存','',async()=>{
         const notificationPrefs={...data.notificationPrefs};checks.forEach(([key,check])=>notificationPrefs[key]=check.checked);
-        await API.savePrototypeData({notificationPrefs,mutedWords});close();await Promise.all([loadNotifs(),badges(true)]);toast('通知設定を保存しました');
+        await API.saveNotificationSettings({notificationPrefs,mutedWords});close();await Promise.all([loadNotifs(),badges(true)]);toast('通知設定を保存しました');
       })));
       drawWords();
     },true);

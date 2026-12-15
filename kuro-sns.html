@@ -6545,7 +6545,7 @@ function openCommSettings(){
           info.append(h('strong',null,member.name||'ユーザー'),h('small',null,'@'+(member.handle||'')+' ・ '+(currentRole?roleLabel(currentRole):member.role||'メンバー')));
           identity.appendChild(info);item.appendChild(identity);
           const targetIsAdmin=member.role==='admin'||!!(currentRole&&currentRole.name==='admin');
-          const canAssignRole=canManageRoles&&String(member.id)!==String(ME.id)&&member.role!=='owner'&&!(actorIsAdmin&&targetIsAdmin);
+          const canAssignRole=canManageRoles&&hasCommunityPermission(c,'manageMembers')&&String(member.id)!==String(ME.id)&&member.role!=='owner'&&!(actorIsAdmin&&targetIsAdmin);
           if(canAssignRole){
             const select=h('select','community-settings-select');
             assignableRoles.forEach(role=>{const option=h('option',null,roleLabel(role));option.value=role.id;select.appendChild(option)});

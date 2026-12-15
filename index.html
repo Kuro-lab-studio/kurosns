@@ -9503,6 +9503,20 @@ html.dark .story-progress i.current{background:#fff}
      var(--ink) was unreadable. Pair ink background with card text color. */
   #toast{background:var(--ink);color:var(--card);text-align:center;overflow-wrap:anywhere}
 
+  /* [2026-12-15] message wrapping: .bubble{max-width:78%} was a percentage of
+     .msg-content, which shrink-to-fits the bubble itself, so every bubble was
+     forced to 78% of its own natural width and Japanese text wrapped early
+     (e.g. short messages broke into two lines, long-vowel marks landed at
+     line starts). Cap the column at 78% of the row instead, let the bubble
+     use all of it, and use strict Japanese line breaking (kinsoku) with
+     overflow-wrap only for long URLs / latin words. */
+@media(max-width:760px){
+  .msg-content{max-width:78%}
+  .msg .bubble{max-width:100%;word-break:normal;overflow-wrap:break-word;line-break:strict}
+  .cm .tx{word-break:normal;overflow-wrap:break-word;line-break:strict}
+  .post .body,.caption{word-break:normal;overflow-wrap:break-word;line-break:strict}
+}
+
 </style>
 </body>
 </html>

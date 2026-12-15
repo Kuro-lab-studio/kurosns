@@ -2178,6 +2178,8 @@ async function route(request,env,u,ctx){
  }
  x=p.match(/^\/communities\/([^/]+)\/members$/);
  if(x&&m==="GET"){
+  const viewer=await first(stmt(env.DB_COMMUNITY,"SELECT 1 AS ok FROM community_members WHERE community_id=? AND user_id=?",x[1],u.id));
+  if(!viewer&&!isSuperAdmin(u))return bad("コミュニティに参加していません",403);
   const rows=await all(stmt(env.DB_COMMUNITY,"SELECT m.user_id,m.role_id AS role_id,r.name AS role FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=?",x[1]));
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.user_id));
   return json(rows.map(row=>{const person=profiles.get(String(row.user_id));const data=person?profileFromRow(person):null;return{id:row.user_id,name:data?.name||(row.user_id===u.id?u.name:"ユーザー"),handle:data?.handle||"",avatar:data?.avatar||"",bio:data?.bio||"",role:row.role||"member",roleId:row.role_id||null,online:row.user_id===u.id};}));
@@ -2233,8 +2235,8 @@ async function route(request,env,u,ctx){
  }
 x=p.match(/^\/channels\/([^/]+)\/messages$/);
  if(x&&m==="GET"){
-  const channelId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT cm.community_id,cr.permissions_json FROM community_channels cc JOIN community_members cm ON cm.community_id=cc.community_id LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=? AND cm.user_id=?",channelId,u.id));
-  if(!member&&!isSuperAdmin(u))return bad("チャンネルに参加していません",403); // [2026-12-15] スーパー管理者は未参加でも可
+  const channelId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT cc.community_id,cr.permissions_json,cm.user_id AS member_user_id FROM community_channels cc LEFT JOIN community_members cm ON cm.community_id=cc.community_id AND cm.user_id=? LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=?",u.id,channelId));
+  if(!member||(!member.member_user_id&&!isSuperAdmin(u)))return bad("チャンネルに参加していません",403); // スーパー管理者は未参加でも閲覧可。コミュニティIDはチャンネルから取得する。
   const limit=Math.min(60,Math.max(1,Number(url.searchParams.get("limit")||40)));
   const before=String(url.searchParams.get("before")||""),beforeId=String(url.searchParams.get("beforeId")||"");
   const after=String(url.searchParams.get("after")||""),afterId=String(url.searchParams.get("afterId")||"");
@@ -2243,7 +2245,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   const sql="SELECT m.*,EXISTS(SELECT 1 FROM community_pins p WHERE p.channel_id=m.channel_id AND p.message_id=m.id) AS pinned FROM community_messages m WHERE m.channel_id=? AND m.deleted_at IS NULL "+cursorFilter+"ORDER BY m.created_at "+direction+",m.id "+direction+" LIMIT ?";
   const rows=after?await all(stmt(env.DB_COMMUNITY,sql,channelId,after,after,afterId,limit+1)):before?await all(stmt(env.DB_COMMUNITY,sql,channelId,before,before,beforeId,limit+1)):await all(stmt(env.DB_COMMUNITY,sql,channelId,limit+1));
   const hasMore=rows.length>limit,page=rows.slice(0,limit),last=page[page.length-1];
-  const next=hasMore&&last?(after?{after:last.created_at,afterId:last.id}:before?{before:last.created_at,beforeId:last.id}:null):null;
+  const next=hasMore&&last?(after?{after:last.created_at,afterId:last.id}:{before:last.created_at,beforeId:last.id}):null;
   if(!after)page.reverse();
   const messageIds=page.map(row=>String(row.id)),authorIds=page.map(row=>String(row.author_id));
   const marks=messageIds.map(()=>"?").join(",");
@@ -2285,8 +2287,8 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   return json({items,next});
  }
  if(x&&m==="POST"){
-  const channelId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT cm.community_id,cr.permissions_json,cc.name AS channel_name FROM community_channels cc JOIN community_members cm ON cm.community_id=cc.community_id LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=? AND cm.user_id=?",channelId,u.id));
-  if(!member&&!isSuperAdmin(u))return bad("チャンネルに参加していません",403); // [2026-12-15] スーパー管理者は未参加でも可
+  const channelId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT cc.community_id,cr.permissions_json,cc.name AS channel_name,cm.user_id AS member_user_id FROM community_channels cc LEFT JOIN community_members cm ON cm.community_id=cc.community_id AND cm.user_id=? LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=?",u.id,channelId));
+  if(!member||(!member.member_user_id&&!isSuperAdmin(u)))return bad("チャンネルに参加していません",403); // スーパー管理者は未参加でも送信可能。コミュニティIDはチャンネルから取得する。
   const perms=JSON.parse(member?.permissions_json||"{}");
   if(perms.sendMessages===false&&!isSuperAdmin(u))return bad("送信権限がありません",403);
   const b=await body(request),mid=clientMessageId(b.clientId),ts=now(),messageText=String(b.text||"").slice(0,5000),media=normalizeChatMedia(b);

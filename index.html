@@ -5523,6 +5523,7 @@ let communityListRequestId=0,channelListRequestId=0,memberListRequestId=0,commun
 const cur=()=>C.list.find(x=>String(x.id)===String(C.cid));
 const isAdmin=c=>!!c&&((typeof ME!=='undefined'&&ME&&ME.superAdmin)||c.role==='owner'||c.role==='admin'||c.role==='moderator'||['manageChannels','manageMembers','moderateMessages'].some(permission=>typeof hasCommunityPermission==='function'&&hasCommunityPermission(c,permission)));
 const canManageCommunity=c=>!!c&&((typeof ME!=='undefined'&&ME&&ME.superAdmin)||c.role==='owner'||c.role==='admin'); // [2026-12-15] スーパー管理者は全コミュニティを管理可
+const canAccessCommunitySettings=c=>!!c&&(canManageCommunity(c)||['manageChannels','manageMembers','manageInvites','moderateMessages'].some(permission=>hasCommunityPermission(c,permission)));
 const RL={owner:'オーナー',admin:'管理者',moderator:'モデレーター',member:'メンバー'},RK={owner:4,admin:3,moderator:2,member:1};
 const communityRoleCache=new Map(),communityRoleSyncAt=new Map();
 const COMMUNITY_ROLE_FALLBACK_COLORS={owner:'#d97706',admin:'#dc2626',moderator:'#2563eb'};
@@ -5561,8 +5562,8 @@ function appendCommunityRoleBadge(container,member,className='community-role-bad
   return badge;
 }
 function updateCommunityComposer(channel=cur()&&C.chs.find(x=>String(x.id)===String(C.chid))){
-  const community=cur(),enabled=!!channel&&!!community&&hasCommunityPermission(community,'sendMessages'),input=$('#cinput');
-  input.disabled=!enabled||communitySendBusy;$('#cimg').disabled=!enabled||communitySendBusy||!hasCommunityPermission(community,'attachFiles');$('#csticker').disabled=!enabled||communitySendBusy;
+  const community=cur(),enabled=!!channel&&!!community&&hasCommunityPermission(community,'sendMessages'),canAttach=hasCommunityPermission(community,'attachFiles'),input=$('#cinput');
+  input.disabled=!enabled||communitySendBusy;$('#cimg').disabled=!enabled||communitySendBusy||!canAttach;$('#csticker').disabled=!enabled||communitySendBusy||!canAttach;
   $('#csend').disabled=!enabled||communitySendBusy||!input.value.trim();
   input.placeholder=enabled?'#'+channel.name+' へメッセージを送る':(community?'メッセージ送信権限がありません':'チャンネルを選択してください');
   $('#cform').setAttribute('aria-label',enabled?'#'+channel.name+' のメッセージ入力':'チャンネル未選択');
@@ -5611,8 +5612,9 @@ function renderRail(){
 async function loadChs(){
   const community=cur(),communityId=community&&community.id,requestId=++channelListRequestId,list=$('#chlist');
   $('#cname').textContent=community?community.name:'コミュニティがありません';
-  $('#cheadbtn').hidden=!canManageCommunity(community);$('#cheadbtn').disabled=!canManageCommunity(community);
-  const adminTools=$('#comm-admin-features');if(adminTools)adminTools.hidden=!canManageCommunity(community);
+  const canOpenSettings=canAccessCommunitySettings(community);
+  $('#cheadbtn').hidden=!canOpenSettings;$('#cheadbtn').disabled=!canOpenSettings;
+  const adminTools=$('#comm-admin-features');if(adminTools)adminTools.hidden=!(canManageCommunity(community)||hasCommunityPermission(community,'manageMembers'));
   const channelMute=$('#comm-notif-mute'),pinsToolbarButton=$('#comm-pins');updateCommunityNotificationButton(channelMute,null);if(pinsToolbarButton)pinsToolbarButton.disabled=!community||!C.chid
   $('#cq').disabled=!community;$('#mtoggle').disabled=!community;list.innerHTML='';
   if(!community){
@@ -6148,29 +6150,34 @@ async function openCommunityCreateTools(){
   },true);
 }
 async function openCommunityAdminTools(){
-  const community=cur();if(!community||!canManageCommunity(community))return toast('管理者のみ利用できます');
-  const requests=await API.communityJoinRequests(community.id).catch(error=>{console.warn(error);return []});
+  const community=cur(),canEditCommunity=canManageCommunity(community),canReviewRequests=hasCommunityPermission(community,'manageMembers');
+  if(!community||(!canEditCommunity&&!canReviewRequests))return toast('メンバー管理権限がありません');
+  const requests=canReviewRequests?await API.communityJoinRequests(community.id).catch(error=>{console.warn(error);return []}):[];
   dlg('コミュニティ管理',(box,close)=>{
-    const approval=h('input');approval.type='checkbox';approval.checked=community.joinApproval===true;
-    const welcome=h('textarea','tool-textarea');welcome.rows=3;welcome.maxLength=500;welcome.value=community.welcomeMessage||'';welcome.placeholder='新規参加者に表示するウェルカムメッセージ';
-    const save=bx('設定を保存','',async()=>{
-      await runDialogAction(save,'保存中…',async()=>{
-        await API.updateCommunity(community.id,{joinApproval:approval.checked,welcomeMessage:welcome.value.trim()});
-        community.joinApproval=approval.checked;community.welcomeMessage=welcome.value.trim();
-        close();await loadComms();toast('コミュニティ設定を保存しました');
+    if(canEditCommunity){
+      const approval=h('input');approval.type='checkbox';approval.checked=community.joinApproval===true;
+      const welcome=h('textarea','tool-textarea');welcome.rows=3;welcome.maxLength=500;welcome.value=community.welcomeMessage||'';welcome.placeholder='新規参加者に表示するウェルカムメッセージ';
+      const save=bx('設定を保存','',async()=>{
+        await runDialogAction(save,'保存中…',async()=>{
+          await API.updateCommunity(community.id,{joinApproval:approval.checked,welcomeMessage:welcome.value.trim()});
+          community.joinApproval=approval.checked;community.welcomeMessage=welcome.value.trim();
+          close();await loadComms();toast('コミュニティ設定を保存しました');
+        });
       });
-    });
-    box.append(sec('参加設定'),fld('参加時に管理者の承認を必要にする',approval),fld('ウェルカムメッセージ',welcome),row(save));
-    box.append(sec('参加申請',requests.length?requests.length+'件の承認待ち':'承認待ちの申請はありません'));
-    const list=h('div','community-settings-list');
-    requests.forEach(request=>{
-      const rowEl=h('div','community-settings-listrow'),identity=h('div','community-settings-rowmain');
-      identity.append(h('b',null,request.name||'ユーザー'),h('small',null,request.handle?'@'+request.handle:'参加申請'));
-      const approve=bx('承認','',async()=>runDialogAction(approve,'処理中…',async()=>{await API.reviewCommunityJoinRequest(community.id,request.id,'approve');rowEl.remove();toast('参加申請を承認しました')}));
-      const reject=bx('却下','danger',async()=>runDialogAction(reject,'処理中…',async()=>{await API.reviewCommunityJoinRequest(community.id,request.id,'reject');rowEl.remove();toast('参加申請を却下しました')}));
-      rowEl.append(identity,approve,reject);list.appendChild(rowEl);
-    });
-    if(requests.length)box.appendChild(list);
+      box.append(sec('参加設定'),fld('参加時に管理者の承認を必要にする',approval),fld('ウェルカムメッセージ',welcome),row(save));
+    }
+    if(canReviewRequests){
+      box.append(sec('参加申請',requests.length?requests.length+'件の承認待ち':'承認待ちの申請はありません'));
+      const list=h('div','community-settings-list');
+      requests.forEach(request=>{
+        const rowEl=h('div','community-settings-listrow'),identity=h('div','community-settings-rowmain');
+        identity.append(h('b',null,request.name||'ユーザー'),h('small',null,request.handle?'@'+request.handle:'参加申請'));
+        const approve=bx('承認','',async()=>runDialogAction(approve,'処理中…',async()=>{await API.reviewCommunityJoinRequest(community.id,request.id,'approve');rowEl.remove();toast('参加申請を承認しました')}));
+        const reject=bx('却下','danger',async()=>runDialogAction(reject,'処理中…',async()=>{await API.reviewCommunityJoinRequest(community.id,request.id,'reject');rowEl.remove();toast('参加申請を却下しました')}));
+        rowEl.append(identity,approve,reject);list.appendChild(rowEl);
+      });
+      if(requests.length)box.appendChild(list);
+    }
     box.appendChild(row(bx('閉じる','ghost',close)));
   },true);
 }
@@ -6270,20 +6277,22 @@ function getCommunityCustomRoles(community,memberId){
 }
 function hasCommunityPermission(community,permission){
   if(!community)return false;
-  if(community.role==='owner')return true;
-  const serverPermissions=community.permissions&&typeof community.permissions==='object'?community.permissions:{};
-  if(serverPermissions.all===true)return true;
-  if(Object.prototype.hasOwnProperty.call(serverPermissions,permission))return serverPermissions[permission]===true;
+  if(community.role==='owner'||community.superAdmin===true)return true;
+  const hasServerPermissions=Object.prototype.hasOwnProperty.call(community,'permissions')&&community.permissions&&typeof community.permissions==='object'&&!Array.isArray(community.permissions);
+  if(hasServerPermissions){
+    const serverPermissions=community.permissions;
+    if(Object.prototype.hasOwnProperty.call(serverPermissions,permission))return serverPermissions[permission]===true;
+    return serverPermissions.all===true;
+  }
   const settings=readCommunitySettings(community),base=community.role||'member';
   const defaults=COMMUNITY_ROLE_DEFAULTS[base]||COMMUNITY_ROLE_DEFAULTS.member,roleSettings=settings.rolePermissions[base]||{};
-  if(Object.prototype.hasOwnProperty.call(roleSettings,permission)?roleSettings[permission]===true:defaults[permission]===true)return true;
-  const memberId=ME&&ME.id!=null?ME.id:community.memberId;
-  return getCommunityCustomRoles(community,memberId).some(role=>role.permissions&&role.permissions[permission]===true);
+  if(Object.prototype.hasOwnProperty.call(roleSettings,permission))return roleSettings[permission]===true;
+  return defaults[permission]===true;
 }
-function canManageChannels(community){return isAdmin(community)&&hasCommunityPermission(community,'manageChannels')}
+function canManageChannels(community){return !!community&&hasCommunityPermission(community,'manageChannels')}
 function openCommSettings(){
-  const c=cur();if(!c||!canManageCommunity(c))return toast('コミュニティ設定は管理者のみ利用できます。');
-  const isOwner=c.role==='owner',canManageRoles=isOwner||c.role==='admin'||(ME&&ME.superAdmin),adm=canManageCommunity(c),moderate=isAdmin(c);
+  const c=cur();if(!c||!canAccessCommunitySettings(c))return toast('コミュニティ設定を利用する権限がありません。');
+  const isOwner=c.role==='owner',canManageRoles=isOwner||c.role==='admin'||(ME&&ME.superAdmin),adm=canManageCommunity(c),moderate=hasCommunityPermission(c,'moderateMessages');
   openWorkspacePage(c.name+' のコミュニティ設定',(page,close)=>{
     const layout=h('div','community-settings'),nav=h('nav','community-settings-nav'),main=h('div','community-settings-main');
     page.appendChild(layout);layout.append(nav,main);
@@ -6314,6 +6323,7 @@ function openCommSettings(){
     }
     function settingButton(label,cls,action){return bx(label,cls||'ghost',action)}
     function renderOverview(){
+      if(!adm){main.appendChild(card('基本情報','コミュニティの基本情報と参加設定を変更できるのはオーナーまたは管理者です。'));return}
       const settings=readCommunitySettings(c);
       const box=card('基本情報','コミュニティ名・説明・アイコン画像を管理します。アイコンと基本情報は参加者全員に共有されます。');
       const name=inp(c.name,30,'コミュニティ名'),description=h('textarea');description.maxLength=200;description.value=c.desc||'';
@@ -6446,7 +6456,7 @@ function openCommSettings(){
       const permissionEditor=values=>{
         const grid=h('div','community-settings-role-permissions'),inputs={};
         COMMUNITY_PERMISSION_ITEMS.forEach(permission=>{
-          const label=h('label','community-settings-permission'),checkbox=h('input');checkbox.type='checkbox';checkbox.checked=!!(values&&(values.all===true||values[permission.id]===true));
+          const label=h('label','community-settings-permission'),checkbox=h('input');checkbox.type='checkbox';checkbox.checked=!!(values&&(values[permission.id]===true||(values.all===true&&values[permission.id]!==false)));
           inputs[permission.id]=checkbox;label.append(checkbox,h('span',null,permission.label));grid.appendChild(label);
         });return{grid,inputs};
       };
@@ -6496,6 +6506,7 @@ function openCommSettings(){
     }
         async function renderMembers(){
       const box=card('メンバー管理','参加中のメンバーを検索し、ロールを割り当てられます。');
+      if(!canManageRoles&&!hasCommunityPermission(c,'manageMembers')){box.append(h('div','community-settings-note','メンバー管理権限がありません。'));main.appendChild(box);return}
       let members=C.mem.slice();
       if(!members.length){try{members=await API.members(c.id);C.mem=Array.isArray(members)?members:[]}catch(error){box.append(h('div','community-settings-note','メンバー一覧を読み込めませんでした。'));main.appendChild(box);return}}
       const actorIsAdmin=c.role==='admin';
@@ -6558,7 +6569,7 @@ function openCommSettings(){
           catch(_){code.select();toast('コードを選択しました。コピーしてください')}
         });
         const actions=[copy];
-        if(adm&&hasCommunityPermission(c,'manageInvites')){
+        if(hasCommunityPermission(c,'manageInvites')){
           actions.push(settingButton('コードを再発行','danger',async()=>runDialogAction(actions[1],'再発行中…',async()=>{
             if(!await ask('招待コードを再発行しますか？古いコードは使えなくなります。',false))return;
             const result=await API.resetInvite(c.id);c.invite=result.invite;code.value=result.invite;
@@ -6569,7 +6580,7 @@ function openCommSettings(){
         box.append(h('div','community-settings-note','招待コードによる参加方法はそのまま利用できます。'));
       }else box.append(h('div','community-settings-note','現在、招待コードはありません。'));
       main.appendChild(box);
-      if(!(adm&&hasCommunityPermission(c,'manageInvites')))return;
+      if(!hasCommunityPermission(c,'manageInvites'))return;
       const dmBox=card('メンバーをDMで招待','グループチャットと同じ招待カードをDMで送信します。相手が承認するまではメンバーに追加されません。');
       const editor=h('div','community-settings-list');
       const invite=settingButton('メンバーを招待','',async()=>{
@@ -6611,37 +6622,44 @@ function openCommSettings(){
       editor.appendChild(invite);dmBox.appendChild(editor);main.appendChild(dmBox);
     }
     async function renderModeration(){
-      const settings=readCommunitySettings(c),box=card('投稿の安全設定','この端末で送信前にチェックする設定です。サーバー全体での強制適用はAPI側の対応後に行います。');
-      if(!moderate||!hasCommunityPermission(c,'moderateMessages')){
-        box.append(h('div','community-settings-note','モデレーション設定を変更する権限がありません。'));main.appendChild(box);return;
-      }
-      const words=h('textarea');words.value=settings.bannedWords.join('\n');words.placeholder='禁止ワードを1行ずつ入力';
-      const slow=h('select');[[0,'なし'],[5,'5秒'],[10,'10秒'],[30,'30秒'],[60,'1分']].forEach(([value,label])=>{const option=h('option',null,label);option.value=String(value);slow.appendChild(option)});slow.value=String(settings.slowModeSeconds||0);
-      const mention=inp(String(settings.mentionLimit==null?5:settings.mentionLimit),2,'5');mention.type='number';mention.min='0';mention.max='20';
-      const links=h('input');links.type='checkbox';links.checked=!!settings.blockLinks;
-      const save=settingButton('モデレーション設定を保存','',()=>{
-        const limit=Number(mention.value);if(!Number.isInteger(limit)||limit<0||limit>20)return toast('メンション上限は0〜20で入力してください');
-        settings.bannedWords=[...new Set(words.value.split(/\r?\n/).map(value=>value.trim()).filter(Boolean))].slice(0,100);
-        settings.slowModeSeconds=Number(slow.value)||0;settings.mentionLimit=limit;settings.blockLinks=links.checked;
-        writeCommunitySettings(c,settings);recordCommunityAudit(c,'モデレーション設定を更新','禁止ワード・スローモード等');toast('モデレーション設定を保存しました');
-      });
-      box.append(field('禁止ワード（1行に1つ）',words),field('スローモード',slow),field('1投稿あたりのメンション上限（0〜20）',mention));
-      const linkLabel=h('label','community-settings-permission');linkLabel.append(links,h('span',null,'URLを含む投稿をブロックする'));box.append(linkLabel,row(save));
-      const bans=card('BANリスト','BAN済みユーザーを確認し、必要に応じて解除します。');
-      const banList=h('div','community-settings-list');banList.append(h('div','community-settings-empty','読み込み中…'));bans.appendChild(banList);
-      API.bans(c.id).then(list=>{
-        banList.replaceChildren();
-        if(!list.length){banList.append(h('div','community-settings-empty','BANされているユーザーはいません。'));return}
-        list.forEach(user=>{
-          const item=h('div','community-settings-listrow'),info=h('div','community-settings-rowmain');
-          info.append(h('strong',null,user.name),h('small',null,'@'+user.handle));
-          const unban=settingButton('BAN解除','ghost',async()=>runDialogAction(unban,'解除中…',async()=>{
-            await API.unban(c.id,user.id);recordCommunityAudit(c,'BANを解除',user.name+' @'+user.handle);item.remove();toast('BANを解除しました');
-          }));
-          item.append(info,unban);banList.appendChild(item);
+      const canModerate=hasCommunityPermission(c,'moderateMessages'),canManageMembers=hasCommunityPermission(c,'manageMembers');
+      if(canModerate){
+        const settings=readCommunitySettings(c),box=card('投稿の安全設定','この端末で送信前にチェックする設定です。サーバー全体の強制適用とは別のブラウザ設定です。');
+        const words=h('textarea');words.value=settings.bannedWords.join('\n');words.placeholder='禁止ワードを1行ずつ入力';
+        const slow=h('select');[[0,'なし'],[5,'5秒'],[10,'10秒'],[30,'30秒'],[60,'1分']].forEach(([value,label])=>{const option=h('option',null,label);option.value=String(value);slow.appendChild(option)});slow.value=String(settings.slowModeSeconds||0);
+        const mention=inp(String(settings.mentionLimit==null?5:settings.mentionLimit),2,'5');mention.type='number';mention.min='0';mention.max='20';
+        const links=h('input');links.type='checkbox';links.checked=!!settings.blockLinks;
+        const save=settingButton('モデレーション設定を保存','',()=>{
+          const limit=Number(mention.value);if(!Number.isInteger(limit)||limit<0||limit>20)return toast('メンション上限は0〜20で入力してください');
+          settings.bannedWords=[...new Set(words.value.split(/\r?\n/).map(value=>value.trim()).filter(Boolean))].slice(0,100);
+          settings.slowModeSeconds=Number(slow.value)||0;settings.mentionLimit=limit;settings.blockLinks=links.checked;
+          writeCommunitySettings(c,settings);recordCommunityAudit(c,'モデレーション設定を更新','禁止ワード・スローモード等');toast('モデレーション設定を保存しました');
         });
-      }).catch(()=>banList.replaceChildren(h('div','community-settings-empty','BANリストを読み込めませんでした。')));
-      main.append(box,bans);
+        box.append(field('禁止ワード（1行に1つ）',words),field('スローモード',slow),field('1投稿あたりのメンション上限（0〜20）',mention));
+        const linkLabel=h('label','community-settings-permission');linkLabel.append(links,h('span',null,'URLを含む投稿をブロックする'));box.append(linkLabel,row(save));
+        main.appendChild(box);
+      }else{
+        main.appendChild(card('投稿の安全設定','このロールにはメッセージの管理権限がありません。'));
+      }
+      if(canManageMembers){
+        const bans=card('BANリスト','BAN済みユーザーを確認し、必要に応じて解除します。');
+        const banList=h('div','community-settings-list');banList.append(h('div','community-settings-empty','読み込み中…'));bans.appendChild(banList);
+        API.bans(c.id).then(list=>{
+          banList.replaceChildren();
+          if(!list.length){banList.append(h('div','community-settings-empty','BANされているユーザーはいません。'));return}
+          list.forEach(user=>{
+            const item=h('div','community-settings-listrow'),info=h('div','community-settings-rowmain');
+            info.append(h('strong',null,user.name),h('small',null,'@'+user.handle));
+            const unban=settingButton('BAN解除','ghost',async()=>runDialogAction(unban,'解除中…',async()=>{
+              await API.unban(c.id,user.id);recordCommunityAudit(c,'BANを解除',user.name+' @'+user.handle);item.remove();toast('BANを解除しました');
+            }));
+            item.append(info,unban);banList.appendChild(item);
+          });
+        }).catch(()=>banList.replaceChildren(h('div','community-settings-empty','BANリストを読み込めませんでした。')));
+        main.appendChild(bans);
+      }else if(!canModerate){
+        main.appendChild(h('div','community-settings-note','このロールにはメッセージ管理・メンバー管理の権限がありません。'));
+      }
     }
     async function renderNotifications(){
       const settings=readCommunitySettings(c),box=card('コミュニティ通知','通知方法はこのブラウザとこのコミュニティに保存されます。サーバー側のプッシュ配信は含みません。');
@@ -6723,7 +6741,7 @@ function openChSettings(x){
 }
 function openMember(m){
   const c=cur();if(!c)return;
-  const mine=RK[c.role]||0,targetRole=RK[m.role]||1,self=String(m.id)===String(ME.id),memberRoleBadge=communityRoleBadgeData(m),memberRoleLabel=memberRoleBadge?memberRoleBadge.label:(RL[m.role]||RL.member);
+  const self=String(m.id)===String(ME.id),targetRoleName=String(m.role||m.communityRole&&m.communityRole.name||'member'),memberRoleBadge=communityRoleBadgeData(m),memberRoleLabel=memberRoleBadge?memberRoleBadge.label:(RL[m.role]||RL.member);
   dlg(m.name,(b,close)=>{
     const top=h('div','mprof'),tx=h('div');tx.append(h('b',null,m.name),h('small',null,'@'+(m.handle||'')+' ・ '+memberRoleLabel+(m.online?' ・ オンライン':'')));top.append(av(m.name,64,m.avatar),tx);b.appendChild(top);
     const actions=h('div','dcol');
@@ -6735,7 +6753,7 @@ function openMember(m){
       actions.append(adminRole,moderatorRole);
       const transfer=bx('オーナーを譲る','ghost',async()=>runDialogAction(transfer,'変更中…',async()=>{if(!await ask(m.name+'さんにオーナーを譲りますか? あなたは管理者になります。',false))return;await API.transferCommunityOwner(c.id,m.id);recordCommunityAudit(c,'オーナーを移譲',m.name);close();await loadComms();toast('オーナーを譲りました')}));actions.appendChild(transfer);
     }
-    if(!self&&mine>=2&&mine>targetRole&&hasCommunityPermission(c,'manageMembers')){
+    if(!self&&hasCommunityPermission(c,'manageMembers')&&(c.role==='owner'||targetRoleName==='member')){
       const kick=bx('キック（退出させる）','danger',async()=>runDialogAction(kick,'退出中…',async()=>{if(!await ask(m.name+'さんをキックしますか？招待コードで再参加できます。',false))return;await API.kick(c.id,m.id,false);recordCommunityAudit(c,'メンバーをキック',m.name+' @'+m.handle);close();await loadComms();toast('メンバーを退出させました')}));
       const ban=bx('BAN（参加できなくする）','danger',async()=>runDialogAction(ban,'BAN中…',async()=>{if(!await ask(m.name+'さんをBANしますか？解除するまで再参加できません。',false))return;await API.kick(c.id,m.id,true);recordCommunityAudit(c,'メンバーをBAN',m.name+' @'+m.handle);close();await loadComms();toast('メンバーをBANしました')}));
       actions.append(kick,ban);

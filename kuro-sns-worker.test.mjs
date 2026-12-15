@@ -1852,7 +1852,8 @@ test("story tray is rendered at the top of the home feed and scrolls horizontall
  assert.ok(html.includes(".stories{display:flex;flex:none;align-items:flex-start;gap:10px;min-height:148px;"));
  assert.ok(html.includes("overflow-x:auto;overflow-y:hidden"));
  assert.ok(html.includes(".feedscroll{flex:1;min-height:0;overflow-y:auto}"));
- assert.ok(html.includes("home:()=>Promise.all([loadFeed(),loadUsers(),loadTrends(),loadStories()])"));
+ /* [2026-12-15] 高速化: 右カラム非表示時はおすすめ/トレンドを取得しない形に変更 */
+ assert.ok(html.includes("const jobs=[loadFeed(),loadStories()]"));
  const loader=html.slice(html.indexOf("async function loadStories()"),html.indexOf("function latestStoryItem"));
  assert.ok(loader.includes("loadStorySeenIds();")&&loader.includes("renderStories();"));
  const renderer=html.slice(html.indexOf("function renderStories()"),html.indexOf("function openStoryComposer"));

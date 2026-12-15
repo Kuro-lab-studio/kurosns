@@ -2154,6 +2154,7 @@ test("invalid moderation settings are rejected instead of silently saving unsafe
 });
 
 test("community post API rejects banned words, links and excess mentions from server-side settings",async t=>{
+ mockSupabaseProfiles(t);
  for(const scenario of [
   {settings:{bannedWords:["荒らし語"],slowModeSeconds:0,mentionLimit:5,blockLinks:false},text:"これは荒らし語です",message:"禁止ワード"},
   {settings:{bannedWords:[],slowModeSeconds:0,mentionLimit:5,blockLinks:true},text:"https://example.test/path",message:"URL"},
@@ -2198,7 +2199,8 @@ test("poll and event posts also obey community moderation settings",async t=>{
  ]){
   mockSupabaseProfiles(t);
   const db=new FakeD1({firstValue:(sql)=>{
-   if(sql.includes("FROM community_members cm")||sql.includes("FROM community_members"))return{community_id:"community-1",permissions_json:'{"sendMessages":true}',id:"channel-1",name:"雑談"};
+   if(sql.includes("community_members cm")&&sql.includes("cc.id,cc.name,cm.community_id,cr.permissions_json"))return{id:"channel-1",name:"雑談",community_id:"community-1",permissions_json:'{"sendMessages":true}'};
+   if(sql.includes("SELECT settings_json FROM communities"))return{settings_json:JSON.stringify({moderationSettings:{bannedWords:["荒らし語"],slowModeSeconds:0,mentionLimit:5,blockLinks:false}})};
    if(sql.includes("SELECT settings_json FROM communities"))return{settings_json:JSON.stringify({moderationSettings:{bannedWords:["荒らし語"],slowModeSeconds:0,mentionLimit:5,blockLinks:false}})};
    return null;
   }});

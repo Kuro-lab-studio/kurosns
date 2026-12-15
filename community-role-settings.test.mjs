@@ -320,7 +320,7 @@ test("moderator role name does not bypass disabled moderateMessages when pinning
  assert.equal(db.calls.some(call=>call.sql.includes("INSERT INTO community_pins")),false);
 });
 
-test("a superadmin can delete a channel without being a member of its community",async t=>{
+test("an account without super-admin registration cannot delete a channel outside its community",async t=>{
  const original=globalThis.fetch;
  globalThis.fetch=async input=>{
   const url=new URL(typeof input==="string"?input:input.url);
@@ -329,6 +329,14 @@ test("a superadmin can delete a channel without being a member of its community"
   throw new Error("Unexpected request: "+url.pathname);
  };
  t.after(()=>{globalThis.fetch=original});
+ const db=new FakeD1({firstValue:sql=>{
+  if(sql.includes("LEFT JOIN community_members m ON m.community_id=c.community_id AND m.user_id=?")&&sql.includes("WHERE c.id=?"))return{community_id:"community-1",role:null,permissions_json:null,member_user_id:null};
+  return null;
+ }});
+ const response=await worker.fetch(request("/channels/channel-1","DELETE"),baseEnv(db));
+ assert.equal(response.status,403);
+ assert.equal(db.calls.some(call=>call.sql.includes("DELETE FROM community_channels WHERE id=?")),false);
+});
  const db=new FakeD1({firstValue:sql=>{
   if(sql.includes("LEFT JOIN community_members m ON m.community_id=c.community_id AND m.user_id=?")&&sql.includes("WHERE c.id=?"))return{community_id:"community-1",role:null,permissions_json:null,member_user_id:null};
   if(sql.includes("SELECT COUNT(*) AS n FROM community_channels"))return{n:2};

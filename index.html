@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <!-- 変更: 縦向き固定・ピンチズーム無効化（スマホ向け。iOS Safariはviewport指定を一部無視するためJSでも防止） -->
 <link rel="manifest" href="/manifest.webmanifest">
-<style>@media(max-width:760px){html,body{touch-action:manipulation}}</style>
+<style>@media(max-width:760px){html,body{touch-action:manipulation}}/* [2026-12-15] 高速化: 画面外の投稿・メッセージは描画を後回しにしてスクロールを軽くする */
+.post{content-visibility:auto;contain-intrinsic-size:auto 320px}
+@media(max-width:760px){.msg,.cm{content-visibility:auto;contain-intrinsic-size:auto 72px}}
+</style>
 <script>
 document.addEventListener('gesturestart',function(e){e.preventDefault()});
 document.addEventListener('gesturechange',function(e){e.preventDefault()});
@@ -55,6 +58,8 @@ if(window.screen&&screen.orientation&&typeof screen.orientation.lock==='function
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="preconnect" href="https://api.kurosns.cc.cd">
+<!-- [2026-12-15] 高速化: 認証SDKを先読みして初期表示の待ちを減らす -->
+<link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet"></noscript>
 <style>
@@ -2299,6 +2304,8 @@ const formatMessageDateTime=value=>{
   return date.toLocaleString('ja-JP',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
 };
 const tm=ts=>new Date(ts).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
+/* [2026-12-15] トーク一覧の時刻をLINE風に: 今日=時刻 / 昨日 / それ以前=日付（年が違えば年付き） */
+const listTime=ts=>{const d=new Date(ts);if(isNaN(d))return'';const now=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime(),diff=Math.round((day(now)-day(d))/86400000);if(diff<=0)return tm(ts);if(diff===1)return'昨日';return (d.getFullYear()!==now.getFullYear()?d.getFullYear()+'/':'')+(d.getMonth()+1)+'/'+d.getDate()};
 const ago=ts=>{const m=Math.floor((Date.now()-ts)/6e4);return m<1?'たった今':m<60?m+'分':m<1440?Math.floor(m/60)+'時間':new Date(ts).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'})};
 const safeImg=u=>/^(https?:\/\/|data:image\/|\/)/.test(u||'')?u:'';
 // KURO SNS custom stickers are served from the SNS Cloudinary asset space.
@@ -2846,9 +2853,10 @@ async function fetchSupabaseProfile({id,username}={}){
   if(error)throw error;
   return data||null;
 }
-async function hydrateSupabaseProfile(base){
+async function hydrateSupabaseProfile(base,knownAuthUser){
   if(!supabaseAuth)return base;
-  const authResult=await supabaseAuth.auth.getUser(),authUser=authResult.data&&authResult.data.user;
+  /* [2026-12-15] 高速化: 取得済みの認証ユーザーを渡せるようにして二重取得を避ける */
+  const authUser=knownAuthUser||(await supabaseAuth.auth.getUser()).data?.user;
   if(!authUser)return base;
   const profile=await fetchSupabaseProfile({id:authUser.id});
   if(profile)return mapSupabaseProfile(profile,base||{});
@@ -2902,11 +2910,23 @@ async function refreshAuthToken(){
   }
   return authRefreshPromise;
 }
+/* [2026-12-15] 高速化: APIのたびにセッション確認をしない。トークンは認証状態変化で更新されるため、
+   同期は30秒に1回まで・同時実行は1本にまとめる（期限切れは401時の更新で吸収） */
+let kuroTokenSyncAt=0,kuroTokenSyncPromise=null;
+function syncAuthTokenThrottled(){
+  if(!supabaseAuth)return Promise.resolve();
+  if(token&&Date.now()-kuroTokenSyncAt<30000)return Promise.resolve();
+  if(!kuroTokenSyncPromise){
+    kuroTokenSyncPromise=(async()=>{
+      try{const {data}=await supabaseAuth.auth.getSession();if(data&&data.session&&data.session.access_token)storeAuthSession(data.session)}catch(error){console.warn('Supabase API token sync failed:',error)}
+      kuroTokenSyncAt=Date.now();
+    })().finally(()=>{kuroTokenSyncPromise=null});
+  }
+  return kuroTokenSyncPromise;
+}
 const R=async(m,p,b)=>{
   const request=()=>fetch(API_BASE+p,{method:m,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:b?JSON.stringify(b):undefined});
-  if(supabaseAuth){
-    try{const {data}=await supabaseAuth.auth.getSession();if(data&&data.session&&data.session.access_token)storeAuthSession(data.session)}catch(error){console.warn('Supabase API token sync failed:',error)}
-  }
+  await syncAuthTokenThrottled();
   // 送信(clientId付きで冪等)・削除・取得など、再試行しても安全なものは
   // 通信エラー/429/5xxで自動再試行する。401はトークンを更新して再試行する。
   const retryable=['GET','DELETE','PATCH','PUT'].includes(m)||!!(b&&b.clientId);
@@ -2965,13 +2985,14 @@ async function readSupabaseRelationshipUsers(ownerId,kind){
 }
 const RemoteAPI={
   me:async()=>{
-     const base=token?await R('GET','/me').catch(()=>null):null;
-     if(!supabaseAuth)return base;
+     /* [2026-12-15] 高速化: /me と認証ユーザー取得を並列化（直列3往復→2往復） */
+     const basePromise=token?R('GET','/me').catch(()=>null):Promise.resolve(null);
+     if(!supabaseAuth)return basePromise;
      try{
-       const {data}=await supabaseAuth.auth.getUser();
+       const [base,{data}]=await Promise.all([basePromise,supabaseAuth.auth.getUser()]);
        if(!data||!data.user)return base;
-       return await hydrateSupabaseProfile(base||{id:data.user.id,handle:data.user.user_metadata&&data.user.user_metadata.handle||'',name:data.user.user_metadata&&data.user.user_metadata.name||''});
-     }catch(error){console.warn('Supabase profile load failed:',error);return base}
+       return await hydrateSupabaseProfile(base||{id:data.user.id,handle:data.user.user_metadata&&data.user.user_metadata.handle||'',name:data.user.user_metadata&&data.user.user_metadata.name||''},data.user);
+     }catch(error){console.warn('Supabase profile load failed:',error);return basePromise}
    },
   login:async b=>{
     if(!REMOTE_API_ENABLED)throw new Error('Supabase接続設定がありません');
@@ -3231,7 +3252,9 @@ let ME=null;
 const pick=()=>new Promise(res=>{const f=$('#file');f.value='';f.onchange=()=>res(f.files[0]||null);f.click()});
 const pickUpload=async()=>{const f=await pick();return f?API.upload(f):''};
 const pickAvatarUpload=async()=>{const f=await pick();return f?(typeof API.uploadAvatar==='function'?API.uploadAvatar(f):API.upload(f)):''};
+/* [2026-12-15] 高速化: 画面切替のたびに全再取得しない。リアルタイム更新がある前提で画面ごとに保持期間を延ばす */
 const NAVIGATION_CACHE_MS=1800;
+const NAVIGATION_CACHE_MS_BY_VIEW={home:20000,chat:10000,community:20000,notif:10000,discover:60000,profile:20000,settings:20000,thread:5000};
 const navigationLoads=new Map();
 let activeNavigationKey='';
 const KURO_PERF_LIMIT=80;
@@ -3272,12 +3295,20 @@ function navigationRouteKey(name){
 function runNavigationLoad(name,key,force){
   const now=Date.now(),previous=navigationLoads.get(key);
   if(previous&&previous.promise)return previous.promise;
-  if(!force&&previous&&now-previous.loadedAt<NAVIGATION_CACHE_MS){
+  if(!force&&previous&&now-previous.loadedAt<(NAVIGATION_CACHE_MS_BY_VIEW[name]||NAVIGATION_CACHE_MS)){
     recordKuroPerf('navigation-cache:'+name,performance.now(),{cached:true});
     return Promise.resolve();
   }
   const loaders={
-    home:()=>Promise.all([loadFeed(),loadUsers(),loadTrends(),loadStories()]),
+    home:()=>{const jobs=[loadFeed(),loadStories()];
+      /* [2026-12-15] 高速化: スマホでは非表示の右カラム（トレンド/おすすめ）を取得しない。
+         おすすめ分析は最大22回のAPIを呼ぶため、表示される画面幅の時だけ後回しで読む */
+      const rightCol=document.querySelector('.rightcol');
+      if(rightCol&&getComputedStyle(rightCol).display!=='none'){
+        const later=()=>{loadUsers().catch(()=>{});loadTrends().catch(()=>{})};
+        if(window.requestIdleCallback)requestIdleCallback(later,{timeout:2000});else setTimeout(later,300);
+      }
+      return Promise.all(jobs)},
     community:loadComms,discover:loadDiscover,chat:loadConvs,notif:loadNotifs,
     profile:loadProfile,thread:loadThread,settings:loadSettingsPage
   };
@@ -5231,7 +5262,7 @@ function postEl(p,full){
   b.append(top,body);
   if(p.quotedPost)b.appendChild(quotePreviewCard(p.quotedPost));
   else if(p.quoteUnavailable)b.appendChild(h('div','quoted-post quoted-post-unavailable','引用元の投稿は表示できません'));
-  postMediaList(p).forEach(media=>{const url=safeImg(media.url);if(!url)return;if(media.type==='video'){const video=h('video','post-video');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';video.setAttribute('aria-label','投稿動画');b.appendChild(video)}else{const image=h('img','pimg');image.src=url;image.loading='lazy';image.alt='添付画像';b.appendChild(image)}});
+  postMediaList(p).forEach(media=>{const url=safeImg(media.url);if(!url)return;if(media.type==='video'){const video=h('video','post-video');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';video.setAttribute('aria-label','投稿動画');b.appendChild(video)}else{const image=h('img','pimg');image.src=url;image.loading='lazy';image.decoding='async';image.alt='添付画像';b.appendChild(image)}});
   const ac=h('div','actions');
   const btn=(icon,label,n,cls,fn)=>{const x=h('button','act'+(cls?' '+cls:''));x.setAttribute('aria-label',label);x.append(ic(icon));if(n!=null)x.appendChild(h('span','cnt',n));x.onclick=fn;return x};
   ac.appendChild(btn('reply','返信',p.replies||0,'',()=>{if(full){const panel=a.closest('.inline-thread'),input=panel&&panel.querySelector('textarea');if(input){input.dataset.parentPostId=String(p.id);input.placeholder='返信先: @'+(p.handle||'ユーザー');input.focus()}else{window.Kuro.setReplyParent(p.id);$('#rtext').focus()}}else openInlineThread(p.id,a)}));
@@ -5407,9 +5438,11 @@ try{compactFeed=localStorage.getItem(FEED_DENSITY_KEY)==='compact'}catch(_){}
 function applyFeedDensity(){const posts=$('#posts'),button=$('#feed-density');posts.classList.toggle('compact-feed',compactFeed);button.textContent='表示: '+(compactFeed?'コンパクト':'標準');button.setAttribute('aria-pressed',String(compactFeed))}
 $('#feed-density').onclick=()=>{compactFeed=!compactFeed;try{localStorage.setItem(FEED_DENSITY_KEY,compactFeed?'compact':'standard')}catch(_){}applyFeedDensity()};
 applyFeedDensity();
-let trendsRequestId=0,usersRequestId=0,discoverDataPromise=null;
-function getDiscoverDataShared(){
-  if(!discoverDataPromise)discoverDataPromise=Promise.resolve().then(getDiscoverData).finally(()=>{discoverDataPromise=null});
+let trendsRequestId=0,usersRequestId=0,discoverDataPromise=null,discoverDataCache=null,discoverDataCacheAt=0;
+/* [2026-12-15] 高速化: おすすめ分析（最大22回のAPI）は5分キャッシュ。フォロー/興味変更時はforceで取り直す */
+function getDiscoverDataShared(force=false){
+  if(!force&&discoverDataCache&&Date.now()-discoverDataCacheAt<300000)return Promise.resolve(discoverDataCache);
+  if(!discoverDataPromise)discoverDataPromise=Promise.resolve().then(getDiscoverData).then(data=>{discoverDataCache=data;discoverDataCacheAt=Date.now();return data}).finally(()=>{discoverDataPromise=null});
   return discoverDataPromise;
 }
 async function loadTrends(){
@@ -5437,7 +5470,7 @@ async function loadUsers(){
     const reason=(u.commonFollowing||[]).length?'共通フォロー '+u.commonFollowing.length+'人':(u.interestMatches||[]).length?'興味が近い':'最近の投稿からおすすめ';
     t.appendChild(h('span',null,'@'+u.handle+' ・ '+reason));
     const follow=h('button','btn'+(u.isFollowing?' fol':''),u.isFollowing?'フォロー中':'フォロー');
-    follow.onclick=async e=>{e.stopPropagation();follow.disabled=true;try{await followAndPush(u.handle,!u.isFollowing,u.id);await loadUsers();await loadDiscover();await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{follow.disabled=false}};
+    follow.onclick=async e=>{e.stopPropagation();follow.disabled=true;try{await followAndPush(u.handle,!u.isFollowing,u.id);await loadUsers();await loadDiscover({force:true});await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{follow.disabled=false}};
     row.style.cursor='pointer';row.onclick=()=>openUser(u.handle);row.append(av(u.name,40,u.avatar),t,follow);box.appendChild(row);
   });
   if(!users.length)box.appendChild(h('div','hint',query?'該当するユーザーがいません':'おすすめできるユーザーがまだいません'));
@@ -5512,7 +5545,7 @@ function discoverCard(user){
     try{
       await followAndPush(user.handle,!user.isFollowing,user.id);
       toast(user.isFollowing?'フォローを解除しました':'フォローしました');
-      await loadDiscover();
+      await loadDiscover({force:true});
       await loadUsers();
       await badges();
     }catch(error){toast(error.message||'フォローを更新できませんでした')}
@@ -5532,7 +5565,7 @@ function renderDiscover(data){
     button.onclick=async()=>{
       const next=new Set(selected);
       if(next.has(tag))next.delete(tag);else if(next.size<8)next.add(tag);else return toast('興味タグは8個まで選べます');
-      await saveDiscoverInterests([...next]);await loadDiscover();
+      await saveDiscoverInterests([...next]);await loadDiscover({force:true});
     };
     chips.appendChild(button);
   });
@@ -5569,7 +5602,7 @@ async function loadDiscover(options={}){
   const requestId=++discoverRenderRequestId,userId=String(ME.id),box=$('#discover-users');
   if(box&&!box.children.length)box.appendChild(h('div','discover-no-results','ユーザーを分析しています…'));
   try{
-    const data=await getDiscoverDataShared();
+    const data=await getDiscoverDataShared(options.force===true);
     if(requestId!==discoverRenderRequestId||!ME||String(ME.id)!==userId)return;
     discoverSnapshot=data;renderDiscover(data);
     if(preserveScroll&&scrollRoot)scrollRoot.scrollTop=oldScrollTop;
@@ -5583,7 +5616,7 @@ $('#discover-tabs').addEventListener('click',e=>{
   const button=e.target.closest('button[data-discover-mode]');if(!button)return;
   discoverMode=button.dataset.discoverMode;renderDiscover(discoverSnapshot||{users:[],interestOptions:[],selectedInterests:[]});
 });
-$('#discover-interest-reset').onclick=async()=>{await saveDiscoverInterests([]);await loadDiscover()};
+$('#discover-interest-reset').onclick=async()=>{await saveDiscoverInterests([]);await loadDiscover({force:true})};
 
 
 /* ---------- ダイアログ部品 ---------- */
@@ -5701,7 +5734,7 @@ function renderRail(){
     const b=h('button','srv c'+(i%5+1)+(active?' on':''),c.icon||[...name][0]);
     b.type='button';b.dataset.communityId=String(c.id);b.title=name;
     b.setAttribute('aria-label',name+(active?'（選択中）':''));b.setAttribute('aria-pressed',String(active));
-    if(c.iconImage){b.textContent='';const img=h('img');img.src=c.iconImage;img.alt='';img.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';b.appendChild(img)}
+    if(c.iconImage){b.textContent='';const img=h('img');img.src=c.iconImage;img.alt='';img.loading='lazy';img.decoding='async';img.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';b.appendChild(img)}
     if(c.unread&&!active)b.appendChild(h('span','badge',c.unread>99?'99+':c.unread));
     b.onclick=()=>{
       if(String(C.cid)===String(c.id))return;
@@ -7369,7 +7402,7 @@ async function loadConvs(options={}){
     box.innerHTML='';
     list.filter(c=>!query||c.name.toLowerCase().includes(query)||(c.handle||'').toLowerCase().includes(query)||(c.last||'').toLowerCase().includes(query)).forEach(c=>{
     const b=h('button','conv'+(conv&&conv.id===c.id?' sel':''));b.dataset.conversationId=String(c.id);
-    const t=h('div','t'),r=h('div','r',c.ts?tm(c.ts):'');
+    const t=h('div','t'),r=h('div','r',c.ts?listTime(c.ts):'');
     const title=h('b');title.textContent=c.name;
     if(c.group)title.appendChild(h('small','conv-muted',' · グループ'));
     if(c.muted)title.appendChild(h('small','conv-muted',' · ミュート中'));
@@ -9303,7 +9336,7 @@ async function loadProfile(options={}){
   $('#editbtn').style.display=$('#logoutbtn').style.display=u.isMe?'':'none';
   const fb=$('#followbtn');fb.style.display=$('#dmbtn').style.display=u.isMe?'none':'';fb.textContent=u.isFollowing?'フォロー中':'フォローする';fb.className='btn'+(u.isFollowing?' ghost':'');
   fb.setAttribute('aria-pressed',String(!!u.isFollowing));
-  fb.onclick=async()=>{fb.disabled=true;try{await followAndPush(u.handle,!u.isFollowing,u.id);await loadProfile();await loadDiscover();await loadUsers();await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{fb.disabled=false}};
+  fb.onclick=async()=>{fb.disabled=true;try{await followAndPush(u.handle,!u.isFollowing,u.id);await loadProfile();await loadDiscover({force:true});await loadUsers();await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{fb.disabled=false}};
   $('#dmbtn').onclick=async()=>{const c=await API.createConv(u.handle);go('chat');selectConv(c)};
   const r=await API.feed({author:u.id});
   if(requestId!==profileLoadId||!$('#view-profile').classList.contains('active'))return;
@@ -9328,7 +9361,7 @@ async function loadProfile(options={}){
   });
   const pb2=$('#pbody'),g=$('#grid'),listsBox=$('#profile-lists');pb2.innerHTML='';g.innerHTML='';listsBox.innerHTML='';
   r.items.sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||(b.ts||0)-(a.ts||0));
-  r.items.forEach(p=>{pb2.appendChild(postEl(p));const media=postMediaList(p)[0];if(media){const url=safeImg(media.url);if(url){const tile=h('div','tile');if(media.type==='video'){const video=h('video');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';tile.appendChild(video)}else{const image=h('img');image.src=url;tile.appendChild(image)}g.appendChild(tile)}}});
+  r.items.forEach(p=>{pb2.appendChild(postEl(p));const media=postMediaList(p)[0];if(media){const url=safeImg(media.url);if(url){const tile=h('div','tile');if(media.type==='video'){const video=h('video');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';tile.appendChild(video)}else{const image=h('img');image.src=url;image.loading='lazy';image.decoding='async';tile.appendChild(image)}g.appendChild(tile)}}});
   if(!r.items.length)pb2.appendChild(h('div','hint','まだ投稿がありません'));
   if(u.isMe&&!REMOTE){
     const localData=await API.prototypeData(),head=h('div','profile-list-head'),manage=bx('リストを管理','ghost',()=>openFeatureModal('lists'));
@@ -9497,6 +9530,14 @@ if(homeFeedScroll&&homeFeedHead){
 }
 
 (async()=>{
+  /* [2026-12-15] 高速化: ヘルスチェックとセッション復元を並列に開始し、起動の直列待ちを減らす */
+  const sessionRestorePromise=(REMOTE_API_ENABLED&&supabaseAuth)?(async()=>{
+    try{
+      const {data,error}=await supabaseAuth.auth.getSession();
+      if(error)console.warn('Supabase session restore:',error.message);
+      if(data&&data.session)storeAuthSession(data.session);
+    }catch(error){console.warn('Supabase session restore failed:',error)}
+  })():Promise.resolve();
   if(REMOTE_API_ENABLED){
     API=RemoteAPI;
     try{const r=await fetch(API_BASE+'/health',{cache:'no-store'});REMOTE=r.ok&&(await r.json()).app==='kuro-sns'}
@@ -9510,13 +9551,7 @@ if(homeFeedScroll&&homeFeedHead){
   $('#auth-login-switch').hidden=!REMOTE;
   $('#lmode').textContent=REMOTE?'Supabase Authでログイン・新規登録できます。':REMOTE_API_ENABLED?'サーバーに接続できません。ローカル保存には切り替えず、接続が復旧するまで投稿・ログインを停止しています。ページを再読み込みしてください。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
   showAuthMode('login');
-  if(REMOTE_API_ENABLED&&supabaseAuth){
-    try{
-      const {data,error}=await supabaseAuth.auth.getSession();
-      if(error)console.warn('Supabase session restore:',error.message);
-      if(data&&data.session)storeAuthSession(data.session);
-    }catch(error){console.warn('Supabase session restore failed:',error)}
-  }
+  await sessionRestorePromise;
   const authError=new URLSearchParams(window.location.search).get('error_description')||new URLSearchParams(window.location.hash.replace(/^#/,'')).get('error_description');
   if(authError)toast('認証に失敗しました: '+authError);
   ME=await API.me();

@@ -1557,7 +1557,7 @@ test("posting in a community channel notifies members and honors @mentions",asyn
  mockSupabaseProfiles(t);
  const communityDb=new FakeD1({
   firstValue:sql=>sql.includes("FROM community_channels cc")
-   ?{community_id:"community-1",permissions_json:"{}",channel_name:"雑談",member_user_id:USER_ID}
+   ?{community_id:"community-1",permissions_json:'{"sendMessages":true,"attachFiles":true}',channel_name:"雑談",member_user_id:USER_ID}
    :null,
   allRows:sql=>sql.includes("SELECT m.user_id FROM community_members")?[{user_id:PEER_ID}]:[]
  });

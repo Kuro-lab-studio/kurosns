@@ -107,7 +107,7 @@ test("GET /channels/:id/messages returns persisted community system-event metada
  mockSupabaseProfiles(t);
  const event={type:"member_joined",actorId:USER_ID,actorName:"テストユーザー"};
  const communityDb=new FakeD1({
-  firstValue:sql=>sql.includes("SELECT cm.community_id,cr.permissions_json")?{community_id:"community-1",permissions_json:"{}"}:null,
+  firstValue:sql=>sql.includes("FROM community_channels cc")?{community_id:"community-1",permissions_json:"{}",member_user_id:USER_ID}:null,
   allRows:sql=>sql.includes("FROM community_messages m WHERE")?[{
    id:"system-1",channel_id:"channel-1",author_id:USER_ID,body:"テストユーザーさんがコミュニティに参加しました",
    media_json:"[]",reply_to:null,payload:JSON.stringify({systemEvent:event}),created_at:123

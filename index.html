@@ -2777,22 +2777,52 @@ if(supabaseAuth){
     }else if(event==='SIGNED_OUT'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}}
   });
 }
+let authRefreshPromise=null;
+async function refreshAuthToken(){
+  if(!supabaseAuth)return false;
+  if(!authRefreshPromise){
+    authRefreshPromise=(async()=>{
+      try{
+        const {data,error}=await supabaseAuth.auth.refreshSession();
+        if(!error&&data&&data.session&&data.session.access_token){storeAuthSession(data.session);return true}
+      }catch(error){console.warn('Supabase API token refresh failed:',error)}
+      // 自動リフレッシュと競合して失敗した場合は、更新済みのセッションを取り直す
+      try{
+        const {data}=await supabaseAuth.auth.getSession();
+        if(data&&data.session&&data.session.access_token){storeAuthSession(data.session);return true}
+      }catch(_){}
+      return false;
+    })().finally(()=>{authRefreshPromise=null});
+  }
+  return authRefreshPromise;
+}
 const R=async(m,p,b)=>{
   const request=()=>fetch(API_BASE+p,{method:m,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:b?JSON.stringify(b):undefined});
   if(supabaseAuth){
     try{const {data}=await supabaseAuth.auth.getSession();if(data&&data.session&&data.session.access_token)storeAuthSession(data.session)}catch(error){console.warn('Supabase API token sync failed:',error)}
   }
-  let response=await request();
-  if(response.status===401&&supabaseAuth&&p!=='/login'){
-    try{
-      const {data,error}=await supabaseAuth.auth.refreshSession();
-      if(!error&&data&&data.session&&data.session.access_token){storeAuthSession(data.session);response=await request()}
-    }catch(error){console.warn('Supabase API token refresh failed:',error)}
+  // 送信(clientId付きで冪等)・削除・取得など、再試行しても安全なものは
+  // 通信エラー/429/5xxで自動再試行する。401はトークンを更新して再試行する。
+  const retryable=['GET','DELETE','PATCH','PUT'].includes(m)||!!(b&&b.clientId);
+  let response=null,lastError=null,refreshed=false;
+  for(let attempt=0;attempt<4;attempt++){
+    try{response=await request();lastError=null}catch(error){response=null;lastError=error}
+    if(response&&response.status===401&&supabaseAuth&&p!=='/login'&&!refreshed){
+      refreshed=true;
+      if(await refreshAuthToken())continue;
+    }
+    const retryableStatus=!!response&&(response.status===429||response.status>=500);
+    if((lastError||retryableStatus)&&retryable&&attempt<3){
+      await new Promise(resolve=>setTimeout(resolve,attempt===0?600:1500));
+      continue;
+    }
+    break;
   }
+  if(!response)throw lastError||new Error('通信に失敗しました');
   if(!response.ok){
     if(response.status===401&&token&&p!=='/login'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}ME=null;$('#login').hidden=false;showAuthMode('login')}
     let message='';try{message=(await response.json()).error}catch(e){}
-    throw Object.assign(new Error(message||response.status),{friendly:!!message});
+    throw Object.assign(new Error(message||response.status),{friendly:!!message,status:response.status});
   }
   return response.status===204?null:response.json();
 };
@@ -3046,12 +3076,14 @@ const RemoteAPI={
     return (Array.isArray(rows)?rows:[]).map(person=>({...person,isFollowing:following.has(String(person.id))}));
   },
   followedUsers:()=>R('GET','/followed-users'),
-  upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||data.message||('アップロードに失敗しました (HTTP '+r.status+')'));if(!data.url)throw new Error('アップロード先からURLが返されませんでした');return data.url},
+  upload:async f=>{const attempt=()=>fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});let r;try{r=await attempt()}catch(error){await new Promise(resolve=>setTimeout(resolve,800));r=await attempt()}if(r.status===401&&await refreshAuthToken())r=await attempt();const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||data.message||('アップロードに失敗しました (HTTP '+r.status+')'));if(!data.url)throw new Error('アップロード先からURLが返されませんでした');return data.url},
   uploadVideo:async file=>{
     const mime=String(file&&file.type||'').toLowerCase();
     if(!['video/mp4','video/webm','video/quicktime'].includes(mime))throw new Error('動画はMP4・WebM・MOVに対応しています');
     if(!file.size||file.size>50*1024*1024)throw new Error('動画は50MB以下にしてください');
-    const response=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':mime,...(token?{Authorization:'Bearer '+token}:{})},body:file});
+    const attemptUpload=()=>fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':mime,...(token?{Authorization:'Bearer '+token}:{})},body:file});
+    let response;try{response=await attemptUpload()}catch(error){await new Promise(resolve=>setTimeout(resolve,800));response=await attemptUpload()}
+    if(response.status===401&&await refreshAuthToken())response=await attemptUpload();
     const data=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(data.error||data.message||('動画のアップロードに失敗しました (HTTP '+response.status+')'));
     if(!data.url)throw new Error('アップロード先から動画URLが返されませんでした');
@@ -5685,7 +5717,7 @@ function openCommunityMessageMenu(message,event,ch){
   if(canManageCommunity(cur()))add(message.pinned?'ピン留めを解除':'メッセージを固定','📌',async()=>{if(message.pinned)await API.unpinCommunityMessage(ch.id,message.id);else await API.pinCommunityMessage(ch.id,message.id);await loadChMsgs()});
   if(message.text)add('コピー','▢',async()=>{try{await navigator.clipboard.writeText(String(message.text));toast('メッセージをコピーしました')}catch(_){toast('コピーできませんでした')}});
   if(message.mine&&message.text)add('編集','✎',async()=>{const value=await ask('メッセージを編集',true,message.text,1000);if(value){await API.editChMessage(ch.id,message.id,value);await loadChMsgs()}});
-  if(message.mine||canManageCommunity(cur()))add('削除','⌫',async()=>{if(!await ask('このメッセージを削除しますか？',false))return;await API.deleteChMessage(ch.id,message.id);await loadChMsgs()},'danger');
+  if(message.mine||canManageCommunity(cur()))add('削除','⌫',async()=>{if(!await ask('このメッセージを削除しますか？',false))return;try{await API.deleteChMessage(ch.id,message.id);await loadChMsgs()}catch(error){toast(error.message||'メッセージを削除できませんでした')}},'danger');
   menu.hidden=false;const rect=event&&event.currentTarget&&event.currentTarget.getBoundingClientRect?event.currentTarget.getBoundingClientRect():null;
   const x=event&&Number.isFinite(event.clientX)&&event.clientX?event.clientX:(rect?rect.left:16),y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
   menu.style.left=Math.max(8,Math.min(x,window.innerWidth-220))+'px';menu.style.top=Math.max(8,Math.min(y,window.innerHeight-300))+'px';
@@ -5813,7 +5845,7 @@ function msgEl(m,ch){
   }
   const acts=h('span','macts'),ib=(icon,label,fn)=>{const b=h('button','iconbtn');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.appendChild(ic(icon));b.onclick=fn;return b};
   if(m.mine&&m.text)acts.appendChild(ib('edit','編集',async()=>{const t=await ask('メッセージを編集',true,m.text,1000);if(t){await API.editChMessage(ch.id,m.id,t);loadChMsgs()}}));
-  if(m.canDelete)acts.appendChild(ib('trash','削除',async()=>{if(!await ask('このメッセージを削除しますか?',false))return;await API.deleteChMessage(ch.id,m.id);if(!m.mine){const community=cur();if(community)recordCommunityAudit(community,'メッセージを削除','#'+ch.name+' / '+(m.name||'ユーザー'),'moderation')}loadChMsgs()}));
+  if(m.canDelete)acts.appendChild(ib('trash','削除',async()=>{if(!await ask('このメッセージを削除しますか?',false))return;try{await API.deleteChMessage(ch.id,m.id)}catch(error){toast(error.message||'メッセージを削除できませんでした');return}if(!m.mine){const community=cur();if(community)recordCommunityAudit(community,'メッセージを削除','#'+ch.name+' / '+(m.name||'ユーザー'),'moderation')}loadChMsgs()}));
   if(acts.children.length)nm.appendChild(acts);
   if(m.replyTo){const quote=h('button','community-reply-quote');quote.type='button';quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');quote.title='返信元メッセージへ移動';quote.onclick=event=>{event.stopPropagation();if(m.replyTo.id)jumpToCommunityMessage(m.replyTo.id).catch(error=>toast(error.message||'返信元へ移動できませんでした'))};w.appendChild(quote)}
   const tx=h('div','tx');highlightCommunityMentions(tx,m.text||'');w.append(nm,tx);

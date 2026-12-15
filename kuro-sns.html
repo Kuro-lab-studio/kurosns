@@ -6094,8 +6094,7 @@ async function cSend(payload){
   if(settings.blockLinks&&/https?:\/\/\S+/i.test(body)){toast('URLを含む投稿はこのコミュニティでは送信できません');return false}
   const mentions=(body.match(/@[A-Za-z0-9_.\u3040-\u30ff\u4e00-\u9fff]+/g)||[]).length;
   if(mentions>Number(settings.mentionLimit==null?5:settings.mentionLimit)){toast('1投稿あたりのメンション上限を超えています');return false}
-  const now=Date.now(),slow=Number(settings.slowModeSeconds)||0,last=Number(settings.lastSentAt)||0;
-  if(slow>0&&last&&now-last<slow*1000){toast('スローモード中です。あと'+Math.ceil((slow*1000-(now-last))/1000)+'秒待ってください');return false}
+  const now=Date.now();
   const channelId=String(C.chid),clientId=createClientMessageId();
   communitySendBusy=true;updateCommunityComposer();$('#cq').value='';
   const message=normalizeCommunityMessage({...payload,id:clientId,clientId,uid:ME&&ME.id||'',senderId:ME&&ME.id||'',name:ME&&ME.name||'あなた',handle:ME&&ME.handle||'',avatar:ME&&ME.avatar||'',mine:true,ts:now,delivery:'sending'});
@@ -6106,7 +6105,7 @@ async function cSend(payload){
     const box=$('#cmsgs'),oldHeight=box.scrollHeight,oldTop=box.scrollTop,wasAtBottom=oldHeight-oldTop-box.clientHeight<90,channel=C.chs.find(item=>String(item.id)===channelId);
     if(channel){if(!box.querySelector('[data-community-message-id]'))box.replaceChildren();box.appendChild(msgEl(message,channel));if(wasAtBottom)bottom(box);else box.scrollTop=oldTop+(box.scrollHeight-oldHeight)}
   }
-  clearCommunityReply();settings.lastSentAt=now;writeCommunitySettings(community,settings);
+  clearCommunityReply();
   communitySendBusy=false;updateCommunityComposer();
   sendPendingCommunityMessage(clientId).catch(error=>console.warn('Optimistic community send failed:',error));
   return true;
@@ -6283,6 +6282,13 @@ function readCommunitySettings(community){
   settings.channelNotifications=settings.channelNotifications&&typeof settings.channelNotifications==='object'?settings.channelNotifications:{};
   settings.channelNotifications=Object.fromEntries(Object.entries(settings.channelNotifications).map(([id,value])=>[id,value==='none'?'none':'mentions']));
   settings.desktopNotifications=settings.desktopNotifications===true;
+  const serverModeration=community&&community.moderationSettings&&typeof community.moderationSettings==='object'?community.moderationSettings:null;
+  if(serverModeration){
+    settings.bannedWords=Array.isArray(serverModeration.bannedWords)?serverModeration.bannedWords:[];
+    settings.slowModeSeconds=Number(serverModeration.slowModeSeconds)||0;
+    settings.mentionLimit=Number.isInteger(Number(serverModeration.mentionLimit))?Number(serverModeration.mentionLimit):5;
+    settings.blockLinks=serverModeration.blockLinks===true;
+  }
   return settings;
 }
 function writeCommunitySettings(community,settings){

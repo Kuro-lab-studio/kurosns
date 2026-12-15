@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "KURO SNS",
+  "short_name": "KURO SNS",
+  "description": "KURO SNSのソーシャルネットワーク",
+  "lang": "ja",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f4fa",
+  "theme_color": "#4F46E5",
+  "icons": [
+    {
+      "src": "/logo/kurolab_icon_maru_800.png",
+      "sizes": "800x800",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

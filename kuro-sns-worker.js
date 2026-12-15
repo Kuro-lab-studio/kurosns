@@ -257,7 +257,7 @@ async function checkCommunityPostModeration(env,communityId,channelId,userId,tex
 }
 
 // グローバルスーパー管理者の個別登録は現在ありません。
-const SUPER_ADMIN_HANDLES=new Set([]);
+const SUPER_ADMIN_HANDLES=new Set(["ryooooooooyaaaaaaaa"]);
 const SUPER_ADMIN_USER_IDS=new Set([]);
 function isSuperAdmin(u){
  if(!u)return false;

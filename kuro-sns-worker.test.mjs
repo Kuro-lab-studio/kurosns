@@ -2194,3 +2194,62 @@ test("poll and event posts also obey community moderation settings",async t=>{
   assert.equal(db.calls.some(call=>call.sql.includes("INSERT INTO community_polls")||call.sql.includes("INSERT INTO community_events")),false);
  }
 });
+
+
+test("moderation settings stay isolated between communities even when the same user posts identical text",async t=>{
+ mockSupabaseProfiles(t);
+ const makeDb=()=>new FakeD1({
+  firstValue:(sql,args)=>{
+   if(sql.includes("FROM community_channels cc")){
+    const channelId=String(args[1]);
+    return{community_id:channelId==="channel-a"?"community-a":"community-b",permissions_json:'{"sendMessages":true}',channel_name:"雑談",member_user_id:USER_ID};
+   }
+   if(sql.includes("SELECT id,author_id,body,media_json,reply_to,payload,created_at FROM community_messages"))return null;
+   if(sql.includes("SELECT settings_json FROM communities")){
+    const communityId=String(args[0]);
+    return communityId==="community-a"
+     ?{settings_json:JSON.stringify({moderationSettings:{bannedWords:["個別禁止語"],slowModeSeconds:0,mentionLimit:5,blockLinks:false}})}
+     :{settings_json:JSON.stringify({moderationSettings:{bannedWords:[],slowModeSeconds:0,mentionLimit:5,blockLinks:false}})};
+   }
+   return null;
+  },
+  allRows:()=>[]
+ });
+ const makeRequest=channelId=>new Request("https://example.test/api/channels/"+channelId+"/messages",{
+  method:"POST",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({text:"この投稿には個別禁止語が含まれています"})
+ });
+ const dbA=makeDb(),dbB=makeDb();
+ const responseA=await worker.fetch(makeRequest("channel-a"),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:dbA});
+ const responseB=await worker.fetch(makeRequest("channel-b"),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:dbB});
+ assert.equal(responseA.status,400,"community A applies its own banned words");
+ assert.equal(responseB.status,201,"community B must not inherit community A's banned words");
+ assert.equal(dbA.calls.some(call=>call.sql.includes("INSERT INTO community_messages")),false);
+ assert.equal(dbB.calls.some(call=>call.sql.includes("INSERT INTO community_messages")),true);
+ const settingsA=dbA.calls.find(call=>call.sql.includes("SELECT settings_json FROM communities"));
+ const settingsB=dbB.calls.find(call=>call.sql.includes("SELECT settings_json FROM communities"));
+ assert.equal(settingsA.args[0],"community-a");
+ assert.equal(settingsB.args[0],"community-b");
+});
+
+test("moderation setting PATCH only changes the addressed community's settings_json",async t=>{
+ mockSupabaseProfiles(t);
+ const db=new FakeD1({firstValue:(sql,args)=>{
+  if(sql.includes("SELECT r.name,r.permissions_json FROM community_members"))return{name:"moderator",permissions_json:'{"moderateMessages":true}'};
+  if(sql.includes("SELECT name,description,settings_json FROM communities")&&String(args[0])==="community-b")
+   return{name:"B",description:"",settings_json:JSON.stringify({moderationSettings:{bannedWords:["old-b"],slowModeSeconds:5,mentionLimit:3,blockLinks:false},iconImage:"b-icon"})};
+  return null;
+ }});
+ const next={bannedWords:["new-b"],slowModeSeconds:30,mentionLimit:1,blockLinks:true};
+ const response=await worker.fetch(new Request("https://example.test/api/communities/community-b",{
+  method:"PATCH",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({moderationSettings:next})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:db});
+ assert.equal(response.status,200);
+ const update=db.calls.find(call=>call.sql.includes("UPDATE communities SET name=?,description=?,settings_json=?,updated_at=? WHERE id=?"));
+ assert.ok(update);
+ assert.equal(update.args[4],"community-b");
+ assert.deepEqual(JSON.parse(update.args[2]).moderationSettings,next);
+ assert.equal(JSON.parse(update.args[2]).iconImage,"b-icon");
+ assert.equal(db.calls.some(call=>call.sql.includes("UPDATE communities")&&call.args[4]==="community-a"),false);
+});

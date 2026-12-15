@@ -2,7 +2,15 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<!-- 変更: 縦向き固定・ピンチズーム無効化（スマホ向け。iOS Safariはviewport指定を一部無視するためJSでも防止） -->
+<link rel="manifest" href="/manifest.webmanifest">
+<style>@media(max-width:760px){html,body{touch-action:manipulation}}</style>
+<script>
+document.addEventListener('gesturestart',function(e){e.preventDefault()});
+document.addEventListener('gesturechange',function(e){e.preventDefault()});
+if(window.screen&&screen.orientation&&typeof screen.orientation.lock==='function'){screen.orientation.lock('portrait').catch(function(){})}
+</script>
 <title>KURO SNS｜つながるソーシャルネットワーク</title>
 <meta name="description" content="KURO SNSは、投稿・写真や動画の共有・ストーリー・チャットを通じて人とつながれるソーシャルネットワークです。投稿・写真や動画の共有・ストーリー・チャットを通じて人とつながれます。">
 <meta name="application-name" content="KURO SNS">
@@ -6047,7 +6055,7 @@ async function sendPendingCommunityMessage(clientId){
     return true;
   }catch(error){
     pending.message.delivery='failed';renderCommunityMessageUpdate(pending.communityId,pending.channelId,clientId,pending.message);
-    toast(error.message||'メッセージを送信できませんでした。再送信できます');return false;
+    console.warn('メッセージ送信に失敗しました',error);toast(sendFailureToastMessage(error));return false;
   }
 }
 function retryCommunityMessage(clientId){return sendPendingCommunityMessage(clientId)}
@@ -7648,7 +7656,7 @@ async function sendPendingChatMessage(clientId){
     pending.message.delivery='failed';
     renderChatMessageUpdate(pending.conversationId,clientId,pending.message);
     if(typeof pending.onDelivery==='function')pending.onDelivery({ok:false,error});
-    if(!pending.silent)toast(error.message||'メッセージを送信できませんでした。再送信できます');
+    if(!pending.silent){console.warn('メッセージ送信に失敗しました',error);toast(sendFailureToastMessage(error))}
     return false;
   }
 }
@@ -8080,6 +8088,20 @@ async function kuroPushSubscriptionRequest(method,accessToken,details={}){
     throw new Error(message);
   }
   return data;
+}
+// 変更: 呼び出しだけあって未定義だったため追加。サーバー応答に含まれるプッシュ通知指示を送る。
+// 通知の失敗で送信自体を失敗扱いにしないよう、例外は投げない。
+function sendKuroPushNotificationsFromResponse(response){
+  try{
+    const list=response&&(response.pushNotifications||response.pushEvents||response.push);
+    if(!Array.isArray(list))return;
+    list.forEach(event=>{if(event&&typeof event==='object')void sendKuroPushEvent(event).catch(error=>console.warn('KURO push skipped:',error))});
+  }catch(error){console.warn('KURO push skipped:',error)}
+}
+// 変更: 英語の生エラー文をそのまま出さず、日本語の案内にする
+function sendFailureToastMessage(error){
+  const message=String(error&&error.message||'');
+  return /[\u3040-\u30ff\u4e00-\u9fff]/.test(message)?message:'メッセージを送信できませんでした。通信状態を確認して再送信してください';
 }
 async function sendKuroPushEvent(event){
   if(!REMOTE)return null;

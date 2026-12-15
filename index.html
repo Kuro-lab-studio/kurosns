@@ -9517,6 +9517,46 @@ html.dark .story-progress i.current{background:#fff}
   .post .body,.caption{word-break:normal;overflow-wrap:break-word;line-break:strict}
 }
 
+  /* [2026-12-15] mobile call screen: full-screen, big centered avatar/name,
+     readable status/clock, large round buttons (green answer / red reject
+     and end). Display only; call logic untouched. No speaker button exists
+     in the app, so none is added. */
+@media(max-width:760px){
+  #kuroCallOverlay{padding:0}
+  #kuroCallOverlay .kuro-call-panel{position:relative;width:100%;height:100dvh;max-height:100dvh;gap:10px;padding:calc(18px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));border:0;border-radius:0}
+  #kuroCallOverlay .kuro-call-head{flex-direction:column;align-items:center;justify-content:center;padding:0;border-bottom:0;text-align:center}
+  #kuroCallOverlay .kuro-call-heading{flex-direction:column;align-items:center;gap:12px}
+  #kuroCallOverlay .kuro-call-brand-avatar{width:96px;height:96px;border-radius:50%}
+  #kuroCallOverlay .kuro-call-heading-copy{align-items:center;gap:6px}
+  #kuroCallOverlay .kuro-call-title-row{justify-content:center}
+  #kuroCallOverlay .kuro-call-head b{font-size:23px;line-height:1.3}
+  #kuroCallOverlay #kuroCallStatus{font-size:15px}
+  #kuroCallOverlay #kuroCallClock{font-size:19px;font-weight:700}
+  #kuroCallOverlay .kuro-call-head-actions{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px}
+  #kuroCallOverlay .kuro-call-head-actions button{min-height:40px;padding:0 14px;border-radius:20px;font-size:12px}
+  #kuroCallOverlay .kuro-call-stage-head{display:none}
+  #kuroCallOverlay .kuro-call-videos{flex:1;min-height:0;padding:8px;border:0;border-radius:0;background:transparent}
+  html.dark #kuroCallOverlay .kuro-call-videos{background:transparent}
+  #kuroCallOverlay .kuro-call-tile{min-height:0;border-radius:18px}
+  #kuroCallOverlay[data-mode="audio"] .kuro-call-videos{align-content:center;gap:16px;padding:8px}
+  #kuroCallOverlay[data-mode="audio"] .kuro-call-tile{flex:0 1 46%;min-width:140px;min-height:0;background:transparent;box-shadow:none}
+  #kuroCallOverlay[data-mode="audio"] .kuro-call-avatar{width:128px!important;height:128px!important;font-size:42px!important}
+  #kuroCallOverlay[data-mode="audio"] .kuro-call-tile-caption{left:50%;bottom:0;font-size:17px;font-weight:850}
+  #kuroCallOverlay .kuro-call-avatar{width:104px!important;height:104px!important;font-size:36px!important}
+  #kuroCallOverlay .kuro-call-incoming{flex-direction:column;align-items:stretch;gap:12px;padding:14px;border-radius:20px;text-align:center}
+  #kuroCallOverlay .kuro-call-incoming>b{font-size:16px}
+  #kuroCallOverlay .kuro-call-incoming>div{display:flex;gap:14px}
+  #kuroCallOverlay .kuro-call-incoming button{flex:1;min-height:64px;padding:0 10px;border-radius:32px;font-size:17px;font-weight:900}
+  #kuroCallOverlay .kuro-call-incoming button:first-child{border-color:#14986b;background:#16a875;color:#fff}
+  #kuroCallOverlay .kuro-call-incoming button:last-child{border-color:#df3c50;background:#e44758;color:#fff}
+  #kuroCallOverlay .kuro-call-controls{gap:20px;min-height:0;padding:8px 0 2px}
+  #kuroCallOverlay .kuro-call-controls button{flex:0 0 72px;width:72px;min-width:72px;max-width:72px;height:72px;min-height:72px;border-radius:50%;padding:6px 2px;gap:3px}
+  #kuroCallOverlay .kuro-call-control-icon{width:28px;height:28px}
+  #kuroCallOverlay .kuro-call-control-label{font-size:10px}
+  #kuroCallOverlay .kuro-call-controls button.end{flex:0 0 80px;width:80px;min-width:80px;max-width:80px;height:80px;min-height:80px;border-radius:50%}
+  #kuroCallMiniBar .kuro-call-mini-controls button{min-height:44px;font-size:11px}
+}
+
 </style>
 </body>
 </html>

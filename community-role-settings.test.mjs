@@ -325,7 +325,7 @@ test("an account without super-admin registration cannot delete a channel outsid
  globalThis.fetch=async input=>{
   const url=new URL(typeof input==="string"?input:input.url);
   if(url.pathname==="/auth/v1/user")return Response.json(authUser);
-  if(url.pathname==="/rest/v1/profiles")return Response.json([{...profileRow,username:"ryooooooooyaaaaaaaa"}]);
+  if(url.pathname==="/rest/v1/profiles")return Response.json([{...profileRow,username:"ordinary_community_user"}]);
   throw new Error("Unexpected request: "+url.pathname);
  };
  t.after(()=>{globalThis.fetch=original});

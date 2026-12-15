@@ -1535,7 +1535,7 @@ test("following a user creates a follow notification for that user",async t=>{
  assert.equal(notification.args[3],"follow");
 });
 
-test("posting in a community channel notifies members and honors @mentions",async t=>{
+test("community default notification mode sends mentions but suppresses ordinary channel posts",async t=>{
  mockSupabaseProfiles(t);
  const communityDb=new FakeD1({
   firstValue:sql=>sql.includes("FROM community_channels cc")
@@ -1551,9 +1551,9 @@ test("posting in a community channel notifies members and honors @mentions",asyn
  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb,DB_SOCIAL:socialDb});
  assert.equal(response.status,201);
  const notifications=socialDb.calls.filter(call=>call.sql.includes("INSERT INTO notifications"));
- assert.equal(notifications.length,2);
- assert.ok(notifications.some(call=>call.args[1]===PEER_ID&&call.args[3]==="community"&&call.args[4].includes("#雑談")));
+ assert.equal(notifications.length,1);
  assert.ok(notifications.some(call=>call.args[1]===PEER_ID&&call.args[3]==="mention"&&call.args[4].includes("メンション")));
+ assert.equal(notifications.some(call=>call.args[1]===PEER_ID&&call.args[3]==="community"),false);
 });
 
 

@@ -99,3 +99,111 @@ html.xmas-off::before,html.xmas-off::after,html.xmas-off body::before{display:no
 @media(prefers-reduced-motion:reduce){
   html::before,html::after,body::before{display:none}
 }
+
+/* ===== KURO SNS auth-page compatibility =====
+   The shared auth stylesheet uses !important and fixed purple colors.
+   These scoped overrides keep the seasonal theme visible without changing
+   the shared authentication stylesheet used by other products.
+*/
+html::before{z-index:2001}
+html::after,body::before{z-index:2002}
+.skip-link{z-index:2100}
+
+html body #login.kuro-auth-screen{
+  background:
+    radial-gradient(ellipse at 12% 8%,rgba(200,40,60,.18),transparent 42%),
+    radial-gradient(ellipse at 90% 92%,rgba(30,107,74,.20),transparent 42%),
+    var(--bg) !important;
+}
+html.dark body #login.kuro-auth-screen{
+  background:
+    radial-gradient(ellipse at 12% 8%,rgba(255,111,125,.17),transparent 42%),
+    radial-gradient(ellipse at 90% 92%,rgba(68,208,143,.15),transparent 42%),
+    var(--bg) !important;
+}
+html body #login.kuro-auth-screen .auth-card{
+  background:var(--card) !important;
+  color:var(--ink) !important;
+  border-color:var(--line) !important;
+  box-shadow:0 24px 80px rgba(120,30,40,.14) !important;
+}
+html.dark body #login.kuro-auth-screen .auth-card{
+  box-shadow:0 24px 80px rgba(0,0,0,.5) !important;
+}
+html body #login.kuro-auth-screen .auth-brand-mark{
+  position:relative;
+  overflow:visible;
+  background:linear-gradient(135deg,#D93447,#A91E31) !important;
+  color:#fff !important;
+}
+html.dark body #login.kuro-auth-screen .auth-brand-mark{
+  background:linear-gradient(135deg,#E04A5B,#B8283B) !important;
+}
+html body #login.kuro-auth-screen .auth-brand-mark::before{
+  content:"";
+  position:absolute;
+  left:-4px;
+  top:-12px;
+  width:31px;
+  height:26px;
+  pointer-events:none;
+  z-index:3;
+  transform:rotate(-16deg);
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 30'%3E%3Cpath d='M4 24C6 8 16 2 27 5c-4 3-5 9-3 16z' fill='%23D93447'/%3E%3Cpath d='M2 22c10 4 24 3 32-3l1 6c-10 6-26 6-34 1z' fill='%23fff'/%3E%3Ccircle cx='29' cy='5' r='4.2' fill='%23fff'/%3E%3C/svg%3E") no-repeat center/contain;
+}
+html body #login.kuro-auth-screen .auth-brand strong{color:var(--ink) !important}
+html body #login.kuro-auth-screen .auth-brand small{color:var(--muted) !important}
+html body #login.kuro-auth-screen .auth-tabs{
+  background:var(--bg) !important;
+  border:1px solid var(--line) !important;
+}
+html body #login.kuro-auth-screen .auth-tab{
+  color:var(--muted) !important;
+}
+html body #login.kuro-auth-screen .auth-tab.active,
+html body #login.kuro-auth-screen .auth-tab[aria-selected="true"]{
+  background:var(--card) !important;
+  color:var(--accent) !important;
+  box-shadow:0 2px 8px rgba(120,30,40,.12) !important;
+}
+html body #login.kuro-auth-screen .auth-panel h2,
+html body #login.kuro-auth-screen .auth-heading,
+html body #login.kuro-auth-screen .auth-form label{
+  color:var(--ink) !important;
+}
+html body #login.kuro-auth-screen .auth-description,
+html body #login.kuro-auth-screen .auth-switch,
+html body #login.kuro-auth-screen .auth-brand small{
+  color:var(--muted) !important;
+}
+html body #login.kuro-auth-screen .auth-form input,
+html body #login.kuro-auth-screen .auth-form select,
+html body #login.kuro-auth-screen .auth-input{
+  background:var(--card) !important;
+  color:var(--ink) !important;
+  border-color:var(--line) !important;
+}
+html body #login.kuro-auth-screen .auth-form input:focus,
+html body #login.kuro-auth-screen .auth-form select:focus,
+html body #login.kuro-auth-screen .auth-input:focus{
+  border-color:var(--accent) !important;
+  outline:3px solid rgba(200,40,60,.13) !important;
+}
+html body #login.kuro-auth-screen .auth-primary{
+  background:linear-gradient(135deg,#D93447,#A91E31) !important;
+  color:#fff !important;
+  box-shadow:0 5px 14px rgba(169,30,49,.24) !important;
+}
+html.dark body #login.kuro-auth-screen .auth-primary{
+  background:linear-gradient(135deg,#E04A5B,#B8283B) !important;
+}
+html body #login.kuro-auth-screen .auth-switch button{
+  color:var(--accent) !important;
+}
+html body #login.kuro-auth-screen .auth-divider{
+  color:var(--muted) !important;
+}
+html body #login.kuro-auth-screen .auth-divider::before,
+html body #login.kuro-auth-screen .auth-divider::after{
+  background:var(--line) !important;
+}

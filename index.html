@@ -9771,6 +9771,197 @@ html.dark .story-progress i.current{background:#fff}
 }
 
 </style>
+<!-- [2026-12-15] LINE-style mobile chat: "+" attach panel + hamburger (☰) info drawer.
+     Mobile (<=760px) only; desktop keeps the existing buttons/menus.
+     Existing features are reused by clicking the original (hidden on mobile) buttons,
+     so no feature is removed. -->
+<style id="kuroLineMobile">
+.line-plus-btn,.line-menu-btn{display:none}
+.line-plus-panel,.line-drawer-backdrop,.line-drawer{display:none}
+@media(max-width:760px){
+  /* input bar: original tool buttons move into the "+" panel */
+  #chimg,#chsticker,#chprofileshare,#cimg,#csticker{display:none!important}
+  .line-plus-btn{display:flex;width:44px;height:44px;flex:none;align-items:center;justify-content:center;border-radius:50%;color:var(--muted);transition:transform .18s}
+  .line-plus-btn svg.i{width:26px;height:26px}
+  .line-plus-btn.open{transform:rotate(45deg)}
+  .composer2{display:flex;align-items:flex-end;gap:4px}
+  .composer2 .field{flex:1;min-width:0;padding-left:4px}
+  .line-plus-panel{display:none;flex:none;background:var(--card);border-top:1px solid var(--line);padding:14px 12px calc(14px + env(safe-area-inset-bottom))}
+  .line-plus-panel.open{display:block;animation:kuroSheetUp .18s ease-out}
+  .line-plus-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .line-plus-item{display:flex;flex-direction:column;align-items:center;gap:7px;padding:6px 2px;border-radius:14px;font-size:12px;color:var(--ink)}
+  .line-plus-item:active{background:var(--bg)}
+  .line-plus-item:disabled{opacity:.4}
+  .line-plus-icon{width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:25px;background:var(--bg);border:1px solid var(--line)}
+  .line-plus-icon svg.i{width:26px;height:26px}
+
+  /* header: hamburger replaces "..." (chat) and pins/mute/members (community) */
+  #chatsettings{display:none!important}
+  .msghead #comm-pins,.msghead #comm-notif-mute,.msghead #mtoggle{display:none!important}
+  .line-menu-btn{display:flex;width:36px;height:36px;flex:none;align-items:center;justify-content:center;border-radius:50%}
+  .line-menu-btn svg.i{width:22px;height:22px}
+  .line-menu-btn[hidden]{display:none!important}
+
+  /* info drawer from the right, like LINE's ☰ panel */
+  .line-drawer-backdrop{display:block;position:fixed;inset:0;z-index:1180;background:rgba(10,10,20,.45);opacity:0;pointer-events:none;transition:opacity .2s}
+  .line-drawer-backdrop.open{opacity:1;pointer-events:auto}
+  .line-drawer{display:flex;flex-direction:column;position:fixed;top:0;right:0;bottom:0;z-index:1190;width:min(320px,86vw);background:var(--card);box-shadow:-12px 0 32px rgba(10,10,25,.25);transform:translateX(105%);visibility:hidden;transition:transform .22s ease-out,visibility 0s .22s;padding-top:env(safe-area-inset-top)}
+  .line-drawer.open{transform:none;visibility:visible;transition:transform .22s ease-out}
+  .line-drawer-head{display:flex;flex-direction:column;align-items:center;gap:6px;padding:26px 18px 16px;text-align:center;border-bottom:1px solid var(--line)}
+  .line-drawer-head .avatar{width:76px!important;height:76px!important;font-size:30px!important}
+  .line-drawer-head b{font-size:18px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .line-drawer-head small{color:var(--muted);font-size:12.5px;max-width:100%;overflow-wrap:anywhere}
+  .line-drawer-body{flex:1;min-height:0;overflow-y:auto;padding:8px 10px calc(14px + env(safe-area-inset-bottom))}
+  .line-drawer-item{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:10px 12px;border-radius:12px;font-size:15px;color:var(--ink);text-align:left}
+  .line-drawer-item:active{background:var(--bg)}
+  .line-drawer-item .ic{width:24px;text-align:center;font-size:18px;flex:none}
+  .line-drawer-sect{margin:14px 12px 4px;font-size:12px;font-weight:800;color:var(--muted)}
+  .line-drawer-member{display:flex;align-items:center;gap:11px;width:100%;min-height:50px;padding:7px 12px;border-radius:12px;text-align:left;color:var(--ink)}
+  .line-drawer-member:active{background:var(--bg)}
+  .line-drawer-member .nm{min-width:0}
+  .line-drawer-member .nm b{display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .line-drawer-member .nm small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .line-drawer-empty{padding:10px 12px;color:var(--muted);font-size:13px}
+}
+</style>
+<script>
+/* [2026-12-15] LINE-style mobile chat ("+" panel / ☰ drawer). Reuses existing
+   buttons and data; adds no new backend features. */
+(function(){
+  const svgUse=id=>'<svg class="i" aria-hidden="true"><use href="#'+id+'"/></svg>';
+
+  /* ---------- "+" attach panel ---------- */
+  function buildPlusPanel(bar,items){
+    const panel=h('div','line-plus-panel');
+    const grid=h('div','line-plus-grid');
+    const entries=items.map(item=>{
+      const b=h('button','line-plus-item');b.type='button';
+      const ic=h('span','line-plus-icon');ic.innerHTML=item.icon;
+      b.append(ic,h('span',null,item.label));
+      b.onclick=()=>{closePanel();const target=$(item.target);if(target&&!target.disabled)target.click()};
+      grid.appendChild(b);
+      return{b,target:item.target};
+    });
+    panel.appendChild(grid);
+    bar.after(panel);
+    const plus=h('button','iconbtn line-plus-btn');plus.type='button';
+    plus.setAttribute('aria-label','添付メニューを開く');plus.setAttribute('aria-expanded','false');
+    plus.innerHTML=svgUse('plus');
+    bar.insertBefore(plus,bar.firstChild);
+    function closePanel(){panel.classList.remove('open');plus.classList.remove('open');plus.setAttribute('aria-expanded','false')}
+    plus.onclick=()=>{
+      const open=!panel.classList.contains('open');
+      document.querySelectorAll('.line-plus-panel.open').forEach(p=>{if(p!==panel)p.classList.remove('open')});
+      document.querySelectorAll('.line-plus-btn.open').forEach(p=>{if(p!==plus)p.classList.remove('open')});
+      if(open)entries.forEach(({b,target})=>{const t=$(target);b.disabled=!t||!!t.disabled});
+      panel.classList.toggle('open',open);plus.classList.toggle('open',open);
+      plus.setAttribute('aria-expanded',String(open));
+    };
+    return{panel,plus,closePanel};
+  }
+  const chatPlus=buildPlusPanel($('#chatform'),[
+    {label:'写真・ファイル',icon:svgUse('image'),target:'#chimg'},
+    {label:'スタンプ',icon:'☺',target:'#chsticker'},
+    {label:'プロフィール',icon:'👤',target:'#chprofileshare'}
+  ]);
+  const commPlus=buildPlusPanel($('#cform'),[
+    {label:'写真',icon:svgUse('image'),target:'#cimg'},
+    {label:'スタンプ',icon:'☺',target:'#csticker'}
+  ]);
+  /* close the panel when the message field is focused (keyboard takes its place) */
+  ['#msg','#cinput'].forEach(sel=>{const el=$(sel);if(el)el.addEventListener('focus',()=>{chatPlus.closePanel();commPlus.closePanel()})});
+
+  /* ---------- ☰ info drawer ---------- */
+  const backdrop=h('div','line-drawer-backdrop');
+  const drawer=h('aside','line-drawer');drawer.setAttribute('aria-label','トーク情報');
+  document.body.append(backdrop,drawer);
+  function closeDrawer(){drawer.classList.remove('open');backdrop.classList.remove('open')}
+  backdrop.onclick=closeDrawer;
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeDrawer();chatPlus.closePanel();commPlus.closePanel()}});
+
+  function drawerHead(name,avatarUrl,sub){
+    const head=h('div','line-drawer-head');
+    head.append(av(name||'ユーザー',76,avatarUrl||''),h('b',null,name||''));
+    if(sub)head.appendChild(h('small',null,sub));
+    return head;
+  }
+  function drawerItem(body,icon,label,handler){
+    const b=h('button','line-drawer-item');b.type='button';
+    b.append(h('span','ic',icon),h('span',null,label));
+    b.onclick=()=>{closeDrawer();handler()};
+    body.appendChild(b);return b;
+  }
+  function drawerMembers(body,members,onTap){
+    body.appendChild(h('div','line-drawer-sect','メンバー'+(members.length?'（'+members.length+'人）':'')));
+    if(!members.length){body.appendChild(h('div','line-drawer-empty','メンバー情報を取得できませんでした'));return}
+    members.forEach(m=>{
+      const b=h('button','line-drawer-member');b.type='button';
+      const nm=h('span','nm');
+      nm.append(h('b',null,m.name||'ユーザー'));
+      if(m.handle)nm.appendChild(h('small',null,'@'+String(m.handle).replace(/^@/,'')));
+      b.append(av(m.name||'ユーザー',40,m.avatar||''),nm);
+      b.onclick=()=>{closeDrawer();onTap(m)};
+      body.appendChild(b);
+    });
+  }
+  function openDrawer(head,fill){
+    drawer.replaceChildren(head);
+    const body=h('div','line-drawer-body');
+    drawer.appendChild(body);fill(body);
+    backdrop.classList.add('open');drawer.classList.add('open');
+  }
+
+  /* chat (DM / group) ☰ */
+  const chatMenuBtn=h('button','iconbtn line-menu-btn');chatMenuBtn.type='button';
+  chatMenuBtn.setAttribute('aria-label','トーク情報メニュー');chatMenuBtn.hidden=true;
+  chatMenuBtn.innerHTML='<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+  $('.chathead').appendChild(chatMenuBtn);
+  /* keep ☰ visibility in sync with the existing "..." button */
+  const syncChatMenuBtn=()=>{chatMenuBtn.hidden=$('#chatsettings').hidden||!conv};
+  new MutationObserver(syncChatMenuBtn).observe($('#chatsettings'),{attributes:true,attributeFilter:['hidden']});
+  syncChatMenuBtn();
+  chatMenuBtn.onclick=()=>{
+    if(!conv)return;
+    const current=conv;
+    const sub=current.group
+      ?'グループチャット'+(Array.isArray(current.participants)&&current.participants.length?' · '+current.participants.length+'人':'')+(current.description?' · '+current.description:'')
+      :(current.handle?'@'+String(current.handle).replace(/^@/, ''):'');
+    openDrawer(drawerHead(current.name,current.avatar,sub),body=>{
+      if(!current.group&&current.handle)
+        drawerItem(body,'👤','プロフィールを見る',()=>openUser(String(current.handle).replace(/^@/,'')));
+      drawerItem(body,'⌕','トーク内検索',()=>$('#chatsearchtoggle').click());
+      drawerItem(body,'🔔',current.muted?'通知をオンにする':'通知をオフにする',()=>$('#chatmutebtn').click());
+      if(current.group){
+        drawerItem(body,'⚙','グループチャット設定',()=>$('#chatgroupinfo').click());
+        const members=Array.isArray(current.members)&&current.members.length?current.members
+          :(Array.isArray(current.participants)?current.participants.filter(p=>p&&typeof p==='object'):[]);
+        drawerMembers(body,members,m=>{if(m.handle)openUser(String(m.handle).replace(/^@/,''))});
+      }else{
+        drawerItem(body,'…','その他の設定',()=>$('#chatsettings').click());
+      }
+    });
+  };
+
+  /* community ☰ */
+  const commMenuBtn=h('button','iconbtn line-menu-btn');commMenuBtn.type='button';
+  commMenuBtn.setAttribute('aria-label','コミュニティ情報メニュー');
+  commMenuBtn.innerHTML='<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+  $('.msghead').appendChild(commMenuBtn);
+  commMenuBtn.onclick=()=>{
+    const community=cur();
+    if(!community)return;
+    const channel=(C.chs||[]).find(x=>String(x.id)===String(C.chid));
+    const sub=channel?('# '+channel.name):'';
+    openDrawer(drawerHead(community.name,/^https?:/.test(community.avatar||'')?community.avatar:'',sub),body=>{
+      drawerItem(body,'📌','固定一覧',()=>{const b=$('#comm-pins');if(b&&!b.disabled)b.click()});
+      drawerItem(body,'🔔','通知のON/OFF',()=>{const b=$('#comm-notif-mute');if(b&&!b.disabled)b.click()});
+      drawerItem(body,'⌕','メッセージを検索',()=>{const q=$('#cq');if(q){q.focus()}});
+      drawerItem(body,'⚙','コミュニティの設定',()=>$('#cheadbtn').click());
+      drawerMembers(body,Array.isArray(C.mem)?C.mem:[],m=>openMember(m));
+    });
+  };
+})();
+</script>
 </body>
 </html>
 <!-- KURO SNS full-page UI deployment refresh: dedicated deploy -->

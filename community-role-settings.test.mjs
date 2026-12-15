@@ -131,7 +131,7 @@ test("custom community roles without manageChannels are denied channel creation"
 test("member role assignment accepts a community role id rather than only a built-in role name",async t=>{
  mockAuth(t);
  const db=new FakeD1({firstValue:(sql,args)=>{
-  if(sql.includes("SELECT r.name FROM community_members")&&sql.includes("user_id=?"))return String(args[1])===USER_ID?{name:"admin"}:{name:"member"};
+  if(sql.includes("SELECT r.name,r.permissions_json FROM community_members")&&sql.includes("user_id=?"))return String(args[1])===USER_ID?{name:"admin",permissions_json:'{"manageMembers":true}'}:{name:"member",permissions_json:'{"sendMessages":true}'};
   if(sql.includes("SELECT id,name FROM community_roles WHERE community_id=? AND id=?"))return{id:"role-custom",name:"イベント担当"};
   return null;
  }});
@@ -336,4 +336,16 @@ test("a superadmin can delete a channel without being a member of its community"
  const response=await worker.fetch(request("/channels/channel-1","DELETE"),baseEnv(db));
  assert.equal(response.status,200);
  assert.ok(db.calls.some(call=>call.sql.includes("DELETE FROM community_channels WHERE id=?")));
+});
+
+
+test("admin with manageMembers disabled cannot assign roles",async t=>{
+ mockAuth(t);
+ const db=new FakeD1({firstValue:(sql,args)=>{
+  if(sql.includes("SELECT r.name,r.permissions_json FROM community_members")&&sql.includes("user_id=?"))return String(args[1])===USER_ID?{name:"admin",permissions_json:'{"manageChannels":true,"manageInvites":true}'}:{name:"member",permissions_json:'{"sendMessages":true}'};
+  return null;
+ }});
+ const response=await worker.fetch(request("/communities/community-1/members/"+TARGET_ID,"PUT",{role:"member",roleId:"member-role"}),baseEnv(db));
+ assert.equal(response.status,403);
+ assert.equal(db.calls.some(call=>call.sql.includes("UPDATE community_members SET role_id=?")),false);
 });

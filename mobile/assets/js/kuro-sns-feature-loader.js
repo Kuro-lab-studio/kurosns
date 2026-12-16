@@ -2,14 +2,14 @@
 (function () {
   "use strict";
   const importers = {
-    "home": () => import("./features/home.js?v=20261217-paging1"),
-    "posts": () => import("./features/posts.js?v=20261217-paging1"),
-    "community": () => import("./features/community.js?v=20261217-paging1"),
-    "settings": () => import("./features/settings.js?v=20261217-paging1"),
-    "chat": () => import("./features/chat.js?v=20261217-paging1"),
-    "notifications": () => import("./features/notifications.js?v=20261217-paging1"),
-    "profile": () => import("./features/profile.js?v=20261217-paging1"),
-    "calls": () => import("./features/calls.js?v=20261217-paging1")
+    "home": () => import("./features/home.js?v=20261217-paging2"),
+    "posts": () => import("./features/posts.js?v=20261217-paging2"),
+    "community": () => import("./features/community.js?v=20261217-paging2"),
+    "settings": () => import("./features/settings.js?v=20261217-paging2"),
+    "chat": () => import("./features/chat.js?v=20261217-paging2"),
+    "notifications": () => import("./features/notifications.js?v=20261217-paging2"),
+    "profile": () => import("./features/profile.js?v=20261217-paging2"),
+    "calls": () => import("./features/calls.js?v=20261217-paging2")
   };
   const routes = {
     home: "home", discover: "home", thread: "home", workspace: "home",

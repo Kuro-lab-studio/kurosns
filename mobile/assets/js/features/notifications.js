@@ -421,7 +421,7 @@ export async function loadNotifs(options={}){
       box.appendChild(h('div','hint',message));
     }
     if(box._next){
-      const older=h('button','community-history-more','過去の通知を読み込む');older.type='button';older.disabled=!!box._olderBusy;older.onclick=()=>loadNotifs({older:true,preserveScroll:true});box.appendChild(older);
+      const older=h('button','community-history-more','過去の通知を読み込む');older.type='button';older.onclick=()=>loadNotifs({older:true,preserveScroll:true});box.appendChild(older);
     }
     if(preserveScroll)box.scrollTop=oldScrollTop;
   }catch(error){

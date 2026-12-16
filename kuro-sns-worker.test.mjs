@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import worker, {RealtimeHub,stickerAssetGatewayUrl,broadcastToRecipients} from "./kuro-sns-worker.js";
+import worker, {RealtimeHub,stickerAssetGatewayUrl,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds} from "./kuro-sns-worker.js";
 const FRONTEND_FEATURES = ["home", "posts", "community", "settings", "chat", "notifications", "profile", "calls"];
 function readFrontendSource(relativeHtmlPath) {
   const html = fs.readFileSync(new URL(relativeHtmlPath, import.meta.url), "utf8");
@@ -2533,4 +2533,69 @@ test("lazy frontend modules preload synchronous cross-feature dependencies",()=>
     assert.equal(notifications.includes("export function sendFailureToastMessage"),false,"notifications must not replace the shared synchronous helper");
     assert.doesNotThrow(()=>new Function(core),assetRoot+" core must remain valid classic JavaScript");
   }
+});
+
+
+test("realtime delivery failures are queued with stable IDs and later events stay queued in order",async()=>{
+ const calls=[],queued=[];
+ const env={
+  REALTIME:{
+   idFromName:name=>name,
+   get:name=>({fetch:async(input,init={})=>{
+    calls.push({name,event:JSON.parse(init.body||"{}")});
+    return new Response("temporarily unavailable",{status:503});
+   }})
+  },
+  REALTIME_RETRY_QUEUE:{async send(message,options){queued.push({message,options});return{}}}
+ };
+ const result=await broadcastToRecipients(env,[USER_ID],[
+  {type:"message",text:"先のイベント"},
+  {type:"group_membership",groupId:"group-1"}
+ ],1);
+ assert.deepEqual(result,{recipientCount:1,deliveredRecipients:0,queuedRecipients:1,failedRecipients:0});
+ assert.equal(calls.length,3,"initial delivery should make three short attempts");
+ assert.equal(queued.length,2,"after the first event is queued, later events must also be queued");
+ assert.deepEqual(queued.map(item=>item.message.event.type),["message","group_membership"]);
+ assert.ok(queued.every(item=>item.message.version===1&&item.message.userId===USER_ID));
+ assert.ok(queued.every(item=>typeof item.message.event.eventId==="string"&&item.message.event.eventId.length>0));
+ assert.equal(new Set(queued.map(item=>item.message.event.eventId)).size,2);
+ assert.ok(queued.every(item=>item.options.contentType==="json"));
+});
+
+test("realtime retry queue acknowledges a successful delivery",async()=>{
+ let acked=0,retried=0,requestBody=null;
+ const message={
+  attempts:1,
+  body:{version:1,userId:USER_ID,event:{type:"message",eventId:"retry-event-1"}},
+  ack(){acked++},
+  retry(){retried++}
+ };
+ const env={REALTIME:{
+  idFromName:name=>name,
+  get:name=>({fetch:async(input,init={})=>{requestBody=JSON.parse(init.body||"{}");return new Response("ok",{status:200});}})
+ }};
+ const result=await processRealtimeRetryBatch({messages:[message]},env);
+ assert.deepEqual(result,{received:1,acknowledged:1,retried:0});
+ assert.equal(acked,1);
+ assert.equal(retried,0);
+ assert.equal(requestBody.eventId,"retry-event-1");
+});
+
+test("realtime retry queue schedules failed delivery with exponential backoff",async()=>{
+ let acked=0,retryOptions=null;
+ const message={
+  attempts:3,
+  body:{version:1,userId:USER_ID,event:{type:"community_message",eventId:"retry-event-2"}},
+  ack(){acked++},
+  retry(options){retryOptions=options}
+ };
+ const env={REALTIME:{
+  idFromName:name=>name,
+  get:name=>({fetch:async()=>new Response("unavailable",{status:503})})
+ }};
+ const result=await processRealtimeRetryBatch({messages:[message]},env);
+ assert.deepEqual(result,{received:1,acknowledged:0,retried:1});
+ assert.equal(acked,0);
+ assert.deepEqual(retryOptions,{delaySeconds:20});
+ assert.deepEqual([1,2,3,4,5,6,7,8].map(realtimeRetryDelaySeconds),[5,10,20,40,80,160,300,300]);
 });

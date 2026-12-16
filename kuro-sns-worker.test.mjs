@@ -2,6 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import worker, {RealtimeHub,stickerAssetGatewayUrl} from "./kuro-sns-worker.js";
+const FRONTEND_FEATURES = ["home", "community", "settings", "chat", "notifications", "profile", "calls"];
+function readFrontendSource(relativeHtmlPath) {
+  const html = fs.readFileSync(new URL(relativeHtmlPath, import.meta.url), "utf8");
+  const assetRoot = relativeHtmlPath.startsWith("mobile/") ? "./mobile/assets/js" : "./assets/js";
+  const modules = FRONTEND_FEATURES.map(name =>
+    fs.readFileSync(new URL(assetRoot + "/features/" + name + ".js", import.meta.url), "utf8")
+  );
+  const core = fs.readFileSync(new URL(assetRoot + "/core.js", import.meta.url), "utf8");
+  return [html, ...modules, core].join("\n");
+}
 
 const env={};
 const SUPABASE_URL="https://example.supabase.co";
@@ -1094,7 +1104,7 @@ test("KURO ID gate proof can be consumed using the Supabase-side normalized iden
 });
 
 test("KURO SNS login uses the production authentication gate and uses Supabase username-auth for email, username and KURO ID",()=>{
- const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ const html=readFrontendSource("./kuro-sns.html");
  const authFunction=fs.readFileSync(new URL("./supabase/functions/username-auth/index.ts",import.meta.url),"utf8");
  assert.ok(html.includes("API_BASE+'/auth-gate'"));
  assert.ok(html.includes("clientApp:'kuro-sns'"));
@@ -1143,7 +1153,7 @@ test("RealtimeHub uses the supported WebSocket.accept options signature",()=>{
 });
 
 test("KURO SNS login uses the Supabase username-auth function, not the nonexistent Worker /login route",()=>{
- const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ const html=readFrontendSource("./kuro-sns.html");
  const authFunction=fs.readFileSync(new URL("./supabase/functions/username-auth/index.ts",import.meta.url),"utf8");
  assert.ok(html.includes("API_BASE+'/auth-gate'"));
  assert.ok(html.includes("SUPABASE_PROXY_BASE+'/functions/v1/username-auth'"));
@@ -1184,7 +1194,7 @@ test("Supabase proxy rejects unapproved paths",async()=>{
 
 test("KURO SNS browser config contains only the Cloudflare proxy endpoint",()=>{
  const config=fs.readFileSync(new URL("./kuro-sns-config.js",import.meta.url),"utf8");
- const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ const html=readFrontendSource("./kuro-sns.html");
  assert.ok(config.includes("api.kurosns.cc.cd"));
  assert.equal(config.includes(".supabase.co"),false);
  assert.equal(config.includes("sb_publishable_"),false);
@@ -1314,7 +1324,7 @@ test("liking a post creates one persisted like notification for its author",asyn
 });
 
 test("inline reply composer preserves typed text when submission fails",()=>{
- const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ const html=readFrontendSource("./kuro-sns.html");
  const composer=html.slice(html.indexOf("function openInlineThread("),html.indexOf("async function loadInlineThread("));
  const submit=composer.slice(composer.indexOf("form.addEventListener('submit'"),composer.indexOf("panel.append(head,list,form)"));
  assert.ok(submit.includes("await API.createPost({text,parent})"));
@@ -1324,7 +1334,7 @@ test("inline reply composer preserves typed text when submission fails",()=>{
 });
 
 test("post replies expand inline inside the same post card with compact nested replies",()=>{
- const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ const html=readFrontendSource("./kuro-sns.html");
  assert.ok(html.includes("function openInlineThread(id,article)"));
  assert.ok(html.includes("async function loadInlineThread(id,panel)"));
  assert.ok(html.includes("async function renderReplyBranches("));
@@ -1508,7 +1518,7 @@ test("only conversation participants can mark conversation DM notifications as r
 });
 
 test("chat auto-read marks only notifications belonging to the active conversation",()=>{
- const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ const html=readFrontendSource("./kuro-sns.html");
  assert.match(html,/async function markChatNotificationsRead\(scope,forceRefresh=false\)/);
  assert.match(html,/notificationBelongsToChat\(item,\{\.\.\.scope,kind,id\}\)/);
  assert.match(html,/await API\.readNotifs\(ids\)/);
@@ -1558,7 +1568,7 @@ test("community default notification mode sends mentions but suppresses ordinary
 
 
 test("notification DM action opens the selected conversation instead of only showing the chat list",()=>{
- const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ const html=readFrontendSource("./kuro-sns.html");
  assert.ok(html.includes("async function openNotificationConversation(notification)"));
  assert.ok(html.includes("const target=conversations.find(item=>String(item.id)===String(notification.conversationId))"));
  assert.ok(html.includes("if(target)await selectConv(target)"));
@@ -1760,7 +1770,7 @@ test("users cannot react to their own stories or submit unsupported story reacti
 });
 
 test("story UI accepts the Worker items response and uses remote story reply and reaction APIs",()=>{
- const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ const html=readFrontendSource("./kuro-sns.html");
  const loader=html.slice(html.indexOf("async function loadStories()"),html.indexOf("function latestStoryItem"));
  assert.match(loader,/Array\.isArray\(result\?\.items\)\?result\.items:\[\]/);
  assert.match(loader,/storyList=items\.filter/);
@@ -1833,7 +1843,7 @@ test("DELETE /stories/:id rejects another user's story without deleting it",asyn
 });
 
 test("story upload and deletion handlers recover from API errors and prevent duplicate actions",()=>{
- const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ const html=readFrontendSource("./kuro-sns.html");
  assert.ok(html.includes("uploadButton.disabled=true"));
  assert.ok(html.includes("createButton.disabled=true"));
  assert.ok(html.includes("toast(error.message||'ストーリーを投稿できませんでした')"));
@@ -1843,7 +1853,7 @@ test("story upload and deletion handlers recover from API errors and prevent dup
 });
 
 test("story tray is rendered at the top of the home feed and scrolls horizontally",()=>{
- const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ const html=readFrontendSource("./kuro-sns.html");
  const feedHeadEnd=html.indexOf('</div>',html.indexOf('<div class="feedhead">'));
  const storyPos=html.indexOf('<div class="stories" id="stories" aria-label="ストーリー一覧"');
  const feedPos=html.indexOf('<div class="feedscroll" id="feed">');
@@ -1916,7 +1926,7 @@ test("POST /posts rejects a missing quote target",async t=>{
 });
 
 test("KURO SNS frontend exposes server hashtag search and quote post UI",()=>{
- const html=fs.readFileSync(new URL("./kuro-sns.html",import.meta.url),"utf8");
+ const html=readFrontendSource("./kuro-sns.html");
  assert.match(html,/const tag=normalizeSearchTag\(value\);if\(!tag\)return;[\s\S]*feed\.tag=tag/);
  assert.ok(html.includes("const r=await API.feed({q:query,tag,cursor,tab,collectionId})"));
  assert.ok(html.includes("function openQuoteComposer(post)"));

@@ -150,6 +150,15 @@ test("public avatar GET works without an Origin header", async t => {
   assert.equal(captured.pathname, "/storage/v1/object/public/avatars/" + user + "/" + file);
 });
 
+const featureNames = ["home", "community", "settings", "chat", "notifications", "profile", "calls"];
+  function readFrontendSource(path) {
+    const html = readFrontendSource(path);
+    const assetRoot = path.startsWith("mobile/") ? "../mobile/assets/js" : "../assets/js";
+    const modules = featureNames.map(name => fs.readFileSync(new URL(assetRoot + "/features/" + name + ".js", import.meta.url), "utf8"));
+    const core = fs.readFileSync(new URL(assetRoot + "/core.js", import.meta.url), "utf8");
+    return [html, ...modules, core].join("\\n");
+  }
+
 test("PC, legacy and mobile frontends use the domain-appropriate KURO SNS Supabase proxy", () => {
   const configSource = fs.readFileSync(new URL("../kuro-sns-config.js", import.meta.url), "utf8");
   for (const host of ["kurosns.cc.cd", "kuro2.cc.cd"]) {
@@ -169,7 +178,7 @@ test("PC, legacy and mobile frontends use the domain-appropriate KURO SNS Supaba
   }
 
   for (const path of ["index.html", "kuro-sns.html", "mobile/index.html"]) {
-    const html = fs.readFileSync(new URL("../" + path, import.meta.url), "utf8");
+    const html = readFrontendSource(path);
     const match = html.match(/const supabaseProxyFetch=async\(input,init\)=>\{[\s\S]*?\n\};/);
     assert.ok(match, path + " must define the Supabase proxy fetch adapter");
     assert.ok(

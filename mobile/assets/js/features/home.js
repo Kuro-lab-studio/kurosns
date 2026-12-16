@@ -1,4 +1,17 @@
 /* KURO SNS mobile home module. Uses shared runtime state from core.js. */
+function observeKuroPagination(button,root,edge,load){
+  if(!button||typeof IntersectionObserver!=='function')return;
+  if(button._kuroPageObserver)button._kuroPageObserver.disconnect();
+  let busy=false;
+  const observer=new IntersectionObserver(entries=>{
+    if(busy||!entries.some(entry=>entry.isIntersecting))return;
+    busy=true;observer.disconnect();
+    Promise.resolve().then(load).catch(error=>console.warn('KURO SNS pagination failed:',error)).finally(()=>{busy=false});
+  },{root:root||null,rootMargin:edge==='top'?'650px 0px 0px 0px':'0px 0px 650px 0px',threshold:0});
+  button._kuroPageObserver=observer;observer.observe(button);
+  button.addEventListener('click',()=>observer.disconnect(),{once:true});
+}
+
 export function upd(){const n=ta.value.length;$('#cnt2').textContent=n+'/200';$('#cnt2').style.color=n>180?'var(--danger)':'';pb.disabled=!(ta.value.trim()||pimg||pvideoFile)||ta.disabled;ta.style.height='56px';ta.style.height=Math.min(ta.scrollHeight,200)+'px'}
 
 export function feedPostTimestamp(post){
@@ -51,6 +64,7 @@ export function renderCachedFeed(cache,tab){
   feed.cursor=cache.cursor||null;
   more.style.display=feed.cursor?'':'none';
   more.disabled=false;
+  if(cache.cursor)observeKuroPagination(more,$('#feed'),'bottom',()=>more.click());
   empty.style.display=box.children.length?'none':'block';
   if(!box.children.length)empty.textContent=feedEmptyMessage(tab);
 }
@@ -92,6 +106,7 @@ export async function loadFeed(reset=true,options={}){
     feedViewCache.set(cacheKey,{items:[...merged.values()],cursor:r.next||null,...(tab==='following'?{followingIds}: {})});
     feed.cursor=r.next;
     more.style.display=r.next?'':'none';
+    if(r.next)observeKuroPagination(more,scrollRoot,'bottom',()=>more.click());
     const empty=$('#empty'),hasPosts=box.children.length>0;
     empty.style.display=hasPosts?'none':'block';
     if(!hasPosts)empty.textContent=feedEmptyMessage(tab);

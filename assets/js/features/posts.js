@@ -1,4 +1,17 @@
 /* KURO SNS desktop posts module. Uses shared runtime state from core.js. */
+function observeKuroPagination(button,root,edge,load){
+  if(!button||typeof IntersectionObserver!=='function')return;
+  if(button._kuroPageObserver)button._kuroPageObserver.disconnect();
+  let busy=false;
+  const observer=new IntersectionObserver(entries=>{
+    if(busy||!entries.some(entry=>entry.isIntersecting))return;
+    busy=true;observer.disconnect();
+    Promise.resolve().then(load).catch(error=>console.warn('KURO SNS pagination failed:',error)).finally(()=>{busy=false});
+  },{root:root||null,rootMargin:edge==='top'?'650px 0px 0px 0px':'0px 0px 650px 0px',threshold:0});
+  button._kuroPageObserver=observer;observer.observe(button);
+  button.addEventListener('click',()=>observer.disconnect(),{once:true});
+}
+
 export function openComposerModal(){
   if(!ME||!composeModal||!composeModal.hidden||!$('#view-home').classList.contains('active'))return;
   composeReturnFocus=document.activeElement;
@@ -254,7 +267,7 @@ export async function loadInlineThread(id,panel,options={}){
     await renderReplyBranches(panel._replies,list,0,new Set([String(id)]),{count:0});
     if(!panel.isConnected||panel._requestId!==request)return;
     if(panel._next){
-      const more=h('button','community-history-more','過去の返信を読み込む');more.type='button';more.onclick=()=>loadInlineThread(id,panel,{older:true,preserveScroll:true});list.appendChild(more);
+      const more=h('button','community-history-more','過去の返信を読み込む');more.type='button';more.onclick=()=>loadInlineThread(id,panel,{older:true,preserveScroll:true});list.prepend(more);observeKuroPagination(more,list.closest('.feedscroll'),'top',()=>more.click());
     }
     if(!list.children.length)list.appendChild(h('div','inline-thread-empty','まだ返信はありません。最初の返信を投稿しましょう。'));
   }catch(error){
@@ -289,7 +302,7 @@ export async function renderReplyBranches(replies,container,depth,ancestors,budg
         nestedBox.replaceChildren();
         await renderReplyBranches(nestedReplies,nestedBox,depth+1,new Set([...ancestors,String(p.id)]),budget);
         if(nestedNext){
-          const more=h('button','community-history-more','過去の返信を読み込む');more.type='button';more.onclick=()=>loadNested(true);nestedBox.appendChild(more);
+          const more=h('button','community-history-more','過去の返信を読み込む');more.type='button';more.onclick=()=>loadNested(true);nestedBox.prepend(more);observeKuroPagination(more,branch.closest('.feedscroll'),'top',()=>more.click());
         }
         if(!nestedBox.children.length)nestedBox.appendChild(h('div','inline-thread-empty','この返信への返信はありません。'));
         nestedBox.hidden=false;toggle.textContent='返信を隠す';
@@ -332,7 +345,7 @@ export async function loadThread(options={}){
     l.replaceChildren();
     await renderReplyBranches(l._replies,l,0,new Set([postId]),{count:0});
     if(l._next){
-      const more=h('button','community-history-more','過去の返信を読み込む');more.type='button';more.onclick=()=>loadThread({older:true,preserveScroll:true});l.appendChild(more);
+      const more=h('button','community-history-more','過去の返信を読み込む');more.type='button';more.onclick=()=>loadThread({older:true,preserveScroll:true});l.prepend(more);observeKuroPagination(more,scrollRoot,'top',()=>more.click());
     }
     if(!l.children.length)l.appendChild(h('div','hint','まだ返信はありません。'));
     if(preserveScroll&&scrollRoot)scrollRoot.scrollTop=oldScrollTop;

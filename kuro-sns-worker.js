@@ -135,10 +135,10 @@ async function appendGroupSystemEvent(env,groupId,actorId,event){
  await run(stmt(env.DB_GROUP,"UPDATE group_conversations SET updated_at=? WHERE id=?",ts,groupId));
  const recipients=await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND left_at IS NULL",groupId));
  const message={id:messageId,text:messageText,ts,senderId:actorId,systemEvent};
- for(const recipientId of [...new Set(recipients.map(row=>String(row.user_id))) ]){
-  await broadcast(env,recipientId,{type:"message",conversationId:groupId,group:true,message});
-  await broadcast(env,recipientId,{type:"group_membership",groupId});
- }
+ await broadcastToRecipients(env,recipients.map(row=>row.user_id),[
+  {type:"message",eventId:"group-system:"+messageId+":message",conversationId:groupId,group:true,message},
+  {type:"group_membership",eventId:"group-system:"+messageId+":membership",groupId}
+ ]);
  return message;
 }
 async function appendCommunitySystemEvent(env,communityId,actorId,event){
@@ -159,8 +159,9 @@ async function appendCommunitySystemEvent(env,communityId,actorId,event){
  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_messages(id,channel_id,author_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,channel.id,actorId,messageText,"[]",null,JSON.stringify({systemEvent}),ts));
  const recipients=await all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=?",communityId));
  const message={id:messageId,text:messageText,ts,senderId:actorId,systemEvent};
- for(const recipientId of [...new Set(recipients.map(row=>String(row.user_id)))])
-  await broadcast(env,recipientId,{type:"community_message",communityId,channelId:channel.id,message});
+ await broadcastToRecipients(env,recipients.map(row=>row.user_id),[
+  {type:"community_message",eventId:"community-system:"+messageId+":message",communityId,channelId:channel.id,message}
+ ]);
  return message;
 }
 async function appendCommunityWelcomeMessage(env,communityId,joinedUserId){
@@ -447,12 +448,55 @@ async function resolveUserId(env,value,token){
  return row?String(row.id):null;
 }
 async function broadcast(env,userId,event){
- if(!env.REALTIME||!userId||!event||typeof event!=="object")return;
- try{
-  const packet={...event,eventId:String(event.eventId||id())};
-  const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+userId));
-  await stub.fetch("https://realtime.internal/publish",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(packet)});
- }catch(error){console.warn("[kuro-sns-worker] realtime publish failed",{userId,error:String(error&&error.message||error)});}
+ if(!env.REALTIME||!userId||!event||typeof event!=="object")return false;
+ const packet=event.eventId?{...event,eventId:String(event.eventId)}:{...event};
+ const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+userId));
+ for(let attempt=1;attempt<=3;attempt++){
+  try{
+   const response=await stub.fetch("https://realtime.internal/publish",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(packet)});
+   if(response&&response.ok===false){
+    const retryable=response.status===429||Number(response.status)>=500;
+    if(retryable&&attempt<3){
+     await new Promise(resolve=>setTimeout(resolve,20*attempt));
+     continue;
+    }
+    console.warn("[kuro-sns-worker] realtime publish rejected",{userId,status:response.status,eventId:packet.eventId,attempt});
+    return false;
+   }
+   return true;
+  }catch(error){
+   if(attempt<3){
+    await new Promise(resolve=>setTimeout(resolve,20*attempt));
+    continue;
+   }
+   console.warn("[kuro-sns-worker] realtime publish failed",{userId,error:String(error&&error.message||error),attempt});
+   return false;
+  }
+ }
+ return false;
+}
+
+const REALTIME_FANOUT_CONCURRENCY=24;
+export async function broadcastToRecipients(env,recipients,events,concurrency=REALTIME_FANOUT_CONCURRENCY){
+ const recipientIds=[...new Set((Array.isArray(recipients)?recipients:[]).map(value=>String(value||"").trim()).filter(Boolean))];
+ const eventList=(Array.isArray(events)?events:[events]).filter(event=>event&&typeof event==="object");
+ if(!recipientIds.length||!eventList.length)return{recipientCount:recipientIds.length,deliveredRecipients:0,failedRecipients:0};
+ const workerCount=Math.max(1,Math.min(recipientIds.length,Math.floor(Number(concurrency)||1)));
+ let cursor=0,deliveredRecipients=0,failedRecipients=0;
+ await Promise.all(Array.from({length:workerCount},async()=>{
+  while(true){
+   const index=cursor++;
+   if(index>=recipientIds.length)return;
+   const userId=recipientIds[index];
+   let delivered=true;
+   // Keep events for the same recipient in order while allowing other users
+   // to be processed concurrently.
+   for(const event of eventList)if(!await broadcast(env,userId,event))delivered=false;
+   if(delivered)deliveredRecipients++;
+   else failedRecipients++;
+  }
+ }));
+ return{recipientCount:recipientIds.length,deliveredRecipients,failedRecipients};
 }
 async function blocked(env,a,b){
  if(!a||!b||a===b)return false;
@@ -3081,7 +3125,39 @@ export default {async fetch(request,env,ctx){
  }
 };
 export class RealtimeHub {
- constructor(state,env){this.state=state;this.env=env;this.sessions=new Map();}
+ constructor(state,env){this.state=state;this.env=env;this.sessions=new Map();this.publishQueue=Promise.resolve();}
+ async claimEventId(eventId){
+  const storage=this.state&&this.state.storage;
+  if(!storage||typeof storage.transaction!=="function")return true;
+  const timestamp=Date.now(),expiresAt=timestamp+24*60*60*1000;
+  return storage.transaction(async tx=>{
+   const stored=await tx.get("realtime:recent-event-ids");
+   const current=Array.isArray(stored)?stored:[];
+   const active=current.filter(item=>item&&typeof item.id==="string"&&Number(item.expiresAt)>timestamp);
+   if(active.some(item=>item.id===eventId)){
+    if(active.length!==current.length)await tx.put("realtime:recent-event-ids",active);
+    return false;
+   }
+   active.push({id:eventId,expiresAt});
+   if(active.length>2000)active.splice(0,active.length-2000);
+   await tx.put("realtime:recent-event-ids",active);
+   return true;
+  });
+ }
+ async publishEvent(event){
+  const stableEventId=String(event.eventId||"").slice(0,200);
+  const eventId=stableEventId||id();
+  // Persist only caller-supplied stable IDs; ordinary realtime traffic avoids
+  // a Durable Object storage transaction on every message.
+  if(stableEventId&&!await this.claimEventId(stableEventId))return json({ok:true,duplicate:true,delivered:0});
+  const packet=JSON.stringify({...event,eventId,at:Date.now()});
+  let delivered=0;
+  for(const socket of this.sessions.keys()){
+   if(socket.readyState!==1){this.sessions.delete(socket);continue;}
+   try{socket.send(packet);delivered++}catch{this.sessions.delete(socket);}
+  }
+  return json({ok:true,duplicate:false,connected:delivered>0,delivered});
+ }
  async fetch(request){
   const path=new URL(request.url).pathname;
   if(request.method==="POST"&&path==="/issue"){
@@ -3120,9 +3196,11 @@ export class RealtimeHub {
   if(request.method==="POST"&&path==="/publish"){
    const event=await request.json().catch(()=>null);
    if(!event||typeof event!=="object"||Array.isArray(event))return json({ok:false,error:"invalid_event"},400);
-   const packet=JSON.stringify({...event,eventId:String(event.eventId||id()),at:Date.now()});
-   for(const socket of this.sessions.keys())if(socket.readyState===1)try{socket.send(packet)}catch{}
-   return json({ok:true});
+   // Requests to one user room are serialized so successive events cannot
+   // overtake each other while earlier sends are still being processed.
+   const delivery=this.publishQueue.then(()=>this.publishEvent(event));
+   this.publishQueue=delivery.catch(error=>{console.error("[RealtimeHub] queued publish failed",String(error&&error.message||error));return null;});
+   return await delivery;
   }
   if(request.headers.get("Upgrade")!=="websocket")return new Response("WebSocket required",{status:426});
   const pair=new WebSocketPair(),client=pair[0],server=pair[1];server.accept();

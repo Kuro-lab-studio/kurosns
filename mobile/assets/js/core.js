@@ -2147,25 +2147,25 @@ const ta=$('#composer'),pb=$('#postbtn');let pimg='',pvideoFile=null,pvideoPrevi
 const composeFab=$('#compose-fab'),composeModal=$('#compose-modal'),composeModalBody=$('#compose-modal-body');
 const composerElement=ta.closest('.composer'),composerHomeParent=composerElement.parentNode,composerHomeNextSibling=composerElement.nextSibling;
 let composeReturnFocus=null;
-/* KURO SNS lazy feature: home.openComposerModal */
-/* KURO SNS lazy feature: home.closeComposerModal */
+/* KURO SNS lazy feature: posts.openComposerModal */
+/* KURO SNS lazy feature: posts.closeComposerModal */
 composeFab.addEventListener('click',openComposerModal);
 $('#compose-close').addEventListener('click',closeComposerModal);
 composeModal.addEventListener('click',event=>{if(event.target===composeModal)closeComposerModal()});
 /* KURO SNS lazy feature: home.upd */
-/* KURO SNS lazy feature: home.clearVideoAttachment */
-/* KURO SNS lazy feature: home.renderComposerVideoPreview */
-/* KURO SNS lazy feature: home.setImg */
-/* KURO SNS lazy feature: home.setVideoFile */
+/* KURO SNS lazy feature: posts.clearVideoAttachment */
+/* KURO SNS lazy feature: posts.renderComposerVideoPreview */
+/* KURO SNS lazy feature: posts.setImg */
+/* KURO SNS lazy feature: posts.setVideoFile */
 ta.addEventListener('input',()=>{upd();scheduleHashtagSuggestions()});
 const hashtagSuggest=$('#hashtag-suggest');
 let hashtagSuggestItems=[],hashtagSuggestActive=0,hashtagSuggestToken=null,hashtagSuggestTimer=0,hashtagSuggestRequest=0;
-/* KURO SNS lazy feature: home.hideHashtagSuggestions */
-/* KURO SNS lazy feature: home.hashtagTokenAtCaret */
+/* KURO SNS lazy feature: posts.hideHashtagSuggestions */
+/* KURO SNS lazy feature: posts.hashtagTokenAtCaret */
 const DEFAULT_HASHTAG_SUGGESTIONS=['ゲーム','日常','写真','音楽','雑談'];
-/* KURO SNS lazy feature: home.renderHashtagSuggestions */
-/* KURO SNS lazy feature: home.insertHashtagSuggestion */
-/* KURO SNS lazy feature: home.scheduleHashtagSuggestions */
+/* KURO SNS lazy feature: posts.renderHashtagSuggestions */
+/* KURO SNS lazy feature: posts.insertHashtagSuggestion */
+/* KURO SNS lazy feature: posts.scheduleHashtagSuggestions */
 
 ta.addEventListener('keydown',e=>{
  if(!hashtagSuggest.hidden&&hashtagSuggestItems.length&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
@@ -2212,8 +2212,8 @@ let feedRequestId=0,feedMoreBusy=false;
 
 
 /* KURO SNS lazy feature: home.refreshSavedCollectionControls */
-/* KURO SNS lazy feature: home.openSavedCollections */
-/* KURO SNS lazy feature: home.openPostCollectionDialog */
+/* KURO SNS lazy feature: posts.openSavedCollections */
+/* KURO SNS lazy feature: posts.openPostCollectionDialog */
 /* ---------- ストーリー ---------- */
 let storyList=[], storyGroup=[], storyIndex=0,storyLoadRequestId=0,storySeenIds=new Set();
 /* KURO SNS lazy feature: home.storySeenStorageKey */
@@ -2271,23 +2271,23 @@ $('#storydelete').onclick=async()=>{
 
 let tid=null,lastView='home',viewHandle=null,replyParentId=null;
 let workspaceReturnView='home',workspaceNavRoute='home',workspacePageSequence=0;
-/* KURO SNS lazy feature: home.openPostEditor */
-/* KURO SNS lazy feature: home.openPostSafetyMenu */
+/* KURO SNS lazy feature: posts.openPostEditor */
+/* KURO SNS lazy feature: posts.openPostSafetyMenu */
 /* KURO SNS lazy feature: home.postMediaList */
 /* KURO SNS lazy feature: home.quotePreviewCard */
-/* KURO SNS lazy feature: home.openQuoteComposer */
+/* KURO SNS lazy feature: posts.openQuoteComposer */
 /* KURO SNS lazy feature: home.syncPostLikeState */
 /* KURO SNS lazy feature: home.syncPostRepostState */
 /* KURO SNS lazy feature: home.syncSavedPostState */
 /* KURO SNS lazy feature: home.postEl */
-/* KURO SNS lazy feature: home.openThread */
+/* KURO SNS lazy feature: posts.openThread */
 
-/* KURO SNS lazy feature: home.openInlineThread */
-/* KURO SNS lazy feature: home.loadInlineThread */
+/* KURO SNS lazy feature: posts.openInlineThread */
+/* KURO SNS lazy feature: posts.loadInlineThread */
 /* KURO SNS lazy feature: home.openUser */
-/* KURO SNS lazy feature: home.renderReplyBranches */
+/* KURO SNS lazy feature: posts.renderReplyBranches */
 let threadLoadRequestId=0;
-/* KURO SNS lazy feature: home.loadThread */
+/* KURO SNS lazy feature: posts.loadThread */
 $('#tback').onclick=()=>go(lastView);
 $('#rtext').addEventListener('input',e=>{$('#rbtn').disabled=!e.target.value.trim()});
 $('#rbtn').onclick=async()=>{const t=$('#rtext'),text=t.value.trim();if(!text||!tid)return;t.value='';$('#rbtn').disabled=true;const parent=replyParentId||tid;try{await API.createPost({text,parent});replyParentId=null;t.placeholder='返信を投稿';await loadThread()}finally{$('#rbtn').disabled=!t.value.trim()}};

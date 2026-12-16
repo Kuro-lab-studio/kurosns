@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const frontendFeatures = ["home", "community", "settings", "chat", "notifications", "profile", "calls"];
+const frontendFeatures = ["home", "posts", "community", "settings", "chat", "notifications", "profile", "calls"];
 const html = [
   fs.readFileSync(path.join(__dirname, "kuro-sns.html"), "utf8"),
   ...frontendFeatures.map(name => fs.readFileSync(path.join(__dirname, "assets/js/features", name + ".js"), "utf8")),

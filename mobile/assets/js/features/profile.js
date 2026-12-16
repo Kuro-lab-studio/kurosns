@@ -1,4 +1,4 @@
-/* KURO SNS mobile profile feature module. Uses shared runtime state from core.js. */
+/* KURO SNS mobile profile module. Uses shared runtime state from core.js. */
 export async function showRelationships(handle,kind){
   if(typeof API.relationships!=='function')return toast('フォロー一覧はローカルモードで利用できます');
   try{

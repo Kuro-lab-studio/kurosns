@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import worker, {RealtimeHub,stickerAssetGatewayUrl} from "./kuro-sns-worker.js";
-const FRONTEND_FEATURES = ["home", "community", "settings", "chat", "notifications", "profile", "calls"];
+const FRONTEND_FEATURES = ["home", "posts", "community", "settings", "chat", "notifications", "profile", "calls"];
 function readFrontendSource(relativeHtmlPath) {
   const html = fs.readFileSync(new URL(relativeHtmlPath, import.meta.url), "utf8");
   const assetRoot = relativeHtmlPath.startsWith("mobile/") ? "./mobile/assets/js" : "./assets/js";

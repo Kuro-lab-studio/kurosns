@@ -1,4 +1,4 @@
-/* KURO SNS desktop profile feature module. Uses shared runtime state from core.js. */
+/* KURO SNS desktop profile module. Uses shared runtime state from core.js. */
 export async function showRelationships(handle,kind){
   if(typeof API.relationships!=='function')return toast('フォロー一覧はローカルモードで利用できます');
   try{

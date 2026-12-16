@@ -1,4 +1,4 @@
-/* KURO SNS desktop community feature module. Uses shared runtime state from core.js. */
+/* KURO SNS desktop community module. Uses shared runtime state from core.js. */
 export function resolveCommunityRole(member,communityId=C.cid){
   if(!member)return null;
   const roles=communityRoleCache.get(String(communityId||''))||[];

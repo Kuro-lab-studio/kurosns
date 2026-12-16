@@ -150,7 +150,7 @@ test("public avatar GET works without an Origin header", async t => {
   assert.equal(captured.pathname, "/storage/v1/object/public/avatars/" + user + "/" + file);
 });
 
-const featureNames = ["home", "community", "settings", "chat", "notifications", "profile", "calls"];
+const featureNames = ["home", "posts", "community", "settings", "chat", "notifications", "profile", "calls"];
   function readFrontendSource(path) {
     const html = fs.readFileSync(new URL("../" + path, import.meta.url), "utf8");
     const assetRoot = path.startsWith("mobile/") ? "../mobile/assets/js" : "../assets/js";

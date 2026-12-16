@@ -1,4 +1,4 @@
-/* KURO SNS mobile calls feature module. Uses shared runtime state from core.js. */
+/* KURO SNS mobile calls module. Uses shared runtime state from core.js. */
 export function playKuroCallTone(frequency,duration=.22,volume=.032,shape='sine'){
  const context=unlockKuroCallAudio();if(!context||context.state!=='running')return;
  try{

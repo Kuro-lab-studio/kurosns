@@ -1,4 +1,4 @@
-/* KURO SNS desktop chat feature module. Uses shared runtime state from core.js. */
+/* KURO SNS desktop chat module. Uses shared runtime state from core.js. */
 export function clearChatReply(){
   chatReplyTarget=null;
   $('#chatreplypreview').hidden=true;

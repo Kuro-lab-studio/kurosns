@@ -1,4 +1,4 @@
-/* KURO SNS desktop notifications feature module. Uses shared runtime state from core.js. */
+/* KURO SNS desktop notifications module. Uses shared runtime state from core.js. */
 export async function refreshFollowingFeedAfterFollowChange(){
   for(const key of feedViewCache.keys())if(String(key).startsWith('following::'))feedViewCache.delete(key);
   feedFollowingIds=new Set();

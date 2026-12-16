@@ -1,4 +1,4 @@
-/* KURO SNS mobile notifications feature module. Uses shared runtime state from core.js. */
+/* KURO SNS mobile notifications module. Uses shared runtime state from core.js. */
 export async function refreshFollowingFeedAfterFollowChange(){
   for(const key of feedViewCache.keys())if(String(key).startsWith('following::'))feedViewCache.delete(key);
   feedFollowingIds=new Set();

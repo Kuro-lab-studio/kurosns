@@ -1,4 +1,4 @@
-/* KURO SNS mobile settings feature module. Uses shared runtime state from core.js. */
+/* KURO SNS mobile settings module. Uses shared runtime state from core.js. */
 export function loadSettingsPage(){
   const themeBox=$('#settings-theme'),densityBox=$('#settings-density'),blockedBox=$('#settings-blocked');
   if(!themeBox||!densityBox||!blockedBox)return;

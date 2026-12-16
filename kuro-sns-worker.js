@@ -525,6 +525,10 @@ async function broadcast(env,userId,event){
  const packet=withRealtimeEventId(event);
  const result=await publishRealtimeWithRetries(env,userId,packet,3);
  if(result.ok)return"delivered";
+ if(!result.retryable){
+  console.warn("[kuro-sns-worker] realtime publish rejected permanently",{userId,eventId:packet.eventId,status:result.status||null,reason:result.reason});
+  return"failed";
+ }
  const queued=await enqueueRealtimeDelivery(env,userId,packet,result.reason||"realtime_publish_failed");
  if(queued){
   console.warn("[kuro-sns-worker] realtime event queued for retry",{userId,eventId:packet.eventId,status:result.status||null,reason:result.reason});

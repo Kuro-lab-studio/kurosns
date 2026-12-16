@@ -63,13 +63,16 @@ crons = ["17 3 * * *"]
 
 [observability]
 enabled = true
-head_sampling_rate = 1
+head_sampling_rate = 0.2
 
 [observability.logs]
 enabled = true
 invocation_logs = true
 persist = true
-head_sampling_rate = 1
+head_sampling_rate = 0.2
+
+[observability.issues]
+enabled = true
 
 
 [[routes]]

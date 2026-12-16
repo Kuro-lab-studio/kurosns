@@ -2419,3 +2419,25 @@ test("POST /channels/:id/messages accepts and stores a published Cloudinary stic
  assert.ok(insert);
  assert.equal(JSON.parse(insert.args[6]).sticker.imageUrl,CLOUDINARY_STICKER_URL);
 });
+
+
+test("lazy frontend modules preload synchronous cross-feature dependencies",()=>{
+  const featureNames=["home","posts","community","settings","chat","notifications","profile","calls"];
+  for(const assetRoot of ["./assets/js","./mobile/assets/js"]){
+    const loader=fs.readFileSync(new URL(assetRoot+"/kuro-sns-feature-loader.js",import.meta.url),"utf8");
+    const match=loader.match(/const dependencies = (\\{[\\s\\S]*?\\});/);
+    assert.ok(match,"lazy feature dependency graph must be present for "+assetRoot);
+    const dependencies=JSON.parse(match[1]);
+    assert.ok(dependencies.posts.includes("home"),"post replies require synchronous home renderers");
+    assert.ok(dependencies.community.includes("chat"),"community needs chat DOM and ID helpers");
+    assert.ok(dependencies.settings.includes("home"),"settings search and density need home helpers");
+    assert.ok(dependencies.notifications.includes("chat"),"notifications update the active chat synchronously");
+    assert.ok(dependencies.profile.includes("home"),"profile post cards need synchronous home renderers");
+    assert.ok(loader.includes("for (const dependency of dependencies[name] || []) await load(dependency)"),"dependencies must load before the importing feature");
+    const core=fs.readFileSync(new URL(assetRoot+"/core.js",import.meta.url),"utf8");
+    const notifications=fs.readFileSync(new URL(assetRoot+"/features/notifications.js",import.meta.url),"utf8");
+    assert.match(core,/function sendFailureToastMessage\\(error\\)/,"message error formatting must stay synchronous in core");
+    assert.equal(notifications.includes("export function sendFailureToastMessage"),false,"notifications must not replace the shared synchronous helper");
+    assert.doesNotThrow(()=>new vm.Script(core),assetRoot+" core must remain valid classic JavaScript");
+  }
+});

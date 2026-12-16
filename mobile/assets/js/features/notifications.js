@@ -365,51 +365,68 @@ export function scheduleCommunityReadReceipt(channelId,messageTimestamp){
 }
 
 export async function loadNotifs(options={}){
-  const preserveScroll=options.preserveScroll===true,box=$('#nlist'),oldScrollTop=box.scrollTop;
+  const preserveScroll=options.preserveScroll===true,olderPage=options.older===true,box=$('#nlist'),oldScrollTop=box.scrollTop;
+  if(olderPage&&(!box._next||box._olderBusy))return;
+  if(olderPage)box._olderBusy=true;
   const requestId=++notificationLoadRequestId;
   try{
-    const [list,preferences]=await Promise.all([API.notifs(),REMOTE?Promise.resolve({}):API.prototypeData()]);
+    const [response,preferences]=await Promise.all([
+      REMOTE&&typeof API.notifsPage==='function'?API.notifsPage(olderPage?box._next:null):API.notifs(),
+      REMOTE?Promise.resolve({}):API.prototypeData()
+    ]);
     if(requestId!==notificationLoadRequestId||!$('#view-notif').classList.contains('active'))return;
-    box.innerHTML='';
+    const pageItems=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+    if(olderPage){
+      const merged=new Map((Array.isArray(box._items)?box._items:[]).map(item=>[String(item.id),item]));
+      pageItems.forEach(item=>{if(item&&item.id)merged.set(String(item.id),item)});
+      box._items=[...merged.values()];
+    }else{
+      box._items=pageItems.slice();
+      box._next=response&&response.next||null;
+    }
+    if(olderPage)box._next=response&&response.next||null;
+    const list=Array.isArray(box._items)?box._items:[];
+    box.replaceChildren();
     const prefs=preferences.notificationPrefs||{},muted=(preferences.mutedWords||[]).map(word=>String(word).trim().toLowerCase()).filter(Boolean);
-  const allowed=list.filter(notification=>{
-    const kind=getNotificationKind(notification),prefKey=kind==='other'?null:kind;
-    if(prefKey&&prefs[prefKey]===false)return false;
-    return !muted.some(word=>String(notification.text||'').toLowerCase().includes(word));
-  });
-  const visible=notificationFilter==='unread'?allowed.filter(n=>!n.read):notificationFilter==='all'?allowed:allowed.filter(n=>getNotificationKind(n)===notificationFilter);
-  const filters=$('#notif-filters');filters.innerHTML='';
-  NOTIFICATION_FILTERS.forEach(([value,label])=>{
-    const count=value==='all'?allowed.length:value==='unread'?allowed.filter(n=>!n.read).length:allowed.filter(n=>getNotificationKind(n)===value).length;
-    const button=h('button','notif-filter',label+' '+count);button.type='button';button.setAttribute('role','tab');button.setAttribute('aria-selected',String(notificationFilter===value));button.tabIndex=notificationFilter===value?0:-1;
-    button.onclick=()=>{notificationFilter=value;loadNotifs()};filters.appendChild(button);
-  });
-  $('#readall').disabled=!allowed.some(n=>!n.read);
-  notificationItemsById=new Map(allowed.filter(item=>item&&item.id).map(item=>[String(item.id),item]));
-  visible.forEach(notification=>{
-    const kind=getNotificationKind(notification),entry=h('div','notif'+(notification.read?'':' unread')+(kind==='follow'?' notif-follow':''));
-    entry.dataset.notificationId=String(notification.id||'');
-    const avatar=createNotificationAvatar(notification,kind);
-    const main=h('div','notif-main');main.append(h('span',null,notification.text||'通知'),h('small',null,ago(notification.ts)));
-    const label=NOTIFICATION_FILTERS.find(item=>item[0]===kind)?.[1]||'その他';main.appendChild(h('small','notif-kind-label',label+'通知'));
-    main.dataset.notificationOpen=String(notification.id||'');
-    const actions=h('div','notif-actions');
-    if(!notification.read){
-      const read=h('button','notif-read','既読');
-      read.type='button';
-      read.dataset.notificationRead=String(notification.id||'');
-      read.disabled=!notification.id;
-      actions.appendChild(read);
-    }else actions.appendChild(h('span','caption','既読'));
-    entry.append(avatar,main,actions);if(!notification.read)entry.appendChild(h('span','notif-unread-dot'));
-    box.appendChild(entry);
-  });
+    const allowed=list.filter(notification=>{
+      const kind=getNotificationKind(notification),prefKey=kind==='other'?null:kind;
+      if(prefKey&&prefs[prefKey]===false)return false;
+      return !muted.some(word=>String(notification.text||'').toLowerCase().includes(word));
+    });
+    const visible=notificationFilter==='unread'?allowed.filter(n=>!n.read):notificationFilter==='all'?allowed:allowed.filter(n=>getNotificationKind(n)===notificationFilter);
+    const filters=$('#notif-filters');filters.innerHTML='';
+    NOTIFICATION_FILTERS.forEach(([value,label])=>{
+      const count=value==='all'?allowed.length:value==='unread'?allowed.filter(n=>!n.read).length:allowed.filter(n=>getNotificationKind(n)===value).length;
+      const button=h('button','notif-filter',label+' '+count);button.type='button';button.setAttribute('role','tab');button.setAttribute('aria-selected',String(notificationFilter===value));button.tabIndex=notificationFilter===value?0:-1;
+      button.onclick=()=>{notificationFilter=value;loadNotifs()};filters.appendChild(button);
+    });
+    $('#readall').disabled=!allowed.some(n=>!n.read);
+    notificationItemsById=new Map(allowed.filter(item=>item&&item.id).map(item=>[String(item.id),item]));
+    visible.forEach(notification=>{
+      const kind=getNotificationKind(notification),entry=h('div','notif'+(notification.read?'':' unread')+(kind==='follow'?' notif-follow':''));
+      entry.dataset.notificationId=String(notification.id||'');
+      const avatar=createNotificationAvatar(notification,kind);
+      const main=h('div','notif-main');main.append(h('span',null,notification.text||'通知'),h('small',null,ago(notification.ts)));
+      const label=NOTIFICATION_FILTERS.find(item=>item[0]===kind)?.[1]||'その他';main.appendChild(h('small','notif-kind-label',label+'通知'));
+      main.dataset.notificationOpen=String(notification.id||'');
+      const actions=h('div','notif-actions');
+      if(!notification.read){
+        const read=h('button','notif-read','既読');read.type='button';read.dataset.notificationRead=String(notification.id||'');read.disabled=!notification.id;actions.appendChild(read);
+      }else actions.appendChild(h('span','caption','既読'));
+      entry.append(avatar,main,actions);if(!notification.read)entry.appendChild(h('span','notif-unread-dot'));
+      box.appendChild(entry);
+    });
     if(!visible.length){
       const message=notificationFilter==='unread'?'未読の通知はありません':allowed.length?'この分類の通知はありません':'通知はありません。通知設定やミュートワードを確認できます。';
       box.appendChild(h('div','hint',message));
     }
+    if(box._next){
+      const older=h('button','community-history-more','過去の通知を読み込む');older.type='button';older.disabled=!!box._olderBusy;older.onclick=()=>loadNotifs({older:true,preserveScroll:true});box.appendChild(older);
+    }
     if(preserveScroll)box.scrollTop=oldScrollTop;
-  }catch(error){if(requestId===notificationLoadRequestId){console.warn('通知の読み込みに失敗しました',error);if(!options.silent)box.replaceChildren(h('div','hint','通知を読み込めませんでした。再度お試しください'))}}
+  }catch(error){
+    if(requestId===notificationLoadRequestId){console.warn('通知の読み込みに失敗しました',error);if(!options.silent&&!olderPage)box.replaceChildren(h('div','hint','通知を読み込めませんでした。再度お試しください'))}
+  }finally{if(olderPage)box._olderBusy=false}
 }
 
 export async function openNotificationConversation(notification){

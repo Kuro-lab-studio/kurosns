@@ -512,7 +512,8 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .msg .avatar{width:36px;height:36px;font-size:14px}
 .bubble{max-width:420px;background:var(--card);border-radius:20px 20px 20px 4px;padding:11px 16px;font-size:15px;line-height:1.6;word-break:break-word;white-space:pre-wrap} /* [2026-12-15] 改行を表示 */
 /* [2026-12-15] 長押しでiOSの青いテキスト選択が出ないよう、メッセージ行と子要素全て選択不可に（コピーは長押しメニューから） */
-.msg,.cm,.msg *,.cm *{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.msgs,.msgs *,.msg,.cm,.msg *,.cm *{-webkit-touch-callout:none!important;-webkit-user-select:none!important;user-select:none!important} /* [2026-12-16] iOS実機でまだ青い選択が出たため、コンテナ全体に!importantで強化（入力欄は.msgsの外） */
+.msgs img{-webkit-user-drag:none} /* [2026-12-16] 画像長押しのコールアウト/ドラッグ抑止 */
 .msg.me .bubble{background:var(--accent);color:#fff;border-radius:20px 20px 4px 20px}
 .stamp{font-size:11px;color:var(--muted);flex:none;display:flex;flex-direction:column}
 .msg.me .stamp{align-items:flex-end}
@@ -2207,6 +2208,26 @@ const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=nul
    Moving/scrolling cancels the long-press. Links and buttons inside the
    message keep their own tap behavior. Enter/Space still opens the menu
    for keyboard users. */
+/* [2026-12-16] iOS SafariはCSSのuser-select:noneだけでは長押し中に
+   青いテキスト選択（ハンドル・コピー等のコールアウト）を始めることが
+   あるため、メッセージ領域(.msgs)内で選択が始まった瞬間に解除する。
+   リンク等の除外要素や吹き出し外（時刻・アバター）でも効く。
+   コピーは長押しメニューの「コピー」項目から可能。入力欄は対象外。 */
+(function installMessageSelectionGuard(){
+  if(window.__kuroMessageSelectionGuard)return;window.__kuroMessageSelectionGuard=true;
+  const inMessages=node=>{
+    const el=node&&(node.nodeType===1?node:node.parentElement);
+    return !!(el&&el.closest&&el.closest('.msgs'));
+  };
+  document.addEventListener('selectionchange',()=>{
+    try{
+      const selection=window.getSelection&&window.getSelection();
+      if(selection&&selection.rangeCount&&inMessages(selection.anchorNode))selection.removeAllRanges();
+    }catch(_){}
+  });
+  document.addEventListener('selectstart',event=>{if(inMessages(event.target))event.preventDefault()},true);
+  document.addEventListener('contextmenu',event=>{if(inMessages(event.target))event.preventDefault()},true);
+})();
 function attachMessageLongPress(el,open,excludeSelector){
   let timer=null,startX=0,startY=0,fired=false;
   const cancel=()=>{if(timer){clearTimeout(timer);timer=null}};
@@ -2214,14 +2235,19 @@ function attachMessageLongPress(el,open,excludeSelector){
   const clearSelection=()=>{try{const selection=window.getSelection&&window.getSelection();if(selection&&selection.rangeCount)selection.removeAllRanges()}catch(_){}};
   el.addEventListener('selectstart',event=>event.preventDefault());
   const excluded=event=>!!event.target.closest('button,a,input,textarea,select'+(excludeSelector?','+excludeSelector:''));
+  let clearTimer=null;
+  const stopClearing=()=>{if(clearTimer){clearInterval(clearTimer);clearTimer=null}};
   el.addEventListener('pointerdown',event=>{
-    if(event.pointerType==='mouse'||excluded(event))return;
-    fired=false;startX=event.clientX;startY=event.clientY;cancel();clearSelection();
+    if(event.pointerType==='mouse')return;
+    // [2026-12-16] リンク等の除外要素でも選択解除だけは行う（メニューは出さない）
+    clearSelection();stopClearing();clearTimer=setInterval(clearSelection,50);
+    if(excluded(event))return;
+    fired=false;startX=event.clientX;startY=event.clientY;cancel();
     const point={clientX:event.clientX,clientY:event.clientY,currentTarget:el};
-    timer=setTimeout(()=>{timer=null;fired=true;clearSelection();if(navigator.vibrate)navigator.vibrate(10);open(point)},450);
+    timer=setTimeout(()=>{timer=null;fired=true;clearSelection();setTimeout(clearSelection,0);setTimeout(clearSelection,120);if(navigator.vibrate)navigator.vibrate(10);open(point)},450);
   });
   el.addEventListener('pointermove',event=>{if(timer&&(Math.abs(event.clientX-startX)>10||Math.abs(event.clientY-startY)>10))cancel()});
-  ['pointerup','pointercancel','pointerleave'].forEach(type=>el.addEventListener(type,cancel));
+  ['pointerup','pointercancel','pointerleave'].forEach(type=>el.addEventListener(type,()=>{cancel();stopClearing();clearSelection()}));
   el.addEventListener('click',event=>{
     if(excluded(event))return;
     event.stopPropagation();

@@ -1332,9 +1332,20 @@ async function route(request,env,u,ctx){
   const quotedRow=row.quote_post_id?await first(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE id=?",String(row.quote_post_id))):null;
   const quoteVisible=!!(quotedRow&&!await blocked(env,u.id,quotedRow.author_id));
   // Replies are stored as posts with parent_id; include legacy comments during migration.
-  const childPosts=await all(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE parent_id=? ORDER BY created_at ASC LIMIT 100",x[1]));
-  const legacyComments=await all(stmt(env.DB_COMMENTS,"SELECT * FROM comments WHERE post_id=? ORDER BY created_at ASC LIMIT 100",x[1]));
-  const profileIds=[row.author_id,...childPosts.map(item=>item.author_id),...legacyComments.map(item=>item.author_id),...(quoteVisible?[quotedRow.author_id]:[])];
+  // Fetch only the latest page. Older replies are loaded by an explicit cursor request.
+  const replyLimit=Math.min(50,Math.max(1,Number(url.searchParams.get("limit")||20)));
+  const replyBefore=String(url.searchParams.get("before")||""),replyBeforeId=String(url.searchParams.get("beforeId")||"");
+  const replyCursor=replyBefore?" AND (created_at<? OR (created_at=? AND id<?))":"";
+  const childPosts=replyBefore
+   ?await all(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE parent_id=?"+replyCursor+" ORDER BY created_at DESC,id DESC LIMIT ?",x[1],replyBefore,replyBefore,replyBeforeId,replyLimit+1))
+   :await all(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE parent_id=? ORDER BY created_at DESC,id DESC LIMIT ?",x[1],replyLimit+1));
+  const legacyComments=replyBefore
+   ?await all(stmt(env.DB_COMMENTS,"SELECT * FROM comments WHERE post_id=?"+replyCursor+" ORDER BY created_at DESC,id DESC LIMIT ?",x[1],replyBefore,replyBefore,replyBeforeId,replyLimit+1))
+   :await all(stmt(env.DB_COMMENTS,"SELECT * FROM comments WHERE post_id=? ORDER BY created_at DESC,id DESC LIMIT ?",x[1],replyLimit+1));
+  const replyCandidates=[...childPosts,...legacyComments].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))||String(b.id).localeCompare(String(a.id)));
+  const replyHasMore=replyCandidates.length>replyLimit,replyPage=replyCandidates.slice(0,replyLimit),replyLast=replyPage[replyPage.length-1];
+  const replyNext=replyHasMore&&replyLast?{before:replyLast.created_at,beforeId:replyLast.id}:null;
+  const profileIds=[row.author_id,...replyPage.map(item=>item.author_id),...(quoteVisible?[quotedRow.author_id]:[])];
   const profiles=await getSupabaseProfiles(env,u._accessToken,[...new Set(profileIds.map(String))]);
   const author=profiles.get(String(row.author_id)),authorProfile=author?profileFromRow(author):null;
   const quotedPerson=quoteVisible&&profiles.get(String(quotedRow.author_id)),quotedProfile=quotedPerson?profileFromRow(quotedPerson):null;
@@ -1342,10 +1353,11 @@ async function route(request,env,u,ctx){
   const quotedPost=quoteVisible?{id:quotedRow.id,uid:quotedRow.author_id,name:quotedProfile?.name||(quotedRow.author_id===u.id?u.name:"ユーザー"),handle:quotedProfile?.handle||"",avatar:quotedProfile?.avatar||"",text:quotedRow.body,media:quotedMedia,img:quotedMedia[0]?.url||"",ts:quotedRow.created_at}:null;
   const quoteCount=await first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS n FROM posts WHERE quote_post_id=?",row.id));
   const mapReply=item=>{const person=profiles.get(String(item.author_id));const authorData=person?profileFromRow(person):null;const media=readPostMedia(item.media_json);return{id:item.id,postId:item.parent_id||item.post_id,parent:item.parent_id||null,uid:item.author_id,name:authorData?.name||(item.author_id===u.id?u.name:"ユーザー"),handle:authorData?.handle||"",avatar:authorData?.avatar||"",bio:authorData?.bio||"",text:item.body,media,img:media[0]?.url||"",ts:item.created_at,mine:item.author_id===u.id,replies:0};};
-  const replies=[...childPosts.map(mapReply),...legacyComments.map(mapReply)].sort((a,b)=>String(a.ts).localeCompare(String(b.ts))).slice(0,100);
+  const replies=replyPage.slice().reverse().map(mapReply);
   return json({
    post:{id:row.id,uid:row.author_id,name:authorProfile?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:authorProfile?.handle||"",avatar:authorProfile?.avatar||"",bio:authorProfile?.bio||"",text:row.body,media:readPostMedia(row.media_json),img:readPostMedia(row.media_json)[0]?.url||"",ts:row.created_at,mine:row.author_id===u.id,quoteCount:Number(quoteCount?.n||0),quotedPost,quoteUnavailable:!!row.quote_post_id&&!quotedPost},
-   replies
+   replies,
+   next:replyNext
   });
  }
  if(x&&m==="DELETE"){const r=await first(stmt(env.DB_POSTS,"SELECT author_id FROM posts WHERE id=?",x[1]));if(!r)return bad("投稿が見つかりません",404);if(r.author_id!==u.id&&!isSuperAdmin(u))return bad("削除権限がありません",403);await run(stmt(env.DB_POSTS,"DELETE FROM posts WHERE id=?",x[1]));await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE post_id=?",x[1]));return json({ok:true});}
@@ -1825,7 +1837,7 @@ async function route(request,env,u,ctx){
  x=p.match(/^\/conversations\/([^/]+)\/messages$/);
  if(x&&m==="GET"){
   const direct=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id));
-  const limit=Math.min(60,Math.max(1,Number(url.searchParams.get("limit")||40)));
+  const limit=Math.min(60,Math.max(1,Number(url.searchParams.get("limit")||20)));
   const before=String(url.searchParams.get("before")||"");
   const beforeId=String(url.searchParams.get("beforeId")||"");
   const after=String(url.searchParams.get("after")||"");
@@ -2474,7 +2486,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
  if(x&&m==="GET"){
   const channelId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT cc.community_id,cr.permissions_json,cm.user_id AS member_user_id FROM community_channels cc LEFT JOIN community_members cm ON cm.community_id=cc.community_id AND cm.user_id=? LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=?",u.id,channelId));
   if(!member||(!member.member_user_id&&!isSuperAdmin(u)))return bad("チャンネルに参加していません",403); // スーパー管理者は未参加でも閲覧可。コミュニティIDはチャンネルから取得する。
-  const limit=Math.min(60,Math.max(1,Number(url.searchParams.get("limit")||40)));
+  const limit=Math.min(60,Math.max(1,Number(url.searchParams.get("limit")||50)));
   const before=String(url.searchParams.get("before")||""),beforeId=String(url.searchParams.get("beforeId")||"");
   const after=String(url.searchParams.get("after")||""),afterId=String(url.searchParams.get("afterId")||"");
   const cursorFilter=after?"AND (m.created_at>? OR (m.created_at=? AND m.id>?)) ":before?"AND (m.created_at<? OR (m.created_at=? AND m.id<?)) ":"";
@@ -2686,12 +2698,15 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
  if(p==="/notifications"&&m==="GET"){
   const retentionCutoff=Date.now()-30*86400000;
   const after=String(url.searchParams.get("after")||""),afterId=String(url.searchParams.get("afterId")||"");
-  const limit=Math.min(60,Math.max(1,Number(url.searchParams.get("limit")||30)));
+  const before=String(url.searchParams.get("before")||""),beforeId=String(url.searchParams.get("beforeId")||"");
+  const limit=Math.min(60,Math.max(1,Number(url.searchParams.get("limit")||20)));
   const rows=after
    ?await all(stmt(env.DB_SOCIAL,"SELECT * FROM notifications WHERE user_id=? AND created_at>=? AND (created_at>? OR (created_at=? AND id>?)) ORDER BY created_at ASC,id ASC LIMIT ?",u.id,retentionCutoff,after,after,afterId,limit+1))
-   :await all(stmt(env.DB_SOCIAL,"SELECT * FROM notifications WHERE user_id=? AND created_at>=? ORDER BY created_at DESC,id DESC LIMIT 30",u.id,retentionCutoff));
-  const page=after?rows.slice(0,limit):rows,last=page[page.length-1];
-  const next=after&&rows.length>limit&&last?{after:last.created_at,afterId:last.id}:null;
+   :before
+    ?await all(stmt(env.DB_SOCIAL,"SELECT * FROM notifications WHERE user_id=? AND created_at>=? AND (created_at<? OR (created_at=? AND id<?)) ORDER BY created_at DESC,id DESC LIMIT ?",u.id,retentionCutoff,before,before,beforeId,limit+1))
+    :await all(stmt(env.DB_SOCIAL,"SELECT * FROM notifications WHERE user_id=? AND created_at>=? ORDER BY created_at DESC,id DESC LIMIT ?",u.id,retentionCutoff,limit+1));
+  const page=rows.slice(0,limit),last=page[page.length-1],hasMore=rows.length>limit;
+  const next=hasMore&&last?(after?{after:last.created_at,afterId:last.id}:{before:last.created_at,beforeId:last.id}):null;
   const settings=await getNotificationSettings(env,u.id),communitySettingsCache=new Map(),allowed=[];
   for(const row of page){
    const extra=JSON.parse(row.payload||"{}");
@@ -2701,7 +2716,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   }
   const profiles=await getSupabaseProfiles(env,u._accessToken,allowed.map(row=>row.actor_id));
   const items=allowed.map(row=>{const extra=JSON.parse(row.payload||"{}"),profileRow=profiles.get(String(row.actor_id)),actor=profileRow?profileFromRow(profileRow):null;const text=row.kind==="follow"?((actor?.name||"ユーザー")+"さんがあなたをフォローしました"):row.body;return{...extra,id:row.id,text,actorId:row.actor_id,actorName:actor?.name||"",actorHandle:actor?.handle||"",actorAvatar:actor?.avatar||"",actorBio:actor?.bio||"",ts:row.created_at,read:!!row.read_at,kind:row.kind};});
-  return json(after?{items,next}:items);
+  return json({items,next});
  }
  if(p==="/notifications/read"&&m==="POST"){
   // With ids, mark only those owned notifications; without ids, mark the current unread snapshot.

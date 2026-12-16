@@ -1,4 +1,17 @@
 /* KURO SNS desktop chat module. Uses shared runtime state from core.js. */
+function observeKuroPagination(button,root,edge,load){
+  if(!button||typeof IntersectionObserver!=='function')return;
+  if(button._kuroPageObserver)button._kuroPageObserver.disconnect();
+  let busy=false;
+  const observer=new IntersectionObserver(entries=>{
+    if(busy||!entries.some(entry=>entry.isIntersecting))return;
+    busy=true;observer.disconnect();
+    Promise.resolve().then(load).catch(error=>console.warn('KURO SNS pagination failed:',error)).finally(()=>{busy=false});
+  },{root:root||null,rootMargin:edge==='top'?'650px 0px 0px 0px':'0px 0px 650px 0px',threshold:0});
+  button._kuroPageObserver=observer;observer.observe(button);
+  button.addEventListener('click',()=>observer.disconnect(),{once:true});
+}
+
 export function clearChatReply(){
   chatReplyTarget=null;
   $('#chatreplypreview').hidden=true;
@@ -599,7 +612,7 @@ export async function loadMsgs(options={}){
   if(query&&!filtered.length)body.appendChild(h('div','hint','一致するメッセージがありません'));
   else if(!filtered.length)body.appendChild(chatEmptyState('まだメッセージがありません','下の入力欄から最初のメッセージを送って会話を始めましょう。'));
   const visibleMessages=filtered;
-  if(chatMessageNext){const older=h('button','community-history-more','過去のメッセージを読み込む');older.type='button';older.onclick=()=>loadMsgs({older:true,preserveScroll:true});body.appendChild(older)}
+  if(chatMessageNext){const older=h('button','community-history-more','過去のメッセージを読み込む');older.type='button';older.onclick=()=>loadMsgs({older:true,preserveScroll:true});body.appendChild(older);observeKuroPagination(older,body,'top',()=>older.click())}
   let unreadMarkerAdded=false;
   visibleMessages.forEach(m=>{
     const extra=ephemeralChatReplies.get(String(m.id));

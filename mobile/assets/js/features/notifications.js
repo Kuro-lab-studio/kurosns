@@ -369,9 +369,10 @@ export async function loadNotifs(options={}){
   if(olderPage&&(!box._next||box._olderBusy))return;
   if(olderPage)box._olderBusy=true;
   const requestId=++notificationLoadRequestId;
+  const cachedPage=!olderPage&&options.forceFetch!==true&&Array.isArray(box._items)&&Date.now()-Number(box._loadedAt||0)<15000;
   try{
     const [response,preferences]=await Promise.all([
-      REMOTE&&typeof API.notifsPage==='function'?API.notifsPage(olderPage?box._next:null):API.notifs(),
+      cachedPage?Promise.resolve({items:box._items,next:box._next}):(REMOTE&&typeof API.notifsPage==='function'?API.notifsPage(olderPage?box._next:null):API.notifs()),
       REMOTE?Promise.resolve({}):API.prototypeData()
     ]);
     if(requestId!==notificationLoadRequestId||!$('#view-notif').classList.contains('active'))return;
@@ -383,6 +384,7 @@ export async function loadNotifs(options={}){
     }else{
       box._items=pageItems.slice();
       box._next=response&&response.next||null;
+      box._loadedAt=Date.now();
     }
     if(olderPage)box._next=response&&response.next||null;
     const list=Array.isArray(box._items)?box._items:[];

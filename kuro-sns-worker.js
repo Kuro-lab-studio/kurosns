@@ -2696,6 +2696,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   return json(settings);
  }
  if(p==="/notifications"&&m==="GET"){
+  const paged=url.searchParams.has("limit")||url.searchParams.has("before")||url.searchParams.has("after");
   const retentionCutoff=Date.now()-30*86400000;
   const after=String(url.searchParams.get("after")||""),afterId=String(url.searchParams.get("afterId")||"");
   const before=String(url.searchParams.get("before")||""),beforeId=String(url.searchParams.get("beforeId")||"");
@@ -2716,7 +2717,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   }
   const profiles=await getSupabaseProfiles(env,u._accessToken,allowed.map(row=>row.actor_id));
   const items=allowed.map(row=>{const extra=JSON.parse(row.payload||"{}"),profileRow=profiles.get(String(row.actor_id)),actor=profileRow?profileFromRow(profileRow):null;const text=row.kind==="follow"?((actor?.name||"ユーザー")+"さんがあなたをフォローしました"):row.body;return{...extra,id:row.id,text,actorId:row.actor_id,actorName:actor?.name||"",actorHandle:actor?.handle||"",actorAvatar:actor?.avatar||"",actorBio:actor?.bio||"",ts:row.created_at,read:!!row.read_at,kind:row.kind};});
-  return json({items,next});
+  return json(paged?{items,next}:items);
  }
  if(p==="/notifications/read"&&m==="POST"){
   // With ids, mark only those owned notifications; without ids, mark the current unread snapshot.

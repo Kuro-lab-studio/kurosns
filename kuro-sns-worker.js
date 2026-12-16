@@ -447,33 +447,95 @@ async function resolveUserId(env,value,token){
  const row=await getSupabaseProfileByUsername(env,token,raw);
  return row?String(row.id):null;
 }
-async function broadcast(env,userId,event){
- if(!env.REALTIME||!userId||!event||typeof event!=="object")return false;
- const packet=event.eventId?{...event,eventId:String(event.eventId)}:{...event};
- const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+userId));
- for(let attempt=1;attempt<=3;attempt++){
-  try{
-   const response=await stub.fetch("https://realtime.internal/publish",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(packet)});
-   if(response&&response.ok===false){
-    const retryable=response.status===429||Number(response.status)>=500;
-    if(retryable&&attempt<3){
-     await new Promise(resolve=>setTimeout(resolve,20*attempt));
-     continue;
-    }
-    console.warn("[kuro-sns-worker] realtime publish rejected",{userId,status:response.status,eventId:packet.eventId,attempt});
-    return false;
-   }
-   return true;
-  }catch(error){
-   if(attempt<3){
-    await new Promise(resolve=>setTimeout(resolve,20*attempt));
-    continue;
-   }
-   console.warn("[kuro-sns-worker] realtime publish failed",{userId,error:String(error&&error.message||error),attempt});
-   return false;
+function withRealtimeEventId(event){
+ return{...event,eventId:String(event.eventId||id())};
+}
+async function publishRealtimeOnce(env,userId,event){
+ if(!env.REALTIME)return{ok:false,retryable:true,reason:"realtime_binding_unavailable"};
+ try{
+  const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+userId));
+  const response=await stub.fetch("https://realtime.internal/publish",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(event)});
+  if(response&&response.ok===false){
+   const status=Number(response.status)||0;
+   return{ok:false,retryable:status===429||status>=500,status,reason:"http_"+status};
+  }
+  return{ok:true,retryable:false};
+ }catch(error){
+  return{ok:false,retryable:true,reason:String(error&&error.message||error).slice(0,240)};
+ }
+}
+async function publishRealtimeWithRetries(env,userId,event,maxAttempts=3){
+ let result={ok:false,retryable:true,reason:"not_attempted"};
+ for(let attempt=1;attempt<=maxAttempts;attempt++){
+  result=await publishRealtimeOnce(env,userId,event);
+  if(result.ok||!result.retryable)break;
+  if(attempt<maxAttempts)await new Promise(resolve=>setTimeout(resolve,20*attempt));
+ }
+ return result;
+}
+async function enqueueRealtimeDelivery(env,userId,event,reason="transient_delivery_failure"){
+ if(!env.REALTIME_RETRY_QUEUE)return false;
+ const packet=withRealtimeEventId(event);
+ try{
+  await env.REALTIME_RETRY_QUEUE.send({
+   version:1,
+   userId:String(userId),
+   event:packet,
+   queuedAt:now(),
+   lastError:String(reason||"delivery_failed").slice(0,240)
+  },{contentType:"json"});
+  return true;
+ }catch(error){
+  console.error("[kuro-sns-worker] realtime retry enqueue failed",{userId,eventId:packet.eventId,error:String(error&&error.message||error).slice(0,200)});
+  return false;
+ }
+}
+export function realtimeRetryDelaySeconds(attempts){
+ const exponent=Math.min(6,Math.max(0,Math.floor(Number(attempts)||1)-1));
+ return Math.min(300,5*(2**exponent));
+}
+export async function processRealtimeRetryBatch(batch,env){
+ const messages=Array.isArray(batch?.messages)?batch.messages:[];
+ let acknowledged=0,retried=0;
+ // Work serially within a batch so queued events do not overtake each other.
+ for(const message of messages){
+  const payload=message?.body;
+  const userId=String(payload?.userId||"").trim();
+  const event=payload?.event&&typeof payload.event==="object"&&!Array.isArray(payload.event)?payload.event:null;
+  if(!userId||userId.length>128||!event||!String(event.eventId||"")){
+   message?.retry?.({delaySeconds:realtimeRetryDelaySeconds(message?.attempts)});
+   retried++;
+   continue;
+  }
+  const result=await publishRealtimeOnce(env,userId,event);
+  if(result.ok){
+   message.ack();
+   acknowledged++;
+  }else{
+   const delaySeconds=realtimeRetryDelaySeconds(message.attempts);
+   console.warn("[kuro-sns-worker] queued realtime delivery retry",{userId,eventId:event.eventId,status:result.status||null,attempts:message.attempts||1,delaySeconds,reason:result.reason});
+   message.retry({delaySeconds});
+   retried++;
   }
  }
- return false;
+ return{received:messages.length,acknowledged,retried};
+}
+async function broadcast(env,userId,event){
+ if(!userId||!event||typeof event!=="object")return"failed";
+ const packet=withRealtimeEventId(event);
+ const result=await publishRealtimeWithRetries(env,userId,packet,3);
+ if(result.ok)return"delivered";
+ if(!result.retryable){
+  console.warn("[kuro-sns-worker] realtime publish rejected permanently",{userId,eventId:packet.eventId,status:result.status||null,reason:result.reason});
+  return"failed";
+ }
+ const queued=await enqueueRealtimeDelivery(env,userId,packet,result.reason||"realtime_publish_failed");
+ if(queued){
+  console.warn("[kuro-sns-worker] realtime event queued for retry",{userId,eventId:packet.eventId,status:result.status||null,reason:result.reason});
+  return"queued";
+ }
+ console.error("[kuro-sns-worker] realtime delivery failed and could not be queued",{userId,eventId:packet.eventId,status:result.status||null,reason:result.reason});
+ return"failed";
 }
 
 const REALTIME_FANOUT_CONCURRENCY=24;
@@ -482,21 +544,31 @@ export async function broadcastToRecipients(env,recipients,events,concurrency=RE
  const eventList=(Array.isArray(events)?events:[events]).filter(event=>event&&typeof event==="object");
  if(!recipientIds.length||!eventList.length)return{recipientCount:recipientIds.length,deliveredRecipients:0,failedRecipients:0};
  const workerCount=Math.max(1,Math.min(recipientIds.length,Math.floor(Number(concurrency)||1)));
- let cursor=0,deliveredRecipients=0,failedRecipients=0;
+ let cursor=0,deliveredRecipients=0,queuedRecipients=0,failedRecipients=0;
  await Promise.all(Array.from({length:workerCount},async()=>{
   while(true){
    const index=cursor++;
    if(index>=recipientIds.length)return;
    const userId=recipientIds[index];
-   let delivered=true;
-   // Keep events for the same recipient in order while allowing other users
-   // to be processed concurrently.
-   for(const event of eventList)if(!await broadcast(env,userId,event))delivered=false;
-   if(delivered)deliveredRecipients++;
+   let recipientState="delivered";
+   // Once one event is deferred, defer later events for this recipient too.
+   // This prevents a newer event from overtaking its earlier retry.
+   for(const event of eventList){
+    if(recipientState==="queued"||recipientState==="failed"){
+     const queued=await enqueueRealtimeDelivery(env,userId,event,"ordered_after_deferred_event");
+     if(!queued)recipientState="failed";
+     else if(recipientState!=="failed")recipientState="queued";
+     continue;
+    }
+    const state=await broadcast(env,userId,event);
+    if(state!=="delivered")recipientState=state;
+   }
+   if(recipientState==="delivered")deliveredRecipients++;
+   else if(recipientState==="queued")queuedRecipients++;
    else failedRecipients++;
   }
  }));
- return{recipientCount:recipientIds.length,deliveredRecipients,failedRecipients};
+ return{recipientCount:recipientIds.length,deliveredRecipients,queuedRecipients,failedRecipients};
 }
 async function blocked(env,a,b){
  if(!a||!b||a===b)return false;
@@ -3109,6 +3181,9 @@ export default {async fetch(request,env,ctx){
   try{return cors(json({error:e.message||"Internal Server Error"},e.status||500),request,env);}
   catch(corsError){console.error("[kuro-sns-worker] error response failed",String(corsError?.message||corsError));return json({error:"Internal Server Error"},500);}
  }
+ },
+ async queue(batch,env){
+  return await processRealtimeRetryBatch(batch,env);
  },
  async scheduled(controller,env){
   const currentTime=Date.now();

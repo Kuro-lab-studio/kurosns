@@ -78,3 +78,15 @@ enabled = true
 [[routes]]
 pattern = "kuro2.cc.cd/api/*"
 zone_name = "kuro2.cc.cd"
+
+[[queues.producers]]
+binding = "REALTIME_RETRY_QUEUE"
+queue = "kurosns-realtime-delivery"
+
+[[queues.consumers]]
+queue = "kurosns-realtime-delivery"
+max_batch_size = 10
+max_batch_timeout = 2
+max_retries = 8
+dead_letter_queue = "kurosns-realtime-delivery-dlq"
+max_concurrency = 4

@@ -593,15 +593,32 @@ function mapSupabaseProfile(profile,base={}){
   if(!profile)return base;
   return {...base,id:profile.id||base.id,handle:profile.username||base.handle||'',name:profile.display_name||base.name||profile.username||'ユーザー',bio:profile.bio??base.bio??'',avatar:String(profile.avatar_url||''),link:profile.website||base.link||'',socials:profile.social_links&&typeof profile.social_links==='object'?profile.social_links:(base.socials||{})};
 }
+const SUPABASE_PROFILE_CACHE_TTL=30000;
+const supabaseProfileCache=new Map(),supabaseProfileRequests=new Map();
 async function fetchSupabaseProfile({id,username}={}){
   if(!supabaseAuth)return null;
-  let query=supabaseAuth.from('profiles').select(SUPABASE_PROFILE_FIELDS).limit(1);
-  if(id)query=query.eq('id',id);
-  else if(username)query=query.eq('username',String(username).replace(/^@/,''));
-  else return null;
-  const {data,error}=await query.maybeSingle();
-  if(error)throw error;
-  return data||null;
+  const normalizedUsername=String(username||'').replace(/^@/,'').trim().toLowerCase();
+  const key=id?'id:'+String(id):normalizedUsername?'username:'+normalizedUsername:'';
+  if(!key)return null;
+  const cached=supabaseProfileCache.get(key);
+  if(cached&&cached.expiresAt>Date.now())return cached.value;
+  const pending=supabaseProfileRequests.get(key);
+  if(pending)return pending;
+  const request=(async()=>{
+    let query=supabaseAuth.from('profiles').select(SUPABASE_PROFILE_FIELDS).limit(1);
+    if(id)query=query.eq('id',id);
+    else query=query.eq('username',String(username).replace(/^@/,''));
+    const {data,error}=await query.maybeSingle();
+    if(error)throw error;
+    const value=data||null,expiresAt=Date.now()+(value?SUPABASE_PROFILE_CACHE_TTL:5000);
+    supabaseProfileCache.set(key,{value,expiresAt});
+    if(value&&value.id)supabaseProfileCache.set('id:'+String(value.id),{value,expiresAt});
+    if(value&&value.username)supabaseProfileCache.set('username:'+String(value.username).toLowerCase(),{value,expiresAt});
+    return value;
+  })();
+  supabaseProfileRequests.set(key,request);
+  try{return await request}
+  finally{if(supabaseProfileRequests.get(key)===request)supabaseProfileRequests.delete(key)}
 }
 async function hydrateSupabaseProfile(base){
   if(!supabaseAuth)return base;
@@ -625,7 +642,22 @@ async function saveSupabaseProfile(values){
   if(!profile.username)throw new Error('ユーザーIDを確認できません。再ログインしてください');
   const {data:updated,error}=await supabaseAuth.from('profiles').upsert(profile,{onConflict:'id'}).select(SUPABASE_PROFILE_FIELDS).single();
   if(error)throw error;
+  supabaseProfileCache.clear();
+  if(updated){
+    const entry={value:updated,expiresAt:Date.now()+SUPABASE_PROFILE_CACHE_TTL};
+    if(updated.id)supabaseProfileCache.set('id:'+String(updated.id),entry);
+    if(updated.username)supabaseProfileCache.set('username:'+String(updated.username).toLowerCase(),entry);
+  }
   return mapSupabaseProfile(updated,ME||{});
+}
+let stickerPacksCache=null,stickerPacksCacheAt=0,stickerPacksPromise=null;
+function getCachedStickerPacks(){
+  if(stickerPacksCache&&Date.now()-stickerPacksCacheAt<300000)return Promise.resolve(stickerPacksCache);
+  if(stickerPacksPromise)return stickerPacksPromise;
+  const request=R('GET','/stickers').then(value=>{
+    stickerPacksCache=value;stickerPacksCacheAt=Date.now();return value;
+  }).finally(()=>{if(stickerPacksPromise===request)stickerPacksPromise=null});
+  stickerPacksPromise=request;return request;
 }
 function storeAuthSession(session){
   if(!session||!session.access_token)return;
@@ -760,11 +792,11 @@ const RemoteAPI={
      try{await R('PATCH','/me',b)}catch(error){console.warn('Legacy profile mirror update skipped:',error)}
      return updated;
    },
-  feed:o=>R('GET','/posts?'+new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([,v])=>v)))),
+  feed:o=>R('GET','/posts?'+new URLSearchParams({limit:20,...Object.fromEntries(Object.entries(o||{}).filter(([,v])=>v))})),
   createPost:b=>R('POST','/posts',b),deletePost:id=>R('DELETE','/posts/'+id),
   react:(id,k,on)=>R(on?'PUT':'DELETE','/posts/'+id+'/'+k),
   stories:()=>R('GET','/stories'),createStory:b=>R('POST','/stories',b),deleteStory:id=>R('DELETE','/stories/'+id),
-  stickerPacks:()=>R('GET','/stickers'),
+  stickerPacks:()=>getCachedStickerPacks(),
   communities:()=>R('GET','/communities'),createCommunity:(n,desc)=>R('POST','/communities',{name:n,desc}),
   joinCommunity:code=>R('POST','/communities/join',{code}),joinOfficialCommunity:()=>R('POST','/communities/official/join'),updateCommunity:(id,b)=>R('PATCH','/communities/'+id,b),deleteCommunity:id=>R('DELETE','/communities/'+id),
   leaveCommunity:id=>R('POST','/communities/'+id+'/leave'),resetInvite:id=>R('POST','/communities/'+id+'/invite'),
@@ -793,7 +825,7 @@ const RemoteAPI={
   rsvpCommunityEvent:(id,status)=>R('POST','/community-events/'+id+'/rsvp',{status}),
   editChMessage:(c,m,t)=>R('PATCH','/channels/'+c+'/messages/'+m,{text:t}),deleteChMessage:(c,m)=>R('DELETE','/channels/'+c+'/messages/'+m),
   changePassword:(o,n)=>R('POST','/me/password',{old:o,new:n}),deleteAccount:pw=>R('DELETE','/me',{password:pw}),
-  chMessages:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),chMessagesAfter:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
+  chMessages:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:50,...(cursor||{})}).toString()),chMessagesAfter:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
   reactChMessage:(ch,id,emoji)=>R('PUT','/channels/'+ch+'/messages/'+id+'/reactions',{emoji}),
   convs:()=>R('GET','/conversations').then(list=>list.map(c=>({...c,muted:c.group?!!c.muted:readChatPrefs()[c.id]?.muted===true}))),createConv:hd=>R('POST','/conversations',{handle:hd.replace(/^@/,'')}),
   createGroupConv:(name,handles,avatarUrl)=>R('POST','/conversations/group',{name,handles,avatarUrl}),
@@ -820,9 +852,9 @@ const RemoteAPI={
   unpinGroupMessage:(id,messageId)=>R('DELETE','/groups/'+id+'/pins/'+encodeURIComponent(messageId)),
   searchGroupMessages:(id,q)=>R('GET','/groups/'+id+'/search?q='+encodeURIComponent(q)),
   leaveGroupConv:id=>R('DELETE','/groups/'+id),
-  messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),messagesAfter:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
+  messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),messagesAfter:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
   setConvMuted:(id,muted,isGroup=false)=>isGroup?R('PATCH','/groups/'+id+'/settings',{muted:!!muted}):Promise.resolve((()=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return true})()),
-  notifs:()=>R('GET','/notifications'),notifsAfter:cursor=>R('GET','/notifications?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),readNotif:async id=>{
+  notifs:()=>R('GET','/notifications?limit=20').then(response=>Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[])),notifsPage:cursor=>R('GET','/notifications?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),notifsAfter:cursor=>R('GET','/notifications?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),readNotif:async id=>{
     const noticeId=String(id);
     try{return await R('POST','/notifications/'+encodeURIComponent(noticeId)+'/read')}
     catch(primaryError){
@@ -830,7 +862,7 @@ const RemoteAPI={
       catch(fallbackError){fallbackError.cause=primaryError;throw fallbackError}
     }
   },readNotifs:()=>R('POST','/notifications/read'),
-  trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:async h=>{
+  trends:()=>R('GET','/trends'),post:(id,cursor)=>R('GET','/posts/'+id+'?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),user:async h=>{
      if(!supabaseAuth)return R('GET','/users/'+encodeURIComponent(h));
      const handle=String(h||'').replace(/^@/,'').trim();
      const profile=await fetchSupabaseProfile({username:handle});

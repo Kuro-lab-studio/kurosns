@@ -2503,4 +2503,8 @@ test("RealtimeHub stores realtime events without attempting delivery when the us
  assert.equal(result.connected,false);
  assert.equal(result.delivered,0);
  assert.equal(values.get("realtime:recent-event-ids")[0].id,"community-system:offline");
+ await hub.fetch(new Request("https://realtime.internal/publish",{
+  method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({type:"typing"})
+ }));
+ assert.equal(values.get("realtime:recent-event-ids").length,1,"ordinary events should not write dedupe state");
 });

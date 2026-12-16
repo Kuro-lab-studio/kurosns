@@ -348,7 +348,7 @@ export function quotePreviewCard(post){
   const content=h('div','quoted-post-body');rich(content,post.text||'');
   card.append(head,content);
   const media=postMediaList(post)[0];
-  if(media){const url=safeImg(media.url);if(url){if(media.type==='video'){const video=h('video','quoted-post-media');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';card.appendChild(video)}else{const image=h('img','quoted-post-media');image.src=url;image.loading='lazy';image.alt='引用元の添付画像';card.appendChild(image)}}}
+  if(media){const url=safeImg(media.url);if(url){if(media.type==='video'){const video=h('video','quoted-post-media');video.src=url;video.controls=true;video.playsInline=true;video.preload='none';card.appendChild(video)}else{const image=h('img','quoted-post-media');image.src=optimizedImageUrl(url);image.loading='lazy';image.decoding='async';image.alt='引用元の添付画像';card.appendChild(image)}}}
   card.onclick=e=>e.stopPropagation();
   return card;
 }
@@ -464,7 +464,14 @@ export function postEl(p,full){
   b.append(top,body);
   if(p.quotedPost)b.appendChild(quotePreviewCard(p.quotedPost));
   else if(p.quoteUnavailable)b.appendChild(h('div','quoted-post quoted-post-unavailable','引用元の投稿は表示できません'));
-  postMediaList(p).forEach(media=>{const url=safeImg(media.url);if(!url)return;if(media.type==='video'){const video=h('video','post-video');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';video.setAttribute('aria-label','投稿動画');b.appendChild(video)}else{const image=h('img','pimg');image.src=url;image.loading='lazy';image.decoding='async';image.alt='添付画像';b.appendChild(image)}});
+  postMediaList(p).forEach(media=>{
+    const sourceUrl=safeImg(media.url);if(!sourceUrl)return;
+    if(media.type==='video'){
+      const video=h('video','post-video');video.src=sourceUrl;video.controls=true;video.playsInline=true;video.preload='none';video.setAttribute('aria-label','投稿動画');b.appendChild(video);
+    }else{
+      const image=h('img','pimg');image.src=optimizedImageUrl(sourceUrl);image.loading='lazy';image.decoding='async';image.alt='添付画像';b.appendChild(image);
+    }
+  });
   const ac=h('div','actions');
   const btn=(icon,label,n,cls,fn)=>{const x=h('button','act'+(cls?' '+cls:''));x.setAttribute('aria-label',label);x.append(ic(icon));if(n!=null)x.appendChild(h('span','cnt',n));x.onclick=fn;return x};
   ac.appendChild(btn('reply','返信',p.replies||0,'',()=>{if(full){const panel=a.closest('.inline-thread'),input=panel&&panel.querySelector('textarea');if(input){input.dataset.parentPostId=String(p.id);input.placeholder='返信先: @'+(p.handle||'ユーザー');input.focus()}else{window.Kuro.setReplyParent(p.id);$('#rtext').focus()}}else openInlineThread(p.id,a)}));

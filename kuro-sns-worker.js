@@ -1,8 +1,18 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
 const now=()=>Date.now(), id=()=>crypto.randomUUID();
 const STICKER_ASSET_PREFIX="https://cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/";
-function stickerAssetGatewayUrl(value){
+const STICKER_CLOUDINARY_ORIGIN="https://res.cloudinary.com";
+const STICKER_CLOUDINARY_PATH_PREFIX="/obh7ipic/image/upload/";
+export function stickerAssetGatewayUrl(value){
  let parsed;try{parsed=new URL(String(value||""))}catch{return ""}
+ if(parsed.protocol!=="https:"||parsed.username||parsed.password)return "";
+ // Current KURO SNS sticker packs are stored in the dedicated Cloudinary folder.
+ // Restrict the host, cloud name and public-ID folder so unrelated image URLs cannot
+ // be smuggled into message payloads or returned by the public sticker catalogue.
+ if(parsed.origin===STICKER_CLOUDINARY_ORIGIN&&
+    parsed.pathname.startsWith(STICKER_CLOUDINARY_PATH_PREFIX)&&
+    parsed.pathname.includes("/kurosns/stickers/"))return parsed.href;
+ // Backward compatibility for sticker packs saved before the Cloudinary migration.
  if(parsed.pathname==="/api/kuro-storage-relay"){
   const resource=String(parsed.searchParams.get("resource")||"");
   if(!resource.startsWith("/storage/v1/object/public/kuro-store-assets/stickers/"))return "";

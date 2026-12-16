@@ -1,0 +1,3310 @@
+
+/* =====================================================================
+ *  Kuro SNS — 接続設定
+ *  このテストページはローカル保存を標準とし、設定ファイルにAPI URLとSupabase公開キーがある場合はCloudflare Worker経由のRemoteAPIを使用します。
+
+ *  RemoteAPI が呼ぶエンドポイント(JSON, 認証は Authorization: Bearer <token>):
+ *   POST /login {name,handle,password} -> {token,user}      GET /me -> user
+ *   PATCH /me {name,bio,link,socials:{x,instagram,discord,line}}
+ *   GET /posts?q=&cursor=&author=  -> {items:[post],next:cursor|null}
+ *   GET /stories -> [{id,uid,name,handle,avatar,text,img,ts,expiresAt}]  POST /stories {text,img}  DELETE /stories/:id
+ *   POST /posts {text,img,parent}   DELETE /posts/:id   PUT|DELETE /posts/:id/(like|repost)
+ *   GET|POST /communities    GET|POST /communities/:id/channels
+ *   GET|POST /channels/:id/messages
+ *   GET|POST /conversations ({handle})   GET|POST /conversations/:id/messages   POST /conversations/:id/read
+ *   GET /notifications   POST /notifications/:id/read   POST /notifications/read   POST /uploads (画像の生バイト, Content-Type=image/*) -> {url}
+ *   GET /users?q=   GET /users/:handle   PUT|DELETE /users/:handle/follow   GET /posts/:id -> {post,replies}   GET /events (SSE)
+ *   コミュニティ: GET|POST /communities  POST /communities/join {code}  PATCH|DELETE /communities/:id  POST .../leave|invite
+ *     GET .../members  PUT|DELETE .../members/:uid(?ban=1)  GET .../bans  DELETE .../bans/:uid  GET .../search?q=
+ *     PATCH|DELETE /channels/:id  PATCH|DELETE /channels/:id/messages/:mid   POST /me/password  DELETE /me
+ *   PUT|DELETE /posts/:id/save (ブックマーク)   GET /trends -> [{tag,count}]
+ *   GET /posts は ?tab=following|saved も受け付けます。post に replies(件数)・avatar、notif に postId|handle を含めると画面遷移します
+ *  データ形:
+ *   user  {id,name,handle,bio,link,posts?,followers?,following?}
+ *   post  {id,uid,name,handle,text,img,ts,likes,reposts,liked,reposted,mine}
+ *   conv  {id,name,handle,last,ts,unread}        msg {id,mine,name,text,img,ts}   (channel msgも同形)
+ *   notif {id,text,ts,read}                       ts は UNIX ミリ秒
+ *  リアルタイム: WebSocket 等で受信したら  Kuro.refresh()  を呼ぶと表示中の画面が更新されます。
+ *   例) const ws=new WebSocket('wss://...'); ws.onmessage=()=>Kuro.refresh();
+ * ===================================================================== */
+const KURO_CONFIG = window.KURO_SNS_CONFIG || {};
+const API_BASE_RAW = String(KURO_CONFIG.apiBase || '/api');
+const API_BASE = API_BASE_RAW.endsWith('/') ? API_BASE_RAW.slice(0,-1) : API_BASE_RAW;
+// Route Supabase REST and Edge Functions through the dedicated KURO SNS Worker on both domains.
+const SUPABASE_PROXY_BASE = String(KURO_CONFIG.supabaseProxyBase || (API_BASE + '/supabase-proxy')).replace(/\/+$/,'');
+const KURO_SUPABASE_URL_RAW = String(KURO_CONFIG.supabaseUrl || '');
+const KURO_SUPABASE_URL = KURO_SUPABASE_URL_RAW.endsWith('/') ? KURO_SUPABASE_URL_RAW.slice(0,-1) : KURO_SUPABASE_URL_RAW;
+const REMOTE_API_ENABLED = !!(KURO_CONFIG.apiBase && KURO_SUPABASE_URL && KURO_CONFIG.supabaseAnonKey);
+
+// Shared UUID validator used by post, chat, invite, and push-notification flows.
+var UUID_RE = window.UUID_RE || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+window.UUID_RE = UUID_RE;
+
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const ic=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('class','i');s.innerHTML='<use href="#'+n+'"/>';return s};
+function avatarRetrySource(source,attempt){
+  if(!attempt||/^data:|^blob:/i.test(String(source||'')))return source;
+  try{
+    const url=new URL(source,window.location.href);
+    if(/\/storage\/v1\/object\/public\/avatars\//i.test(url.pathname)){
+      url.searchParams.set('_kuro_avatar_retry',String(attempt)+'-'+Date.now());
+      return url.href;
+    }
+  }catch(_){}
+  return source;
+}
+const av=(name,px,url)=>{
+  const initial=[...String(name||'')][0]||'?';
+  const e=h('div','avatar c'+(([...String(name||'')].reduce((a,c)=>a+c.charCodeAt(0),0)%5)+1),initial);
+  e.style.cssText='width:'+px+'px;height:'+px+'px;font-size:'+px*.38+'px';
+  const source=avatarImageSource(url);
+  e.dataset.avatarState=source?'loading':'missing';
+  if(source){
+    const loadAttempt=attempt=>{
+      e.textContent='';
+      const image=h('img');image.alt='';image.decoding='async';image.loading='lazy';
+      image.onload=()=>{e.dataset.avatarState='loaded';e.dataset.avatarRetryCount=String(attempt)};
+      image.onerror=()=>{
+        if(attempt<2){
+          e.dataset.avatarState='retrying';
+          e.dataset.avatarRetryCount=String(attempt+1);
+          window.setTimeout(()=>loadAttempt(attempt+1),attempt===0?350:1200);
+          return;
+        }
+        e.dataset.avatarState='failed';
+        let host='unknown';try{host=new URL(source,window.location.href).host}catch(_){}
+        console.warn('KURO SNS avatar image failed after retries',{host});
+        image.remove();e.textContent=initial;
+      };
+      image.src=avatarRetrySource(source,attempt);
+      e.appendChild(image);
+    };
+    loadAttempt(0);
+  }
+  return e;
+};
+const formatMessageDateTime=value=>{
+  const raw=Number(value),date=new Date(raw>0&&raw<1e12?raw*1000:raw);
+  if(Number.isNaN(date.getTime()))return tm(value);
+  return date.toLocaleString('ja-JP',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+};
+const tm=ts=>new Date(ts).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
+const ago=ts=>{const m=Math.floor((Date.now()-ts)/6e4);return m<1?'たった今':m<60?m+'分':m<1440?Math.floor(m/60)+'時間':new Date(ts).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'})};
+const safeImg=u=>/^(https?:\/\/|data:image\/|\/)/.test(u||'')?u:'';
+// KURO SNS custom stickers are served from the SNS Cloudinary asset space.
+function kuroStickerImageSource(value){
+  const safe=safeImg(value);
+  if(!safe)return "";
+  try{
+    const imageUrl=new URL(safe,window.location.href);
+    if(imageUrl.origin==="https://res.cloudinary.com"&&
+       imageUrl.pathname.startsWith("/obh7ipic/image/upload/")&&
+       imageUrl.pathname.includes("/kurosns/stickers/"))return imageUrl.href;
+  }catch(_){}
+  return "";
+}
+function avatarImageSource(value){
+  const safe=safeImg(value);
+  if(!safe||!KURO_SUPABASE_URL||!API_BASE)return safe;
+  try{
+    const imageUrl=new URL(safe,window.location.href);
+    const supabaseOrigin=new URL(KURO_SUPABASE_URL).origin;
+    const isProjectStorage=imageUrl.hostname==='cprvpphlfpmiegjiutjn.supabase.co';
+    // Existing profiles may still store the former KUROLAB API proxy URL.
+    // Rewrite only this exact legacy host and avatar-only proxy path.
+    const legacyProxyPrefix='/kurosns-api/api/supabase-proxy';
+    const isLegacyAvatar=imageUrl.hostname==='kurolab.cc.cd'&&
+      imageUrl.pathname.startsWith(legacyProxyPrefix+'/storage/v1/object/public/avatars/');
+    const storagePath=isLegacyAvatar?imageUrl.pathname.slice(legacyProxyPrefix.length):imageUrl.pathname;
+    if(((imageUrl.origin===supabaseOrigin||isProjectStorage)&&/^\/storage\/v1\/object\/public\/avatars\//i.test(storagePath))||isLegacyAvatar){
+      return SUPABASE_PROXY_BASE+storagePath+imageUrl.search;
+    }
+  }catch(_){}
+  return safe;
+}
+const bottom=e=>{e.scrollTop=e.scrollHeight};
+function normalizeSearchTag(value){
+  const tag=String(value||'').trim().replace(/^#/,'').normalize('NFC');
+  return /^[\p{L}\p{N}_-]{1,64}$/u.test(tag)?tag.toLocaleLowerCase('ja-JP'):'';
+}
+function extractSearchHashtags(value){
+  const tags=new Set();
+  for(const match of String(value||'').normalize('NFC').matchAll(/#([\p{L}\p{N}_-]{1,64})(?![\p{L}\p{N}_-])/gu)){
+    const tag=normalizeSearchTag(match[1]);if(tag)tags.add(tag);
+  }
+  return [...tags];
+}
+function postHashtagMatches(text,value){
+  const target=normalizeSearchTag(value);if(!target)return false;
+  return extractSearchHashtags(text).includes(target);
+}
+function searchHashtag(value){
+  const tag=normalizeSearchTag(value);if(!tag)return;
+  feed.q='';feed.tag=tag;$('#q').value='#'+tag;
+  if($('#view-home').classList.contains('active'))loadFeed();
+  else go('home',true);
+}
+function rich(el,t){
+  const re=/(https?:\/\/[^\s<]+)|(#[\p{L}\p{N}_-]{1,64})(?![\p{L}\p{N}_-])|(@[A-Za-z0-9_.\u3040-\u30ff\u4e00-\u9fff]+)/gu;let i=0,m;
+  while((m=re.exec(t))){
+    if(m.index>i)el.append(t.slice(i,m.index));const [x,url,tag,men]=m;let a;
+    if(url){a=h('a','lnk',x);a.href=url;a.target='_blank';a.rel='noopener noreferrer'}
+    else{a=h('button','lnk',x);a.type='button';a.onclick=tag?()=>searchHashtag(x):()=>openUser(x.slice(1))}
+    el.appendChild(a);i=m.index+x.length;
+  }
+  if(i<t.length)el.append(t.slice(i));
+}
+document.addEventListener('click',e=>{const i=e.target.closest('.pimg');if(i){$('#lbi').src=i.src;$('#lb').hidden=false}else if(e.target.closest('#lb'))$('#lb').hidden=true});
+const setBadge=(s,n)=>{const e=$(s);e.textContent=n;e.style.display=n?'':'none'};
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2400)}
+function sub(sel,fn){const f=$(sel);f.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();fn()}});$$('[data-submit]',f).forEach(b=>b.onclick=()=>fn())}
+function ask(title,withInput=true,init='',max=40){return new Promise(res=>{const m=$('#ask'),i=$('#ainput');$('#atitle').textContent=title;i.style.display=withInput?'':'none';i.maxLength=max;i.value=init;m.hidden=false;(withInput?i:$('#aok')).focus();
+  const done=v=>{m.hidden=true;res(v)};$('#aok').onclick=()=>done(withInput?i.value.trim():true);$('#acancel').onclick=()=>done(null);
+  i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)$('#aok').click()}})}
+addEventListener('error',e=>toast('エラー: '+e.message));
+addEventListener('unhandledrejection',e=>{e.preventDefault();console.error(e.reason);toast(e.reason&&e.reason.friendly?e.reason.message:'通信に失敗しました')});
+
+/* ---------- LocalAPI (ブラウザ内保存) ---------- */
+const KEY='kuro-sns-v1';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+let mem=null,ls=true,dbCache=null,dbCacheReady=false,dbVersion=0;
+try{localStorage.setItem('_t','1');localStorage.removeItem('_t')}catch(e){ls=false}
+let discoverCache=null,trendsCache=null;
+window.KuroPostCache=window.KuroPostCache||new Map();
+function clearPostCache(){if(window.KuroPostCache&&typeof window.KuroPostCache.clear==='function')window.KuroPostCache.clear()}
+function invalidateDBCache(){dbCache=null;dbCacheReady=false;dbVersion++;discoverCache=null;trendsCache=null;clearPostCache()}
+const createLocalDBFromCurrentUser=()=>({
+  user:{...ME},
+  posts:[],stories:[],comms:[],chm:{},convs:[],msgs:{},notifs:[],
+  mutedConversations:{},reports:[],blockedUsers:[],interests:[],
+  following:[],followingByUser:{},followedByUser:{},prototypes:{}
+});
+const db=()=>{
+  if(!ls){
+    if(!mem&&ME&&ME.id){
+      mem=createLocalDBFromCurrentUser();
+      ensureDemoData(mem);
+      dbCache=mem;dbCacheReady=true;
+    }
+    return mem;
+  }
+  if(dbCacheReady&&dbCache)return dbCache;
+  if(dbCacheReady&&!dbCache&&!(ME&&ME.id))return null;
+  try{
+    const raw=localStorage.getItem(KEY);
+    dbCache=raw?JSON.parse(raw):null;
+    dbCacheReady=true;
+    // ログイン済みなのに保存データが null / 消失している場合は、
+    // 現在のユーザー情報を基に空のローカルDBを復旧する。
+    if(!dbCache&&ME&&ME.id){
+      dbCache=createLocalDBFromCurrentUser();
+      ensureDemoData(dbCache);
+      put(dbCache);
+    }
+    return dbCache;
+  }catch(e){
+    dbCacheReady=false;
+    return null;
+  }
+};
+const put=d=>{
+  if(!ls){mem=JSON.parse(JSON.stringify(d));dbCache=mem;dbCacheReady=true}
+  else{const serialized=JSON.stringify(d);localStorage.setItem(KEY,serialized);dbCache=JSON.parse(serialized);dbCacheReady=true}
+  dbVersion++;discoverCache=null;trendsCache=null;clearPostCache();
+};
+window.KuroLocalDB={read:db,write:put,invalidate:invalidateDBCache,get version(){return dbVersion}};
+function cachePost(post){
+  if(!post||post.id==null||!window.KuroPostCache)return;
+  const key=String(post.id),cache=window.KuroPostCache;
+  cache.delete(key);cache.set(key,post);
+  while(cache.size>300)cache.delete(cache.keys().next().value);
+}
+const mut=f=>{const d=db();const r=f(d);put(d);return r};
+const friendly=m=>Object.assign(new Error(m),{friendly:true});
+function ensureDemoData(d){
+  d.posts=Array.isArray(d.posts)?d.posts:[];
+  d.stories=Array.isArray(d.stories)?d.stories:[];
+  d.convs=Array.isArray(d.convs)?d.convs:[];
+  d.msgs=d.msgs&&typeof d.msgs==='object'?d.msgs:{};
+  d.mutedConversations=d.mutedConversations&&typeof d.mutedConversations==='object'?d.mutedConversations:{};
+  Object.values(d.msgs).forEach(list=>{if(Array.isArray(list))list.forEach(message=>{if(message&&!message.mine&&typeof message.read!=='boolean')message.read=false})});
+  d.notifs=Array.isArray(d.notifs)?d.notifs:[];
+  d.interests=Array.isArray(d.interests)?d.interests:[];
+  d.users=Array.isArray(d.users)?d.users:[];
+  const demoUserIds=new Set(['demo-user-game','demo-user-pixel','demo-user-daily','demo-user-friend']);
+  const demoConversationIds=new Set(['demo-conv-pixel']);
+  const demoContentIds=new Set(['demo-post-game-1','demo-post-pixel-1','demo-post-daily-1','demo-reply-pixel-1','demo-reply-game-1','demo-story-game','demo-story-pixel','demo-notif-1','demo-msg-pixel-1']);
+  const isDemoRecord=item=>!!(item&&(item.demo===true||item.isDemo===true||item.is_demo===true||String(item.id||'').toLowerCase().startsWith('demo-')||String(item.uid||'').toLowerCase().startsWith('demo-')||String(item.handle||'').toLowerCase().endsWith('_demo')));
+  d.posts=d.posts.filter(item=>!demoContentIds.has(String(item?.id))&&!demoUserIds.has(String(item?.uid))&&!isDemoRecord(item));
+  d.stories=d.stories.filter(item=>!demoContentIds.has(String(item?.id))&&!demoUserIds.has(String(item?.uid))&&!isDemoRecord(item));
+  d.notifs=d.notifs.filter(item=>!demoContentIds.has(String(item?.id))&&!item?.demo&&!demoUserIds.has(String(item?.actorId))&&!isDemoRecord(item));
+  d.users=d.users.filter(user=>!demoUserIds.has(String(user?.id))&&!String(user?.handle||'').endsWith('_demo')&&!user?.demo&&!isDemoRecord(user));
+  d.following=Array.isArray(d.following)?d.following.filter(id=>!demoUserIds.has(String(id))&&!String(id).toLowerCase().startsWith('demo-')):[];
+  d.followingByUser=d.followingByUser&&typeof d.followingByUser==='object'?d.followingByUser:{};
+  d.followedByUser=d.followedByUser&&typeof d.followedByUser==='object'?d.followedByUser:{};
+  for(const map of [d.followingByUser,d.followedByUser]){
+    demoUserIds.forEach(id=>delete map[id]);
+    Object.keys(map).forEach(id=>{if(String(id).toLowerCase().startsWith('demo-'))delete map[id];else if(Array.isArray(map[id]))map[id]=map[id].filter(value=>!demoUserIds.has(String(value))&&!String(value).toLowerCase().startsWith('demo-'))});
+  }
+  d.convs=d.convs.filter(conversation=>!demoConversationIds.has(String(conversation?.id))&&!String(conversation?.handle||'').endsWith('_demo')&&!isDemoRecord(conversation));
+  demoConversationIds.forEach(id=>delete d.msgs[id]);
+  Object.keys(d.msgs).forEach(id=>{if(String(id).toLowerCase().startsWith('demo-'))delete d.msgs[id];else if(Array.isArray(d.msgs[id]))d.msgs[id]=d.msgs[id].filter(message=>!demoContentIds.has(String(message?.id))&&!demoUserIds.has(String(message?.uid))&&!isDemoRecord(message))});
+  delete d.demoSeeded;
+  d.comms=Array.isArray(d.comms)?d.comms.filter(c=>!isDemoRecord(c)):[];
+  d.comms.forEach(c=>{
+    c.channels=Array.isArray(c.channels)?c.channels.filter(channel=>!isDemoRecord(channel)):[];
+    if(!Array.isArray(c.members)||!c.members.length)c.members=[{id:d.user.id,name:d.user.name,handle:d.user.handle,avatar:d.user.avatar||'',role:'owner',online:true}];
+    if(!c.invite)c.invite='KURO-'+uid().toUpperCase();
+    if(!Array.isArray(c.bans))c.bans=[];
+    c.channels=Array.isArray(c.channels)?c.channels:[{id:uid(),name:'雑談',topic:''}];
+  });
+  d.reports=Array.isArray(d.reports)?d.reports:[];
+  d.blockedUsers=Array.isArray(d.blockedUsers)?d.blockedUsers:[];
+  const prototypeDefaults={drafts:[],scheduled:[],polls:[],lists:[],events:[],mutedWords:[],notificationPrefs:{follow:true,mention:true,reply:true,like:false,dm:true,community:true}};
+  d.prototypes=d.prototypes&&typeof d.prototypes==='object'?d.prototypes:{};
+  Object.keys(prototypeDefaults).forEach(key=>{if(d.prototypes[key]==null)d.prototypes[key]=prototypeDefaults[key]});
+  ['drafts','scheduled','polls','lists','events','mutedWords'].forEach(key=>{if(!Array.isArray(d.prototypes[key]))d.prototypes[key]=[]});
+  d.prototypes.notificationPrefs={...prototypeDefaults.notificationPrefs,...(d.prototypes.notificationPrefs||{})};
+  d.chm=d.chm&&typeof d.chm==='object'?d.chm:{};
+  return d;
+}
+const needServer=async()=>{throw friendly('この機能はサーバーに接続しているときだけ使えます')};
+const localCommunitySummary=(c,d)=>({id:c.id,name:c.name,desc:c.desc||'',role:(c.members||[]).find(m=>String(m.id)===String(d.user.id))?.role||'member',members:(c.members||[]).length,unread:0,invite:c.invite||''});
+const localCommunityUsers=(d)=>new Map([[String(d.user.id),d.user],...(d.users||[]).map(u=>[String(u.id),u])]);
+async function hashLocalPassword(password,salt){
+  if(!crypto||!crypto.subtle)throw friendly('このブラウザではローカルパスワード認証を利用できません');
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:120000,hash:'SHA-256'},key,256);
+  return Array.from(new Uint8Array(bits),b=>b.toString(16).padStart(2,'0')).join('');
+}
+const LocalAPI={
+  me:async()=>{const d=db();if(!d||d.out)return null;ensureDemoData(d);put(d);return{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id).length}},
+  stories:async()=>{const d=db();if(!Array.isArray(d.stories))d.stories=[];const active=d.stories.filter(s=>s.expiresAt>Date.now());if(active.length!==d.stories.length){d.stories=active;put(d)}return active.map(s=>({...s,reactions:Object.fromEntries(Object.entries(s.reactions||{}).map(([emoji,ids])=>[emoji,Array.isArray(ids)?ids.slice():[]])),mine:String(s.uid)===String(d.user.id)}))},
+  createStory:async b=>mut(d=>{d.stories=d.stories||[];const ts=Date.now(),s={id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,avatar:d.user.avatar||'',text:b.text||'',img:b.img||'',ts,expiresAt:ts+86400000,mine:true};d.stories.push(s);return s}),
+  deleteStory:async id=>mut(d=>{d.stories=(d.stories||[]).filter(s=>s.id!==id)}),
+  reactStory:async(id,emoji)=>mut(d=>{
+    const story=(d.stories||[]).find(item=>String(item.id)===String(id));
+    if(!story||String(story.uid)===String(d.user.id))throw friendly('このストーリーにはリアクションできません');
+    story.reactions=story.reactions||{};
+    const userId=String(d.user.id),current=(story.reactions[emoji]||[]).map(String),already=current.includes(userId);
+    Object.keys(story.reactions).forEach(key=>{
+      story.reactions[key]=(story.reactions[key]||[]).filter(value=>String(value)!==userId);
+      if(!story.reactions[key].length)delete story.reactions[key];
+    });
+    if(!already)(story.reactions[emoji]=story.reactions[emoji]||[]).push(userId);
+    return {...story,reactions:Object.fromEntries(Object.entries(story.reactions).map(([key,ids])=>[key,ids.slice()]))};
+  }),
+
+  login:async({identifier,password})=>{
+    let d=db();
+    const value=String(identifier||'').trim().replace(/^@/,'');
+    if(!value)throw friendly('IDまたは名前を入力してください');
+    if(!d)d={user:{id:uid(),name:value,handle:value.toLowerCase().replace(/[^a-z0-9_]/g,'_').slice(0,20)||'kuro_user',bio:'',link:''},posts:[],stories:[],comms:[{id:uid(),name:'はじめてのコミュニティ',channels:[{id:uid(),name:'雑談'}]}],chm:{},convs:[],msgs:{},notifs:[{id:uid(),text:'Kuro SNS へようこそ!',ts:Date.now(),read:false}]};
+    else if(d.user&&!([d.user.id,d.user.handle,d.user.name].some(v=>String(v||'').toLowerCase()===value.toLowerCase())))throw friendly('IDまたは名前が一致しません');
+    if(!password||password.length<6)throw friendly('パスワードは6文字以上で入力してください');
+    const salt=d.localAuth&&d.localAuth.salt?d.localAuth.salt:(()=>{const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')})();
+    const digest=await hashLocalPassword(password,salt);
+    if(d.localAuth&&d.localAuth.hash&&d.localAuth.hash!==digest)throw friendly('パスワードが正しくありません');
+    d.localAuth={salt,hash:digest};
+    d.out=false;ensureDemoData(d);put(d);return d.user
+  },
+  logout:async()=>{const d=db();if(d){d.out=true;put(d)}},
+  updateMe:async b=>mut(d=>{Object.assign(d.user,b);d.posts.forEach(p=>{if(p.uid===d.user.id)p.name=d.user.name});return d.user}),
+  feed:async({q,cursor,author,tab,collectionId,tag,limit})=>{
+    const d=db(),i=+cursor||0,pageSize=Math.min(50,Math.max(1,Number(limit)||20)),blocked=new Set((d.blockedUsers||[]).map(String)),query=(q||'').toLowerCase(),hashtag=tag?normalizeSearchTag(tag):'',collectionMap=d.prototypes?.postCollectionMap||{},collectionNames=new Map((d.prototypes?.savedCollections||[]).map(item=>[String(item.id),String(item.name||'')]));
+    const mutedTerms=(d.prototypes?.mutedWords||[]).map(term=>String(term).trim().toLowerCase()).filter(Boolean);
+    let a=d.posts.filter(p=>{
+      const assigned=String(collectionMap[p.id]||'');
+      const collectionMatch=!collectionId||(collectionId==='__uncategorized__'?!assigned:assigned===String(collectionId));
+      return !p.parent&&!blocked.has(String(p.uid))&&!mutedTerms.some(term=>(p.text||'').toLowerCase().includes(term))&&(!author||String(p.uid)===String(author))&&(tab!=='saved'||p.saved)&&(tab!=='following'||(d.following||[]).map(String).includes(String(p.uid)))&&(!query||(p.text||'').toLowerCase().includes(query))&&(!tag||(hashtag&&postHashtagMatches(p.text,hashtag)))&&collectionMatch;
+    });
+    const followedIds=new Set((d.following||[]).map(String)),viewerTags=new Set(),quoteCounts=new Map(),now=Date.now();
+    d.posts.filter(post=>String(post.uid)===String(d.user.id)).forEach(post=>{
+      for(const match of String(post.text||'').matchAll(/[#＃]([\p{L}\p{N}_]{1,30})/gu))viewerTags.add(match[1].normalize('NFKC').toLocaleLowerCase());
+    });
+    d.posts.forEach(post=>{if(post.quotePostId){const id=String(post.quotePostId);quoteCounts.set(id,(quoteCounts.get(id)||0)+1)}});
+    const timeOf=post=>Number(post.ts)||0;
+    const engagementOf=post=>Math.max(0,Number(post.likes)||0)*2+Math.max(0,Number(post.reposts)||0)*3+Math.max(0,Number(post.replies)||0)*2+Math.max(Math.max(0,Number(post.quoteCount)||0),quoteCounts.get(String(post.id))||0)*2;
+    const ageHoursOf=post=>Math.max(0,(now-timeOf(post))/3600000);
+    const interestOf=post=>[...String(post.text||'').matchAll(/[#＃]([\p{L}\p{N}_]{1,30})/gu)].reduce((count,match)=>count+(viewerTags.has(match[1].normalize('NFKC').toLocaleLowerCase())?1:0),0);
+    if(tab==='popular'){
+      a.sort((x,y)=>engagementOf(y)-engagementOf(x)||timeOf(y)-timeOf(x));
+    }else if(!tab||tab==='recommended'){
+      const recommendationScore=post=>engagementOf(post)*0.7+12*Math.exp(-ageHoursOf(post)/72)+interestOf(post)*6+(followedIds.has(String(post.uid))?1:0);
+      a.sort((x,y)=>recommendationScore(y)-recommendationScore(x)||timeOf(y)-timeOf(x));
+    }else{
+      a.sort((x,y)=>timeOf(y)-timeOf(x));
+    }
+    const items=a.slice(i,i+pageSize).map(p=>{
+      const quoted=d.posts.find(item=>p.quotePostId&&String(item.id)===String(p.quotePostId));
+      const quoteProfile=quoted?((quoted.uid===d.user.id)?d.user:(d.users||[]).find(user=>String(user.id)===String(quoted.uid))||{}):{};
+      return {...p,avatar:String(p.uid)===String(d.user.id)?d.user.avatar:(d.users||[]).find(u=>String(u.id)===String(p.uid))?.avatar||'',mine:String(p.uid)===String(d.user.id),collectionId:String(collectionMap[p.id]||''),collectionName:collectionNames.get(String(collectionMap[p.id]||''))||'',quoteCount:d.posts.filter(item=>String(item.quotePostId||'')===String(p.id)).length,quotedPost:quoted?{id:quoted.id,uid:quoted.uid,name:quoted.name||quoteProfile.name||'ユーザー',handle:quoted.handle||quoteProfile.handle||'',avatar:quoted.avatar||quoteProfile.avatar||'',text:quoted.text||'',img:quoted.img||'',ts:quoted.ts}:null,quoteUnavailable:!!p.quotePostId&&!quoted};
+    });
+    return{items,next:a.length>i+pageSize?String(i+pageSize):null}
+  },
+  createPost:async b=>mut(d=>{
+    const quotePostId=String(b.quotePostId||'').trim(),quoted=quotePostId?d.posts.find(item=>String(item.id)===quotePostId):null;
+    if(quotePostId&&!quoted)throw friendly('引用元の投稿が見つかりません');
+    const post={id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,text:b.text||'',img:b.img||'',ts:Date.now(),likes:0,reposts:0,liked:false,reposted:false,parent:b.parent||null,quotePostId:quotePostId||null,replies:0,quoteCount:0,quotedPost:quoted?{id:quoted.id,uid:quoted.uid,name:quoted.name,handle:quoted.handle,avatar:quoted.avatar||'',text:quoted.text||'',img:quoted.img||'',ts:quoted.ts}:null};
+    d.posts.push(post);if(b.parent){const parent=d.posts.find(x=>x.id===b.parent);if(parent)parent.replies++}
+    return post;
+  }),
+  editPost:async(id,text)=>mut(d=>{const p=d.posts.find(x=>String(x.id)===String(id));if(!p||String(p.uid)!==String(d.user.id))throw friendly('自分の投稿だけ編集できます');if(p.text!==text){p.history=Array.isArray(p.history)?p.history:[];p.history.push({text:p.text||'',editedAt:Date.now()});p.history=p.history.slice(-10);p.text=text;p.editedAt=Date.now()}return p}),
+  deletePost:async id=>mut(d=>{const removed=new Set([String(id)]);let changed=true;while(changed){changed=false;d.posts.forEach(p=>{if(p.parent&&removed.has(String(p.parent))&&!removed.has(String(p.id))){removed.add(String(p.id));changed=true}})}d.posts=d.posts.filter(p=>!removed.has(String(p.id)))}),
+  react:async(id,k,on)=>mut(d=>{const p=d.posts.find(x=>x.id===id);if(k==='save'){p.saved=on;return}const f=k==='like'?['likes','liked']:['reposts','reposted'];p[f[1]]=on;p[f[0]]=Math.max(0,p[f[0]]+(on?1:-1))}),
+  setPinnedPost:async id=>mut(d=>{
+    if(id!=null){
+      const target=d.posts.find(post=>String(post.id)===String(id));
+      if(!target||String(target.uid)!==String(d.user.id)||target.parent)throw friendly('自分の通常投稿だけ固定できます');
+    }
+    d.posts.forEach(post=>{if(String(post.uid)===String(d.user.id))post.pinned=id!=null&&String(post.id)===String(id)});
+    return id==null?null:String(id);
+  }),
+  setPostCollection:async(id,collectionId)=>mut(d=>{
+    const post=d.posts.find(item=>String(item.id)===String(id));
+    if(!post||!post.saved)throw friendly('保存済みの投稿だけ整理できます');
+    d.prototypes=d.prototypes||{};d.prototypes.postCollectionMap=d.prototypes.postCollectionMap||{};
+    if(collectionId){
+      const exists=(d.prototypes.savedCollections||[]).some(item=>String(item.id)===String(collectionId));
+      if(!exists)throw friendly('コレクションが見つかりません');
+      d.prototypes.postCollectionMap[String(id)]=String(collectionId);
+    }else delete d.prototypes.postCollectionMap[String(id)];
+  }),
+
+  communities:async()=>{const d=db();return d.comms.filter(c=>(c.members||[]).some(m=>String(m.id)===String(d.user.id))).map(c=>localCommunitySummary(c,d))},
+  createCommunity:async(n,desc)=>mut(d=>{const c={id:uid(),name:n,desc:desc||'',invite:'KURO-'+uid().toUpperCase(),members:[{id:d.user.id,name:d.user.name,handle:d.user.handle,avatar:d.user.avatar||'',role:'owner',online:true}],bans:[],channels:[{id:uid(),name:'雑談',topic:''}]};d.comms.push(c);return localCommunitySummary(c,d)}),
+  updateCommunity:async(id,b)=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(id));if(!c)throw friendly('コミュニティが見つかりません');const me=(c.members||[]).find(m=>String(m.id)===String(d.user.id));if(!me||!['owner','admin'].includes(me.role))throw friendly('編集権限がありません');Object.assign(c,b)}),
+  deleteCommunity:async id=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(id));if(!c)throw friendly('コミュニティが見つかりません');const me=(c.members||[]).find(m=>String(m.id)===String(d.user.id));if(!me||me.role!=='owner')throw friendly('削除できるのはオーナーだけです');c.channels.forEach(ch=>delete d.chm[ch.id]);d.comms=d.comms.filter(x=>x!==c)}),
+  joinCommunity:async code=>mut(d=>{const c=d.comms.find(x=>String(x.invite||'').toLowerCase()===String(code||'').trim().toLowerCase());if(!c)throw friendly('招待コードが見つかりません');if((c.bans||[]).map(String).includes(String(d.user.id)))throw friendly('このコミュニティには参加できません');if((c.members||[]).some(m=>String(m.id)===String(d.user.id)))throw friendly('既に参加しています');c.members.push({id:d.user.id,name:d.user.name,handle:d.user.handle,avatar:d.user.avatar||'',role:'member',online:true});return localCommunitySummary(c,d)}),
+  leaveCommunity:async id=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(id));if(!c)throw friendly('コミュニティが見つかりません');const index=(c.members||[]).findIndex(m=>String(m.id)===String(d.user.id));if(index<0)throw friendly('参加していません');const wasOwner=c.members[index].role==='owner';c.members.splice(index,1);if(wasOwner&&c.members.length)c.members[0].role='owner';if(!c.members.length){c.channels.forEach(ch=>delete d.chm[ch.id]);d.comms=d.comms.filter(x=>x!==c)}}),
+  resetInvite:async id=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(id)),me=c&&(c.members||[]).find(m=>String(m.id)===String(d.user.id));if(!me||!['owner','admin'].includes(me.role))throw friendly('招待コードを再発行する権限がありません');c.invite='KURO-'+uid().toUpperCase();return{invite:c.invite}}),
+  setRole:async(cId,uId,role)=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(cId)),me=c&&(c.members||[]).find(m=>String(m.id)===String(d.user.id)),target=c&&(c.members||[]).find(m=>String(m.id)===String(uId));if(!me||me.role!=='owner'||!target||String(target.id)===String(me.id))throw friendly('役職を変更する権限がありません');if(['admin','moderator','member'].includes(role)){if(target.role==='owner')throw friendly('オーナーの役職はここから変更できません');target.role=role}else throw friendly('無効な役職です')}),
+  transferCommunityOwner:async(cId,uId)=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(cId)),me=c&&(c.members||[]).find(m=>String(m.id)===String(d.user.id)),target=c&&(c.members||[]).find(m=>String(m.id)===String(uId));if(!c||!me||me.role!=='owner'||!target||String(target.id)===String(me.id))throw friendly('オーナーを移行する権限がありません');me.role='admin';target.role='owner';c.ownerId=String(uId);return{ok:true,ownerId:String(uId)}}),
+  kick:async(cId,uId,ban)=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(cId)),me=c&&(c.members||[]).find(m=>String(m.id)===String(d.user.id)),index=c&&(c.members||[]).findIndex(m=>String(m.id)===String(uId)),target=c&&c.members[index],rank={owner:4,admin:3,moderator:2,member:1};if(!me||!target||String(target.id)===String(me.id)||rank[me.role]<=rank[target.role]||rank[me.role]<2)throw friendly('このメンバーを退出させる権限がありません');c.members.splice(index,1);if(ban){c.bans=c.bans||[];if(!c.bans.map(String).includes(String(uId)))c.bans.push(String(uId))}}),
+  bans:async id=>{const d=db(),c=d.comms.find(x=>String(x.id)===String(id));if(!c)return[];const lookup=localCommunityUsers(d);return(c.bans||[]).map(uid=>lookup.get(String(uid))).filter(Boolean).map(u=>({id:u.id,name:u.name,handle:u.handle,avatar:u.avatar||''}))},
+  unban:async(cId,uId)=>mut(d=>{const c=d.comms.find(x=>String(x.id)===String(cId)),me=c&&(c.members||[]).find(m=>String(m.id)===String(d.user.id));if(!me||!['owner','admin','moderator'].includes(me.role))throw friendly('BANを解除する権限がありません');c.bans=(c.bans||[]).filter(id=>String(id)!==String(uId))}),
+  members:async id=>{const d=db(),c=d.comms.find(x=>String(x.id)===String(id));if(!c)return[];const lookup=localCommunityUsers(d);return(c.members||[]).map(m=>{const u=lookup.get(String(m.id))||m;return{id:m.id,name:u.name||m.name||'ユーザー',handle:u.handle||m.handle||'',avatar:u.avatar||m.avatar||'',role:m.role||'member',online:String(m.id)===String(d.user.id)}})},
+  channels:async c=>db().comms.find(x=>x.id===c).channels.map(x=>({...x,topic:x.topic||'',unread:0})),
+  createChannel:async(c,n)=>mut(d=>{d.comms.find(x=>x.id===c).channels.push({id:uid(),name:n,topic:''})}),
+  updateChannel:async(id,b)=>mut(d=>{for(const c of d.comms){const x=c.channels.find(y=>y.id===id);if(x)Object.assign(x,b)}}),
+  deleteChannel:async id=>mut(d=>{for(const c of d.comms){const i=c.channels.findIndex(y=>y.id===id);if(i>=0){if(c.channels.length<2)throw friendly('最後のチャンネルは削除できません');c.channels.splice(i,1);delete d.chm[id]}}}),
+  chMessages:async i=>{
+    const d=db(),community=(d.comms||[]).find(item=>(item.channels||[]).some(channel=>String(channel.id)===String(i))&&(item.members||[]).some(member=>String(member.id)===String(d.user.id)));
+    const membership=community&&(community.members||[]).find(member=>String(member.id)===String(d.user.id));
+    const permissionContext=community?{id:community.id,role:membership&&membership.role||'member'}:null;
+    const canModerate=!!(permissionContext&&hasCommunityPermission(permissionContext,'moderateMessages'));
+    return(d.chm[i]||[]).map(m=>{
+      const mine=m.uid!=null?String(m.uid)===String(d.user.id):String(m.handle||'')===String(d.user.handle||'');
+      return{...m,mine,canDelete:mine||canModerate};
+    });
+  },
+  sendChMessage:async(i,b)=>mut(d=>{const message={id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,text:b.text,img:b.img,media:Array.isArray(b.media)?b.media:[],ts:Date.now()};if(b.replyTo)message.replyTo=b.replyTo;if(b.sticker)message.sticker={...b.sticker};(d.chm[i]=d.chm[i]||[]).push(message);return message}),
+  reactChMessage:async(ch,id,emoji)=>mut(d=>{const message=(d.chm[ch]||[]).find(item=>String(item.id)===String(id));if(!message)throw friendly('メッセージが見つかりません');message.reactions=message.reactions||{};const userId=String(d.user.id),current=(message.reactions[emoji]||[]).map(String),already=current.includes(userId);Object.keys(message.reactions).forEach(key=>{message.reactions[key]=(message.reactions[key]||[]).filter(value=>String(value)!==userId);if(!message.reactions[key].length)delete message.reactions[key]});if(!already)(message.reactions[emoji]=message.reactions[emoji]||[]).push(userId);return message;}),
+  editChMessage:async(ch,id,t)=>mut(d=>{const m=d.chm[ch].find(x=>x.id===id);m.text=t;m.edited=true}),
+  deleteChMessage:async(ch,id)=>mut(d=>{d.chm[ch]=d.chm[ch].filter(x=>x.id!==id)}),
+  searchComm:async(cid,q)=>{const d=db(),c=d.comms.find(x=>x.id===cid),L=q.toLowerCase(),out=[];c.channels.forEach(ch=>(d.chm[ch.id]||[]).forEach(m=>{if((m.text||'').toLowerCase().includes(L))out.push({id:m.id,chid:ch.id,channel:ch.name,name:m.name,handle:m.handle,avatar:'',text:m.text,ts:m.ts})}));return out.sort((a,b)=>b.ts-a.ts).slice(0,50)},
+  deleteAccount:async()=>{if(ls)localStorage.removeItem(KEY);else mem=null;invalidateDBCache()},
+  convs:async()=>{const d=db();return d.convs.map(c=>{const messages=d.msgs[c.id]||[],m=messages[messages.length-1],unread=messages.filter(x=>!x.systemEvent&&!x.mine&&!x.read).length;return{...c,last:m?(m.text||'[画像]'):'',ts:m&&m.ts,unread,muted:!!d.mutedConversations[c.id]}}).sort((a,b)=>(b.ts||0)-(a.ts||0))},
+  createConv:async hd=>mut(d=>{hd=hd.replace(/^@/,'');let c=d.convs.find(x=>x.handle===hd&&!x.group);if(!c){const u=(d.users||[]).find(x=>x.handle===hd)||{};c={id:uid(),name:u.name||hd,handle:hd,avatar:u.avatar||'',group:false,participants:[d.user.id,...(u.id?[u.id]:[])]};d.convs.push(c);d.msgs[c.id]=d.msgs[c.id]||[]}return c}),
+  createGroupConv:async(name,handles,avatarUrl)=>mut(d=>{
+   const selected=[...new Set((handles||[]).map(h=>String(h).replace(/^@/,'')).filter(Boolean))].map(handle=>(d.users||[]).find(u=>u.handle===handle)).filter(Boolean);
+   if(!selected.length)throw friendly('グループに追加するメンバーを選んでください');
+   const c={id:uid(),name:String(name||'').trim()||selected.map(u=>u.name).slice(0,2).join('・')+' グループ',handle:'',avatar:String(avatarUrl||''),group:true,createdBy:d.user.id,participants:[d.user.id,...selected.map(u=>u.id)]};
+   d.convs.push(c);
+   d.msgs[c.id]=[{id:uid(),mine:false,systemEvent:{type:'group_created'},text:(d.user.name||'ユーザー')+'さんがグループを作成しました',ts:Date.now()}];
+   selected.forEach(user=>d.msgs[c.id].push({id:uid(),mine:false,systemEvent:{type:'member_joined'},text:(user.name||'ユーザー')+'さんがグループに参加しました',ts:Date.now()}));
+   return c;
+  }),
+  updateGroupConv:async(id,patch)=>mut(d=>{
+   const c=d.convs.find(x=>String(x.id)===String(id)&&x.group);
+   if(!c||!(c.participants||[]).map(String).includes(String(d.user.id)))throw friendly('このグループに参加していません');
+   const messages=d.msgs[id]=d.msgs[id]||[],oldName=c.name,oldAvatar=c.avatar||'';
+   if(patch.name!==undefined)c.name=String(patch.name||'').trim().slice(0,40);
+   if(patch.description!==undefined)c.description=String(patch.description||'').trim().slice(0,160);
+   if(patch.avatarUrl!==undefined)c.avatar=String(patch.avatarUrl||'');
+   if(oldName!==c.name)messages.push({id:uid(),mine:false,systemEvent:{type:'group_renamed'},text:(d.user.name||'ユーザー')+'さんがグループ名を「'+oldName+'」から「'+c.name+'」に変更しました',ts:Date.now()});
+   if(oldAvatar!==c.avatar)messages.push({id:uid(),mine:false,systemEvent:{type:'group_avatar_changed'},text:(d.user.name||'ユーザー')+'さんがグループ画像を変更しました',ts:Date.now()});
+   return c;
+  }),
+  addGroupMembers:async(id,handles)=>mut(d=>{
+   const c=d.convs.find(x=>String(x.id)===String(id)&&x.group);
+   if(!c||!(c.participants||[]).map(String).includes(String(d.user.id)))throw friendly('このグループに参加していません');
+   const known=new Set((c.participants||[]).map(String)),added=[];
+   (handles||[]).forEach(handle=>{const user=(d.users||[]).find(item=>item.handle===String(handle).replace(/^@/,''));if(user&&(d.following||[]).map(String).includes(String(user.id))&&!known.has(String(user.id))){known.add(String(user.id));added.push(user)}});
+   if(!added.length)throw friendly('追加できるユーザーがいません');
+   c.participants=[...known];
+   const messages=d.msgs[id]=d.msgs[id]||[];
+   added.forEach(user=>messages.push({id:uid(),mine:false,systemEvent:{type:'member_joined'},text:(user.name||'ユーザー')+'さんがグループに参加しました',ts:Date.now()}));
+   return{ok:true,added:added.map(user=>user.id)};
+  }),
+  removeGroupMember:async(id,userId)=>mut(d=>{
+   const c=d.convs.find(x=>String(x.id)===String(id)&&x.group);
+   if(!c||!(c.participants||[]).map(String).includes(String(d.user.id)))throw friendly('このグループに参加していません');
+   if(String(userId)===String(d.user.id))throw friendly('自分が退出する場合はグループから退出を選んでください');
+   if(!(c.participants||[]).map(String).includes(String(userId)))throw friendly('このユーザーはグループに参加していません');
+   const person=(d.users||[]).find(user=>String(user.id)===String(userId));
+   c.participants=(c.participants||[]).filter(memberId=>String(memberId)!==String(userId));
+   (d.msgs[id]=d.msgs[id]||[]).push({id:uid(),mine:false,systemEvent:{type:'member_removed'},text:(d.user.name||'ユーザー')+'さんが'+(person?.name||'ユーザー')+'さんをグループから削除しました',ts:Date.now()});
+   return{ok:true};
+  }),
+  groupInfo:async id=>{const d=db(),c=d.convs.find(x=>String(x.id)===String(id)&&x.group);if(!c)throw friendly('グループが見つかりません');const people=[...(d.users||[]),d.user].filter(Boolean),lookup=new Map(people.map(user=>[String(user.id),user]));const members=(c.participants||[]).map(userId=>{const person=lookup.get(String(userId));return person?{id:person.id,name:person.name||'ユーザー',handle:person.handle||'',avatar:person.avatar||'',role:'member'}:{id:userId,name:'ユーザー',handle:'',avatar:'',role:'member'}});return{...c,role:'member',members,participants:members.map(member=>member.id)}},
+  leaveGroupConv:async id=>mut(d=>{const index=d.convs.findIndex(x=>String(x.id)===String(id)&&x.group);if(index<0)throw friendly('グループが見つかりません');d.convs.splice(index,1);delete d.msgs[id]}),
+  stickerPacks:async()=>({packs:[]}),
+  messages:async i=>(db().msgs[i]||[]).map(m=>({...m})),
+  sendMessage:async(i,b)=>mut(d=>{const c=d.convs.find(x=>String(x.id)===String(i));if(!c)throw friendly('トークが見つかりません');const message={id:uid(),mine:true,name:d.user.name,handle:d.user.handle,text:b.text||'',img:b.img||'',media:Array.isArray(b.media)?b.media:[],ts:Date.now(),delivery:'sent'};if(b.replyTo)message.replyTo={...b.replyTo};if(b.storyReply)message.storyReply={...b.storyReply};if(b.sticker)message.sticker={...b.sticker};(d.msgs[i]=d.msgs[i]||[]).push(message);return message}),
+  editMessage:async(i,id,text)=>mut(d=>{const m=(d.msgs[i]||[]).find(x=>String(x.id)===String(id));if(!m||!m.mine)throw friendly('自分のメッセージだけ編集できます');m.text=text;m.edited=true;m.editedAt=Date.now();return m}),
+  deleteMessage:async(i,id)=>mut(d=>{const list=d.msgs[i]||[],m=list.find(x=>String(x.id)===String(id));if(!m||!m.mine)throw friendly('自分のメッセージだけ削除できます');d.msgs[i]=list.filter(x=>String(x.id)!==String(id))}),
+  reactMessage:async(i,id,emoji)=>mut(d=>{
+    const message=(d.msgs[i]||[]).find(item=>String(item.id)===String(id));
+    if(!message)throw friendly('メッセージが見つかりません');
+    message.reactions=message.reactions||{};
+    const userId=String(d.user.id),current=(message.reactions[emoji]||[]).map(String),already=current.includes(userId);
+    Object.keys(message.reactions).forEach(key=>{
+      message.reactions[key]=(message.reactions[key]||[]).filter(value=>String(value)!==userId);
+      if(!message.reactions[key].length)delete message.reactions[key];
+    });
+    if(!already)(message.reactions[emoji]=message.reactions[emoji]||[]).push(userId);
+    return message;
+  }),
+
+  markRead:async i=>mut(d=>{(d.msgs[i]||[]).forEach(m=>{if(!m.mine&&!m.read){m.read=true;m.readAt=Date.now()}})}),
+  setConvMuted:async(i,muted)=>mut(d=>{d.mutedConversations[i]=!!muted}),
+  post:async id=>{const d=db(),f=p=>{if(!p)return null;const u=p.uid===d.user.id?d.user:(d.users||[]).find(x=>x.id===p.uid)||{};return{...p,avatar:u.avatar||'',mine:p.uid===d.user.id}};return{post:f(d.posts.find(x=>x.id===id)),replies:d.posts.filter(x=>x.parent===id).map(f)}},
+  user:async hd=>{const d=db();if(hd===d.user.handle)return{...d.user,posts:d.posts.filter(p=>p.uid===d.user.id&&!p.parent).length,followers:(d.followedByUser[d.user.id]||[]).length,following:(d.following||[]).length,isMe:true,isMutual:false,commonFollowing:[]};const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');if((d.blockedUsers||[]).map(String).includes(String(u.id)))throw friendly('ブロック中のユーザーのプロフィールは表示できません');const common=(d.following||[]).filter(id=>(d.followingByUser[u.id]||[]).includes(id));return{...u,posts:d.posts.filter(p=>p.uid===u.id&&!p.parent).length,followers:(d.followedByUser[u.id]||[]).length,following:(d.followingByUser[u.id]||[]).length,isFollowing:(d.following||[]).includes(u.id),isMutual:(d.following||[]).includes(u.id)&&(d.followingByUser[u.id]||[]).includes(d.user.id),commonFollowing:common.map(id=>{const person=id===d.user.id?d.user:(d.users||[]).find(x=>x.id===id);return person?{id:person.id,name:person.name,handle:person.handle}:null}).filter(Boolean),isMe:false}},
+  follow:async(hd,on)=>mut(d=>{const u=(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');d.following=d.following||[];d.following=d.following.filter(id=>id!==u.id);if(on)d.following.push(u.id);d.followingByUser[d.user.id]=d.following.slice();d.followedByUser[u.id]=d.followedByUser[u.id]||[];d.followedByUser[u.id]=d.followedByUser[u.id].filter(id=>id!==d.user.id);if(on)d.followedByUser[u.id].push(d.user.id)}),
+  users:async q=>{const d=db(),query=(q||'').toLowerCase(),blocked=new Set((d.blockedUsers||[]).map(String));return(d.users||[]).filter(u=>u.id!==d.user.id&&!blocked.has(String(u.id))&&(!query||u.handle.toLowerCase().includes(query)||u.name.toLowerCase().includes(query))).map(u=>({...u,isFollowing:(d.following||[]).includes(u.id)}))},
+  reportPost:async(id,reason)=>mut(d=>{const p=d.posts.find(x=>String(x.id)===String(id));if(!p)throw friendly('投稿が見つかりません');if(String(p.uid)===String(d.user.id))throw friendly('自分の投稿は報告できません');d.reports=d.reports||[];d.reports.push({id:uid(),postId:p.id,authorId:p.uid,reporterId:d.user.id,reason:String(reason||'その他'),ts:Date.now(),status:'received'});d.notifs.push({id:uid(),text:'報告を受け付けました。ご協力ありがとうございます。',ts:Date.now(),read:false});return true}),
+  blockUser:async userId=>mut(d=>{if(String(userId)===String(d.user.id))throw friendly('自分自身はブロックできません');d.blockedUsers=d.blockedUsers||[];if(!d.blockedUsers.map(String).includes(String(userId)))d.blockedUsers.push(String(userId));d.following=(d.following||[]).filter(id=>String(id)!==String(userId));d.followingByUser[d.user.id]=d.following.slice();d.followedByUser[d.user.id]=(d.followedByUser[d.user.id]||[]).filter(id=>String(id)!==String(userId));d.followingByUser[userId]=(d.followingByUser[userId]||[]).filter(id=>String(id)!==String(d.user.id))}),
+  blockedUsers:async()=>{const d=db(),lookup=localCommunityUsers(d);return(d.blockedUsers||[]).map(id=>lookup.get(String(id))).filter(Boolean)},
+  unblockUser:async userId=>mut(d=>{d.blockedUsers=(d.blockedUsers||[]).filter(id=>String(id)!==String(userId))}),
+  reports:async()=>db().reports.slice().reverse(),
+  relationships:async hd=>{const d=db(),u=hd===d.user.handle?d.user:(d.users||[]).find(x=>x.handle===hd);if(!u)throw new Error('ユーザーが見つかりません');const lookup=new Map([[d.user.id,d.user],...(d.users||[]).map(x=>[x.id,x])]);const toUsers=(ids,ownerId)=>ids.map(id=>lookup.get(id)).filter(Boolean).map(x=>{const ownerFollows=(d.followingByUser[ownerId]||[]).includes(x.id),personFollows=(d.followingByUser[x.id]||[]).includes(ownerId);return{id:x.id,name:x.name,handle:x.handle,avatar:x.avatar||'',isFollowing:ownerFollows,isMutual:ownerFollows&&personFollows,viewerFollows:(d.following||[]).some(id=>String(id)===String(x.id))}});return{followers:toUsers(d.followedByUser[u.id]||[],u.id),following:toUsers(u.id===d.user.id?d.following:(d.followingByUser[u.id]||[]),u.id)}},
+  interests:async()=>db().interests.slice(),
+  setInterests:async tags=>mut(d=>{d.interests=[...new Set((Array.isArray(tags)?tags:[]).map(x=>String(x).replace(/^#/,'').trim().toLowerCase()).filter(x=>/^[\p{L}\p{N}_-]{1,24}$/u.test(x)))].slice(0,8)}),
+  discoverUsers:async()=>{
+    const d=db();
+    if(!d||!d.user)return{users:[],interestOptions:[],selectedInterests:[]};
+    if(discoverCache&&discoverCache.version===dbVersion&&Date.now()-discoverCache.createdAt<15000)return discoverCache.value;
+    const now=Date.now(),currentFollowing=d.following||[],currentFollowers=d.followedByUser[d.user.id]||[];
+    const currentFollowingSet=new Set(currentFollowing),currentFollowersSet=new Set(currentFollowers);
+    const extractTags=value=>new Set(extractSearchHashtags(value));
+    const extractTerms=value=>new Set((String(value||'').toLowerCase().match(/[a-z0-9]{2,}|[\u3040-\u30ff\u4e00-\u9fff]{2,}/g)||[])
+      .filter(term=>!['です','ます','する','いる','ある','こと','もの','今日','これ','それ','ため','から','まで','よう','新しい'].includes(term)));
+    const ownTags=new Set(d.interests||[]),ownTerms=new Set(),optionsCount=Object.create(null);
+    const indexed=new Map();
+    for(const post of d.posts||[]){
+      if(post.parent)continue;
+      const userId=String(post.uid),tags=extractTags(post.text),terms=extractTerms(post.text);
+      let entry=indexed.get(userId);
+      if(!entry){entry={count:0,tags:new Set(),terms:new Set(),latestPost:null,latestStoryAt:0};indexed.set(userId,entry);}
+      entry.count++;
+      tags.forEach(tag=>{entry.tags.add(tag);optionsCount[tag]=(optionsCount[tag]||0)+1;});
+      terms.forEach(term=>entry.terms.add(term));
+      if(!entry.latestPost||(post.ts||0)>(entry.latestPost.ts||0))entry.latestPost=post;
+      if(userId===String(d.user.id)){tags.forEach(tag=>ownTags.add(tag));terms.forEach(term=>ownTerms.add(term));}
+    }
+    for(const story of d.stories||[]){
+      const userId=String(story.uid);
+      let entry=indexed.get(userId);
+      if(!entry){entry={count:0,tags:new Set(),terms:new Set(),latestPost:null,latestStoryAt:0};indexed.set(userId,entry);}
+      entry.latestStoryAt=Math.max(entry.latestStoryAt,story.ts||0);
+    }
+    const interestOptions=Object.entries(optionsCount)
+      .sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))
+      .map(([tag,count])=>({tag,count}));
+    const lookup=new Map([[String(d.user.id),d.user],...(d.users||[]).map(user=>[String(user.id),user])]);
+    const blockedUsers=new Set((d.blockedUsers||[]).map(String));
+     const candidates=(d.users||[]).filter(user=>String(user.id)!==String(d.user.id)&&!blockedUsers.has(String(user.id))).map(user=>{
+      const entry=indexed.get(String(user.id))||{count:0,tags:new Set(),terms:new Set(),latestPost:null,latestStoryAt:0};
+      const interestMatches=[...entry.tags].filter(tag=>ownTags.has(tag));
+      const contentMatches=[...entry.terms].filter(term=>ownTerms.has(term));
+      const theirFollowing=d.followingByUser[user.id]||[],theirFollowers=d.followedByUser[user.id]||[];
+      const theirFollowingSet=new Set(theirFollowing),theirFollowersSet=new Set(theirFollowers);
+      const commonFollowing=currentFollowing.filter(id=>theirFollowingSet.has(id)).map(id=>lookup.get(String(id))).filter(Boolean).map(person=>({id:person.id,name:person.name,handle:person.handle}));
+      const commonFollowers=currentFollowers.filter(id=>theirFollowersSet.has(id)).map(id=>lookup.get(String(id))).filter(Boolean).map(person=>({id:person.id,name:person.name,handle:person.handle}));
+      const latestPostAt=entry.latestPost?.ts||0;
+      const lastActiveAt=Math.max(latestPostAt,entry.latestStoryAt,Number(user.lastActiveAt)||0);
+      const hoursAgo=lastActiveAt?Math.max(0,(now-lastActiveAt)/36e5):Infinity;
+      const activityScore=hoursAgo<24?5:hoursAgo<168?3:hoursAgo<720?1:0;
+      const isFollowing=currentFollowingSet.has(user.id);
+      const isMutual=isFollowing&&theirFollowingSet.has(d.user.id);
+      const score=interestMatches.length*6+contentMatches.length*1.5+commonFollowing.length*4+commonFollowers.length*2+activityScore+(isMutual?5:0);
+      const reasons=[];
+      if(interestMatches.length)reasons.push('興味タグ一致: '+interestMatches.map(tag=>'#'+tag).join('・'));
+      if(contentMatches.length)reasons.push('投稿内容が近い');
+      if(commonFollowing.length)reasons.push('共通フォロー '+commonFollowing.length+'人');
+      if(commonFollowers.length)reasons.push('共通のフォロワー '+commonFollowers.length+'人');
+      if(hoursAgo<24)reasons.push('24時間以内に活動');else if(hoursAgo<168)reasons.push('最近活動');
+      return{...user,posts:entry.count,isFollowing,isMutual,commonFollowing,commonFollowers,interestMatches,contentMatches,lastActiveAt,activityScore,score,reasons,latestPost:entry.latestPost};
+    });
+    const value={users:candidates,interestOptions,selectedInterests:d.interests||[]};
+    discoverCache={version:dbVersion,createdAt:now,value};
+    return value;
+  },
+  simulateIncomingFollow:async()=>mut(d=>{const actor=(d.users||[]).find(u=>u.id!==d.user.id&&!(d.followedByUser[d.user.id]||[]).includes(u.id));if(!actor)return null;d.followedByUser[d.user.id]=d.followedByUser[d.user.id]||[];d.followedByUser[d.user.id].push(actor.id);d.followingByUser[actor.id]=d.followingByUser[actor.id]||[];if(!d.followingByUser[actor.id].includes(d.user.id))d.followingByUser[actor.id].push(d.user.id);const notification={id:uid(),kind:'follow',text:actor.name+'さんがあなたをフォローしました',ts:Date.now(),read:false,handle:actor.handle,actorId:actor.id};d.notifs.push(notification);return notification}),
+  trends:async()=>{
+    const d=db(),now=Date.now();
+    if(trendsCache&&trendsCache.version===dbVersion&&now-trendsCache.createdAt<30000)return trendsCache.value;
+    const counts=Object.create(null),since=now-6048e5;
+    for(const post of d.posts||[]){
+      if(post.parent||(post.ts||0)<=since)continue;
+      const tags=new Set(extractSearchHashtags(post.text));
+      tags.forEach(tag=>counts[tag]=(counts[tag]||0)+1);
+    }
+    const value=Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([tag,count])=>({tag:'#'+tag,count}));
+    trendsCache={version:dbVersion,createdAt:now,value};
+    return value;
+  },
+  notifs:async()=>db().notifs.slice().reverse(),
+  readNotif:async id=>mut(d=>{const n=d.notifs.find(item=>String(item.id)===String(id));if(n)n.read=true}),
+  readNotifs:async()=>mut(d=>{d.notifs.forEach(n=>n.read=true)}),
+  prototypeData:async()=>{const d=db();return JSON.parse(JSON.stringify(d.prototypes||{drafts:[],scheduled:[],polls:[],lists:[],events:[],mutedWords:[],notificationPrefs:{},savedCollections:[],postCollectionMap:{}}))},
+  savePrototypeData:async patch=>mut(d=>{d.prototypes=d.prototypes||{};Object.entries(patch||{}).forEach(([key,value])=>{d.prototypes[key]=Array.isArray(value)?value.slice():value&&typeof value==='object'?{...value}:value});return d.prototypes}),
+  upload:f=>new Promise((res,rej)=>{const i=new Image(),u=URL.createObjectURL(f);i.onload=()=>{const k=Math.min(1,900/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.8))};i.onerror=()=>rej(new Error('image'));i.src=u})
+};
+
+/* ---------- RemoteAPI (REST) ---------- */
+let token=''; try{
+  token=localStorage.getItem('kuro-sns-token')||'';
+  if(!token)for(let i=0;i<localStorage.length;i++){
+    const key=localStorage.key(i);
+    if(!key||!/^sb-.+-auth-token$/.test(key))continue;
+    try{const session=JSON.parse(localStorage.getItem(key)||'{}');if(session.access_token){token=session.access_token;break}}catch(_){}
+  }
+}catch(e){}
+// Supabase SDKの通信先もCloudflare Workersに固定する。ブラウザからSupabaseへ直接接続しない。
+const supabaseProxyFetch=async(input,init)=>{
+  const source=new Request(input,init),sourceUrl=new URL(source.url);
+  const proxyBase=new URL(KURO_SUPABASE_URL).pathname.replace(/\/$/,'');
+  const relativePath=sourceUrl.pathname.startsWith(proxyBase)?sourceUrl.pathname.slice(proxyBase.length):sourceUrl.pathname;
+  const target=SUPABASE_PROXY_BASE+relativePath+sourceUrl.search;
+  const headers=new Headers(source.headers);
+  const requestBody=['GET','HEAD'].includes(source.method)?undefined:await source.arrayBuffer();
+  return fetch(target,{method:source.method,headers,body:requestBody,redirect:'manual'});
+};
+const supabaseAuth = REMOTE_API_ENABLED && window.supabase && typeof window.supabase.createClient==='function'
+  ? window.supabase.createClient(KURO_SUPABASE_URL,KURO_CONFIG.supabaseAnonKey,{global:{fetch:supabaseProxyFetch},auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})
+  : null;
+
+/* Supabase profiles をアカウント情報の正本として使用する */
+const SUPABASE_PROFILE_FIELDS='id,username,display_name,bio,avatar_url,website,social_links';
+function mapSupabaseProfile(profile,base={}){
+  if(!profile)return base;
+  return {...base,id:profile.id||base.id,handle:profile.username||base.handle||'',name:profile.display_name||base.name||profile.username||'ユーザー',bio:profile.bio??base.bio??'',avatar:String(profile.avatar_url||''),link:profile.website||base.link||'',socials:profile.social_links&&typeof profile.social_links==='object'?profile.social_links:(base.socials||{})};
+}
+async function fetchSupabaseProfile({id,username}={}){
+  if(!supabaseAuth)return null;
+  let query=supabaseAuth.from('profiles').select(SUPABASE_PROFILE_FIELDS).limit(1);
+  if(id)query=query.eq('id',id);
+  else if(username)query=query.eq('username',String(username).replace(/^@/,''));
+  else return null;
+  const {data,error}=await query.maybeSingle();
+  if(error)throw error;
+  return data||null;
+}
+async function hydrateSupabaseProfile(base){
+  if(!supabaseAuth)return base;
+  const authResult=await supabaseAuth.auth.getUser(),authUser=authResult.data&&authResult.data.user;
+  if(!authUser)return base;
+  const profile=await fetchSupabaseProfile({id:authUser.id});
+  if(profile)return mapSupabaseProfile(profile,base||{});
+  if(!base||!base.handle)return base;
+  const fallback={id:authUser.id,username:String(base.handle).replace(/^@/,''),display_name:base.name||authUser.user_metadata&&authUser.user_metadata.name||base.handle,bio:base.bio||'',avatar_url:'',website:base.link||'',social_links:base.socials||{}};
+  const {data,error}=await supabaseAuth.from('profiles').upsert(fallback,{onConflict:'id'}).select(SUPABASE_PROFILE_FIELDS).single();
+  if(error)throw error;
+  return mapSupabaseProfile(data,base);
+}
+async function saveSupabaseProfile(values){
+  if(!supabaseAuth)throw new Error('Supabaseに接続できません');
+  const {data,error:authError}=await supabaseAuth.auth.getUser();
+  if(authError)throw authError;
+  const authUser=data&&data.user;
+  if(!authUser)throw new Error('ログインセッションがありません');
+  const profile={id:authUser.id,username:String(ME&&ME.handle||authUser.user_metadata&&authUser.user_metadata.handle||'').replace(/^@/,''),display_name:values.name,bio:values.bio||'',avatar_url:values.avatar||'',website:values.link||''};
+  if(!profile.username)throw new Error('ユーザーIDを確認できません。再ログインしてください');
+  const {data:updated,error}=await supabaseAuth.from('profiles').upsert(profile,{onConflict:'id'}).select(SUPABASE_PROFILE_FIELDS).single();
+  if(error)throw error;
+  return mapSupabaseProfile(updated,ME||{});
+}
+function storeAuthSession(session){
+  if(!session||!session.access_token)return;
+  token=session.access_token;
+  try{localStorage.setItem('kuro-sns-token',token)}catch(e){}
+}
+if(supabaseAuth){
+  supabaseAuth.auth.onAuthStateChange((event,session)=>{
+    if(session){
+      storeAuthSession(session);
+      if(ME&&es){const previous=es;es=null;previous.onclose=null;try{previous.close()}catch(e){}startEvents()}
+    }else if(event==='SIGNED_OUT'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}}
+  });
+}
+const R=async(m,p,b)=>{
+  const request=()=>fetch(API_BASE+p,{method:m,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:b?JSON.stringify(b):undefined});
+  if(supabaseAuth){
+    try{const {data}=await supabaseAuth.auth.getSession();if(data&&data.session&&data.session.access_token)storeAuthSession(data.session)}catch(error){console.warn('Supabase API token sync failed:',error)}
+  }
+  let response=await request();
+  if(response.status===401&&supabaseAuth&&p!=='/login'){
+    try{
+      const {data,error}=await supabaseAuth.auth.refreshSession();
+      if(!error&&data&&data.session&&data.session.access_token){storeAuthSession(data.session);response=await request()}
+    }catch(error){console.warn('Supabase API token refresh failed:',error)}
+  }
+  if(!response.ok){
+    if(response.status===401&&token&&p!=='/login'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}ME=null;$('#login').hidden=false;showAuthMode('login')}
+    let message='';try{message=(await response.json()).error}catch(e){}
+    throw Object.assign(new Error(message||response.status),{friendly:!!message});
+  }
+  return response.status===204?null:response.json();
+};
+async function readSupabaseFollowStats(targetId,viewerId){
+  if(!supabaseAuth)throw new Error('Supabaseに接続できません');
+  const [followersResult,followingResult,viewerResult,reverseResult]=await Promise.all([
+    supabaseAuth.from('follows').select('follower_id',{count:'exact',head:true}).eq('following_id',targetId),
+    supabaseAuth.from('follows').select('following_id',{count:'exact',head:true}).eq('follower_id',targetId),
+    viewerId&&String(viewerId)!==String(targetId)
+      ?supabaseAuth.from('follows').select('follower_id').eq('follower_id',viewerId).eq('following_id',targetId).maybeSingle()
+      :Promise.resolve({data:null,error:null}),
+    viewerId&&String(viewerId)!==String(targetId)
+      ?supabaseAuth.from('follows').select('follower_id').eq('follower_id',targetId).eq('following_id',viewerId).maybeSingle()
+      :Promise.resolve({data:null,error:null})
+  ]);
+  if(followersResult.error)throw followersResult.error;
+  if(followingResult.error)throw followingResult.error;
+  if(viewerResult.error)throw viewerResult.error;
+  if(reverseResult.error)throw reverseResult.error;
+  return {followers:Number(followersResult.count)||0,following:Number(followingResult.count)||0,isFollowing:!!viewerResult.data,isMutual:!!reverseResult.data};
+}
+async function readSupabaseRelationshipUsers(ownerId,kind){
+  const followers=kind==='followers';
+  const relation=followers
+    ?await supabaseAuth.from('follows').select('follower_id,created_at').eq('following_id',ownerId).order('created_at',{ascending:false}).limit(500)
+    :await supabaseAuth.from('follows').select('following_id,created_at').eq('follower_id',ownerId).order('created_at',{ascending:false}).limit(500);
+  if(relation.error)throw relation.error;
+  const ids=(relation.data||[]).map(row=>String(followers?row.follower_id:row.following_id)).filter(Boolean);
+  if(!ids.length)return [];
+  const profiles=await supabaseAuth.from('profiles').select(SUPABASE_PROFILE_FIELDS).in('id',ids);
+  if(profiles.error)throw profiles.error;
+  const byId=new Map((profiles.data||[]).map(profile=>[String(profile.id),profile]));
+  return ids.map(id=>byId.get(id)).filter(Boolean).map(profile=>mapSupabaseProfile(profile,{id:profile.id,handle:profile.username}));
+}
+const RemoteAPI={
+  me:async()=>{
+     const base=token?await R('GET','/me').catch(()=>null):null;
+     if(!supabaseAuth)return base;
+     try{
+       const {data}=await supabaseAuth.auth.getUser();
+       if(!data||!data.user)return base;
+       return await hydrateSupabaseProfile(base||{id:data.user.id,handle:data.user.user_metadata&&data.user.user_metadata.handle||'',name:data.user.user_metadata&&data.user.user_metadata.name||''});
+     }catch(error){console.warn('Supabase profile load failed:',error);return base}
+   },
+  login:async b=>{
+    if(!REMOTE_API_ENABLED)throw new Error('Supabase接続設定がありません');
+    const identifier=String(b.identifier||b.email||b.handle||'').trim();
+    const password=String(b.password||'');
+    if(!identifier)throw new Error('ID・メールアドレス・ユーザーネームを入力してください');
+    if(!password)throw new Error('パスワードを入力してください');
+    const gateResponse=await fetch(API_BASE+'/auth-gate',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({operation:'issue',authAction:'login',identity:identifier})
+    });
+    const gatePayload=await gateResponse.json().catch(()=>({}));
+    if(!gateResponse.ok||!gatePayload.success||!gatePayload.token){
+      throw new Error(gatePayload.message||gatePayload.error||'認証保護サービスで確認できませんでした。再度お試しください。');
+    }
+    const response=await fetch(SUPABASE_PROXY_BASE+'/functions/v1/username-auth',{
+      method:'POST',
+      headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
+      body:JSON.stringify({action:'login',clientApp:'kuro-sns',identity:identifier,username:identifier,password,gateToken:gatePayload.token})
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.session||!result.session.access_token||!result.session.refresh_token){
+      throw new Error(result.error||result.message||'ID・メールアドレス・ユーザーネームまたはパスワードが正しくありません');
+    }
+    if(supabaseAuth){
+      const {data,error}=await supabaseAuth.auth.setSession({
+        access_token:result.session.access_token,
+        refresh_token:result.session.refresh_token
+      });
+      if(error)throw error;
+      storeAuthSession(data&&data.session||result.session);
+    }else{
+      storeAuthSession(result.session);
+    }
+    return R('GET','/me');
+  },
+  signup:async b=>{
+    if(!supabaseAuth)throw new Error('Supabase Auth SDKを読み込めませんでした。ページを再読み込みしてください');
+    const {data,error}=await supabaseAuth.auth.signUp({
+      email:String(b.email||'').trim(),
+      password:String(b.password||''),
+      options:{
+        data:{name:String(b.name||'').trim(),handle:String(b.handle||'').trim()},
+        emailRedirectTo:window.location.origin+window.location.pathname
+      }
+    });
+    if(error)throw error;
+    if(!data.session||!data.session.access_token)return {requiresEmailConfirmation:true};
+    storeAuthSession(data.session);
+    return R('GET','/me');
+  },
+  logout:async()=>{
+    if(supabaseAuth){const {error}=await supabaseAuth.auth.signOut();if(error)throw error}
+    else if(token&&REMOTE_API_ENABLED)try{await fetch(SUPABASE_PROXY_BASE+'/auth/v1/logout',{method:'POST',headers:{authorization:'Bearer '+token}})}catch(_){}
+    token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}
+  },
+  updateMe:async b=>{
+     const updated=await saveSupabaseProfile(b);
+     try{await R('PATCH','/me',b)}catch(error){console.warn('Legacy profile mirror update skipped:',error)}
+     return updated;
+   },
+  feed:o=>R('GET','/posts?'+new URLSearchParams(Object.fromEntries(Object.entries(o).filter(([,v])=>v)))),
+  createPost:b=>R('POST','/posts',b),deletePost:id=>R('DELETE','/posts/'+id),
+  react:(id,k,on)=>R(on?'PUT':'DELETE','/posts/'+id+'/'+k),
+  stories:()=>R('GET','/stories'),createStory:b=>R('POST','/stories',b),deleteStory:id=>R('DELETE','/stories/'+id),
+  stickerPacks:()=>R('GET','/stickers'),
+  communities:()=>R('GET','/communities'),createCommunity:(n,desc)=>R('POST','/communities',{name:n,desc}),
+  joinCommunity:code=>R('POST','/communities/join',{code}),joinOfficialCommunity:()=>R('POST','/communities/official/join'),updateCommunity:(id,b)=>R('PATCH','/communities/'+id,b),deleteCommunity:id=>R('DELETE','/communities/'+id),
+  leaveCommunity:id=>R('POST','/communities/'+id+'/leave'),resetInvite:id=>R('POST','/communities/'+id+'/invite'),
+  members:id=>R('GET','/communities/'+id+'/members'),
+  communityRoles:id=>R('GET','/communities/'+id+'/roles').then(roles=>(Array.isArray(roles)?roles:[]).map(role=>({...role,displayName:role.displayName??role.display_name??null}))),
+  createCommunityRole:(id,role)=>R('POST','/communities/'+id+'/roles',role),
+  updateCommunityRole:(id,roleId,patch)=>R('PATCH','/communities/'+id+'/roles/'+encodeURIComponent(roleId),patch),
+  deleteCommunityRole:(id,roleId)=>R('DELETE','/communities/'+id+'/roles/'+encodeURIComponent(roleId)),
+  setRole:(c,u,role)=>R('PUT','/communities/'+c+'/members/'+u,{role,roleId:role}),
+  transferCommunityOwner:(c,u)=>R('POST','/communities/'+encodeURIComponent(c)+'/transfer-owner',{userId:String(u)}),
+  kick:(c,u,ban)=>R('DELETE','/communities/'+c+'/members/'+u+(ban?'?ban=1':'')),
+  bans:c=>R('GET','/communities/'+c+'/bans'),unban:(c,u)=>R('DELETE','/communities/'+c+'/bans/'+u),
+  searchComm:(c,q)=>R('GET','/communities/'+c+'/search?q='+encodeURIComponent(q)),
+  channels:c=>R('GET','/communities/'+c+'/channels'),createChannel:(c,n)=>R('POST','/communities/'+c+'/channels',{name:n}),
+  communityJoinRequests:id=>R('GET','/communities/'+id+'/join-requests'),
+  reviewCommunityJoinRequest:(communityId,requestId,action)=>R('POST','/communities/'+communityId+'/join-requests/'+requestId,{action}),
+  updateChannel:(id,b)=>R('PATCH','/channels/'+id,b),deleteChannel:id=>R('DELETE','/channels/'+id),
+  markChannelRead:id=>R('POST','/channels/'+id+'/read'),
+  setChannelMuted:(id,muted)=>R('PATCH','/channels/'+id+'/settings',{muted:!!muted}),
+  communityPins:id=>R('GET','/channels/'+id+'/pins'),
+  pinCommunityMessage:(channelId,messageId)=>R('POST','/channels/'+channelId+'/pins',{messageId}),
+  unpinCommunityMessage:(channelId,messageId)=>R('DELETE','/channels/'+channelId+'/pins/'+encodeURIComponent(messageId)),
+  createCommunityPoll:(id,b)=>R('POST','/communities/'+id+'/polls',b),
+  voteCommunityPoll:(id,options)=>R('POST','/community-polls/'+id+'/votes',{options}),
+  createCommunityEvent:(id,b)=>R('POST','/communities/'+id+'/events',b),
+  rsvpCommunityEvent:(id,status)=>R('POST','/community-events/'+id+'/rsvp',{status}),
+  editChMessage:(c,m,t)=>R('PATCH','/channels/'+c+'/messages/'+m,{text:t}),deleteChMessage:(c,m)=>R('DELETE','/channels/'+c+'/messages/'+m),
+  changePassword:(o,n)=>R('POST','/me/password',{old:o,new:n}),deleteAccount:pw=>R('DELETE','/me',{password:pw}),
+  chMessages:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),chMessagesAfter:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
+  reactChMessage:(ch,id,emoji)=>R('PUT','/channels/'+ch+'/messages/'+id+'/reactions',{emoji}),
+  convs:()=>R('GET','/conversations').then(list=>list.map(c=>({...c,muted:c.group?!!c.muted:readChatPrefs()[c.id]?.muted===true}))),createConv:hd=>R('POST','/conversations',{handle:hd.replace(/^@/,'')}),
+  createGroupConv:(name,handles,avatarUrl)=>R('POST','/conversations/group',{name,handles,avatarUrl}),
+  editMessage:(i,id,text)=>R('PATCH','/conversations/'+i+'/messages/'+id,{text}),
+  deleteMessage:(i,id)=>R('DELETE','/conversations/'+i+'/messages/'+id),
+  reactMessage:(i,id,emoji)=>R('PUT','/conversations/'+i+'/messages/'+id+'/reactions',{emoji}),
+  reactStory:(id,emoji)=>R('PUT','/stories/'+id+'/react',{emoji}),
+  reportPost:(id,reason)=>R('POST','/reports',{type:'post',id,reason}),
+  blockUser:id=>R('PUT','/users/'+id+'/block'),
+  unblockUser:id=>R('DELETE','/users/'+id+'/block'),
+  blockedUsers:()=>R('GET','/blocked-users'),
+  reports:()=>R('GET','/reports'),
+  groupInfo:id=>R('GET','/groups/'+id),
+  updateGroupConv:(id,patch)=>R('PATCH','/groups/'+id,patch),
+  addGroupMembers:(id,userIds)=>R('POST','/groups/'+id+'/members',{userIds}),
+  removeGroupMember:(id,userId)=>R('DELETE','/groups/'+id+'/members/'+encodeURIComponent(userId)),
+  inviteGroupMembers:(id,handles,message='')=>R('POST','/groups/'+id+'/invites',{handles,message}),
+  groupInvites:()=>R('GET','/group-invites'),
+  respondGroupInvite:(id,action)=>R('POST','/group-invites/'+id,{action}),
+  inviteCommunityMembers:(id,userIds,handles,message='')=>R('POST','/communities/'+id+'/member-invites',{userIds,handles,message}),
+  respondCommunityInvite:(id,action)=>R('POST','/community-invites/'+id,{action}),
+  groupPins:id=>R('GET','/groups/'+id+'/pins'),
+  pinGroupMessage:(id,messageId)=>R('POST','/groups/'+id+'/pins',{messageId}),
+  unpinGroupMessage:(id,messageId)=>R('DELETE','/groups/'+id+'/pins/'+encodeURIComponent(messageId)),
+  searchGroupMessages:(id,q)=>R('GET','/groups/'+id+'/search?q='+encodeURIComponent(q)),
+  leaveGroupConv:id=>R('DELETE','/groups/'+id),
+  messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:40,...(cursor||{})}).toString()),messagesAfter:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
+  setConvMuted:(id,muted,isGroup=false)=>isGroup?R('PATCH','/groups/'+id+'/settings',{muted:!!muted}):Promise.resolve((()=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return true})()),
+  notifs:()=>R('GET','/notifications'),notifsAfter:cursor=>R('GET','/notifications?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),readNotif:async id=>{
+    const noticeId=String(id);
+    try{return await R('POST','/notifications/'+encodeURIComponent(noticeId)+'/read')}
+    catch(primaryError){
+      try{return await R('POST','/notifications/read',{ids:[noticeId]})}
+      catch(fallbackError){fallbackError.cause=primaryError;throw fallbackError}
+    }
+  },readNotifs:()=>R('POST','/notifications/read'),
+  trends:()=>R('GET','/trends'),post:id=>R('GET','/posts/'+id),user:async h=>{
+     if(!supabaseAuth)return R('GET','/users/'+encodeURIComponent(h));
+     const handle=String(h||'').replace(/^@/,'').trim();
+     const profile=await fetchSupabaseProfile({username:handle});
+     if(!profile)return R('GET','/users/'+encodeURIComponent(handle));
+     let base=null;
+     try{base=await R('GET','/users/'+encodeURIComponent(handle))}catch(error){console.warn('KURO SNS supplemental profile data unavailable:',error)}
+     const auth=await supabaseAuth.auth.getUser();
+     if(auth.error)throw auth.error;
+     const viewer=auth.data&&auth.data.user;
+     const follows=await readSupabaseFollowStats(profile.id,viewer&&viewer.id);
+     return {...(base||{}),...mapSupabaseProfile(profile,base||{}),followers:follows.followers,following:follows.following,isFollowing:follows.isFollowing,isMutual:follows.isMutual};
+   },
+  relationships:async h=>{
+    if(!supabaseAuth)throw new Error('Supabaseに接続できません');
+    const handle=String(h||'').replace(/^@/,'').trim();
+    if(!handle)throw new Error('ユーザーIDを確認してください');
+    const owner=await fetchSupabaseProfile({username:handle});
+    if(!owner)throw new Error('ユーザーが見つかりません');
+    const [followers,following,viewerRows]=await Promise.all([
+      readSupabaseRelationshipUsers(owner.id,'followers'),
+      readSupabaseRelationshipUsers(owner.id,'following'),
+      ME&&ME.id
+        ?supabaseAuth.from('follows').select('following_id').eq('follower_id',ME.id)
+        :Promise.resolve({data:[],error:null})
+    ]);
+    if(viewerRows.error)throw viewerRows.error;
+    const viewerFollowingIds=new Set((viewerRows.data||[]).map(row=>String(row.following_id)));
+    const followerIds=new Set(followers.map(person=>String(person.id)));
+    const ownerFollowingIds=new Set(following.map(person=>String(person.id)));
+    const mutualIds=new Set([...followerIds].filter(id=>ownerFollowingIds.has(id)));
+    const decorate=person=>({...person,isMutual:mutualIds.has(String(person.id)),viewerFollows:viewerFollowingIds.has(String(person.id))});
+    return {followers:followers.map(decorate),following:following.map(decorate)};
+  },
+  follow:async(h,on)=>{
+    if(!supabaseAuth)throw new Error('Supabaseに接続できません');
+    const target=await fetchSupabaseProfile({username:String(h||'').replace(/^@/,'').trim()});
+    if(!target)throw new Error('フォロー先のユーザーが見つかりません');
+    const auth=await supabaseAuth.auth.getUser();
+    if(auth.error)throw auth.error;
+    const viewer=auth.data&&auth.data.user;
+    if(!viewer)throw new Error('フォローするにはログインしてください');
+    if(String(viewer.id)===String(target.id))throw new Error('自分自身はフォローできません');
+    if(on){
+      const result=await supabaseAuth.from('follows').insert({follower_id:viewer.id,following_id:target.id});
+      if(result.error&&result.error.code!=='23505')throw result.error;
+      if(!result.error){
+        const back=await supabaseAuth.from('follows').select('follower_id').eq('follower_id',target.id).eq('following_id',viewer.id).maybeSingle();
+        if(back.error)console.warn('KURO SNS reciprocal follow lookup failed:',back.error);
+        const notification=await supabaseAuth.from('notifications').insert({
+          recipient_id:target.id,actor_id:viewer.id,type:back&&back.data?'follow_back':'follow'
+        });
+        if(notification.error)console.warn('KURO SNS follow notification was not created:',notification.error);
+      }
+    }else{
+      const result=await supabaseAuth.from('follows').delete().eq('follower_id',viewer.id).eq('following_id',target.id);
+      if(result.error)throw result.error;
+    }
+    return true;
+  },
+  users:async q=>{
+    const rows=await R('GET','/users?q='+encodeURIComponent(q||''));
+    if(!supabaseAuth||!ME)return rows;
+    const result=await supabaseAuth.from('follows').select('following_id').eq('follower_id',ME.id);
+    if(result.error)throw result.error;
+    const following=new Set((result.data||[]).map(row=>String(row.following_id)));
+    return (Array.isArray(rows)?rows:[]).map(person=>({...person,isFollowing:following.has(String(person.id))}));
+  },
+  upload:async f=>{const r=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||data.message||('アップロードに失敗しました (HTTP '+r.status+')'));if(!data.url)throw new Error('アップロード先からURLが返されませんでした');return data.url},
+  uploadVideo:async file=>{
+    const mime=String(file&&file.type||'').toLowerCase();
+    if(!['video/mp4','video/webm','video/quicktime'].includes(mime))throw new Error('動画はMP4・WebM・MOVに対応しています');
+    if(!file.size||file.size>50*1024*1024)throw new Error('動画は50MB以下にしてください');
+    const response=await fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':mime,...(token?{Authorization:'Bearer '+token}:{})},body:file});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.error||data.message||('動画のアップロードに失敗しました (HTTP '+response.status+')'));
+    if(!data.url)throw new Error('アップロード先から動画URLが返されませんでした');
+    return {...data,type:'video',resourceType:data.resourceType||'video'};
+  },
+  uploadAvatar:async file=>{
+    if(!supabaseAuth)throw new Error('Supabaseに接続できません');
+    const mime=String(file&&file.type||'').toLowerCase();
+    const extensions={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'};
+    const extension=extensions[mime];
+    if(!extension)throw new Error('アイコン画像はJPEG・PNG・WebPに対応しています');
+    if(!file.size||file.size>5*1024*1024)throw new Error('アイコン画像は5MB以下にしてください');
+    const {data:authData,error:authError}=await supabaseAuth.auth.getUser();
+    if(authError)throw authError;
+    const user=authData&&authData.user;
+    if(!user||!user.id)throw new Error('ログインセッションを確認できません');
+    const path=String(user.id)+'/avatar-'+crypto.randomUUID()+'.'+extension;
+    const {data:uploaded,error}=await supabaseAuth.storage.from('avatars').upload(path,file,{
+      cacheControl:'3600',contentType:mime,upsert:false
+    });
+    if(error)throw error;
+    const {data:publicAsset}=supabaseAuth.storage.from('avatars').getPublicUrl(uploaded.path);
+    if(!publicAsset||!publicAsset.publicUrl)throw new Error('SupabaseのアイコンURLを取得できません');
+    return publicAsset.publicUrl;
+  }
+};
+const CHAT_PREFS_KEY='kuro-sns-chat-prefs-v1';
+function chatPrefsStorageKey(){return CHAT_PREFS_KEY+':'+(ME&&ME.id?String(ME.id):'guest')}
+function readChatPrefs(){try{return JSON.parse(localStorage.getItem(chatPrefsStorageKey())||'{}')}catch(_){return{}}}
+function writeChatPrefs(prefs){try{localStorage.setItem(chatPrefsStorageKey(),JSON.stringify(prefs))}catch(_){}}
+let API=LocalAPI,REMOTE=false;
+
+/* ---------- 共通 ---------- */
+let ME=null;
+let mobileChatDatabasePromise=null;
+const MOBILE_CHAT_DB_NAME='kuro-sns-mobile-chat-v1';
+const MOBILE_CHAT_DB_STORE='threads';
+const MOBILE_CHAT_MAX_MESSAGES=600;
+const MOBILE_MEDIA_DB_STORE='media';
+const MOBILE_MEDIA_MAX_IMAGE_BYTES=12*1024*1024;
+const MOBILE_MEDIA_MAX_VIDEO_BYTES=32*1024*1024;
+const MOBILE_MEDIA_MAX_TOTAL_BYTES=100*1024*1024;
+const mobileMediaInflight=new Map();
+const mobileMediaObjectUrls=new Map();
+const mobileMediaObserved=new WeakSet();
+function mobileMediaUrlKey(url){
+  const value=String(url||'').trim();
+  return /^https?:\/\//i.test(value)?value:'';
+}
+function readMobileMediaCache(url){
+  const key=mobileMediaUrlKey(url);if(!key)return Promise.resolve(null);
+  return openMobileChatDatabase().then(database=>new Promise(resolve=>{
+    if(!database||!database.objectStoreNames.contains(MOBILE_MEDIA_DB_STORE))return resolve(null);
+    try{
+      const tx=database.transaction(MOBILE_MEDIA_DB_STORE,'readonly'),request=tx.objectStore(MOBILE_MEDIA_DB_STORE).get(key);
+      request.onsuccess=()=>resolve(request.result||null);request.onerror=()=>resolve(null);
+    }catch(_){resolve(null)}
+  }));
+}
+async function writeMobileMediaCache(url,blob){
+  const key=mobileMediaUrlKey(url);
+  if(!key||!blob||!blob.size||blob.size>MOBILE_MEDIA_MAX_VIDEO_BYTES)return false;
+  const database=await openMobileChatDatabase();if(!database||!database.objectStoreNames.contains(MOBILE_MEDIA_DB_STORE))return false;
+  return new Promise(resolve=>{
+    try{
+      const transaction=database.transaction(MOBILE_MEDIA_DB_STORE,'readwrite');
+      const store=transaction.objectStore(MOBILE_MEDIA_DB_STORE);
+      store.put({url:key,blob,mime:blob.type||'',size:blob.size,savedAt:Date.now(),lastUsed:Date.now()});
+      const all=store.getAll();
+      all.onsuccess=()=>{
+        const rows=Array.isArray(all.result)?all.result:[];
+        let total=rows.reduce((sum,item)=>sum+Number(item.size||0),0);
+        rows.sort((a,b)=>Number(a.lastUsed||a.savedAt||0)-Number(b.lastUsed||b.savedAt||0));
+        for(const item of rows){
+          if(total<=MOBILE_MEDIA_MAX_TOTAL_BYTES)break;
+          if(item.url===key)continue;
+          store.delete(item.url);total-=Number(item.size||0);
+        }
+      };
+      transaction.oncomplete=()=>resolve(true);
+      transaction.onerror=()=>resolve(false);
+      transaction.onabort=()=>resolve(false);
+    }catch(error){console.warn('Mobile media cache write failed:',error);resolve(false)}
+  });
+}
+async function fetchAndCacheMobileMedia(url,kind='image'){
+  const key=mobileMediaUrlKey(url);if(!key)return null;
+  if(mobileMediaInflight.has(key))return mobileMediaInflight.get(key);
+  const task=(async()=>{
+    try{
+      const response=await fetch(key,{mode:'cors',credentials:'same-origin'});
+      if(!response.ok||response.type==='opaque')return null;
+      const contentLength=Number(response.headers.get('content-length')||0);
+      const sizeLimit=kind==='video'?MOBILE_MEDIA_MAX_VIDEO_BYTES:MOBILE_MEDIA_MAX_IMAGE_BYTES;
+      if(contentLength>sizeLimit)return null;
+      const blob=await response.blob();
+      const limit=kind==='video'?MOBILE_MEDIA_MAX_VIDEO_BYTES:MOBILE_MEDIA_MAX_IMAGE_BYTES;
+      if(!blob.size||blob.size>limit)return null;
+      await writeMobileMediaCache(key,blob);
+      return blob;
+    }catch(_){return null}
+    finally{mobileMediaInflight.delete(key)}
+  })();
+  mobileMediaInflight.set(key,task);return task;
+}
+async function mobileMediaObjectUrl(url,kind='image'){
+  const key=mobileMediaUrlKey(url);if(!key)return '';
+  if(mobileMediaObjectUrls.has(key))return mobileMediaObjectUrls.get(key);
+  let record=await readMobileMediaCache(key);
+  if(!record||!record.blob){
+    const blob=await fetchAndCacheMobileMedia(key,kind);
+    if(blob)record={blob};
+  }else{
+    try{
+      const database=await openMobileChatDatabase();
+      if(database){const tx=database.transaction(MOBILE_MEDIA_DB_STORE,'readwrite');const store=tx.objectStore(MOBILE_MEDIA_DB_STORE);record.lastUsed=Date.now();store.put(record)}
+    }catch(_){}
+  }
+  if(!record||!record.blob)return '';
+  const objectUrl=URL.createObjectURL(record.blob);mobileMediaObjectUrls.set(key,objectUrl);return objectUrl;
+}
+function observeMobileMediaElement(element){
+  if(!element||mobileMediaObserved.has(element))return;
+  const isImage=element.tagName==='IMG',isVideo=element.tagName==='VIDEO';
+  if(!isImage&&!isVideo)return;
+  mobileMediaObserved.add(element);
+  const process=async()=>{
+    const source=element.dataset.kuroOriginalMedia||element.currentSrc||element.getAttribute('src')||'';
+    const key=mobileMediaUrlKey(source);if(!key||element.dataset.kuroMediaBusy==='1')return;
+    if(isImage){
+      element.dataset.kuroOriginalMedia=key;element.dataset.kuroMediaBusy='1';
+      const local=await mobileMediaObjectUrl(key,'image');
+      if(local&&element.isConnected){element.dataset.kuroMediaLocal='1';element.src=local}
+      element.dataset.kuroMediaBusy='0';
+    }else{
+      element.dataset.kuroOriginalMedia=key;
+      const record=await readMobileMediaCache(key);
+      if(record&&record.blob&&element.isConnected&&!element.dataset.kuroMediaLocal){
+        let local=mobileMediaObjectUrls.get(key);
+        if(!local){local=URL.createObjectURL(record.blob);mobileMediaObjectUrls.set(key,local)}
+        element.dataset.kuroMediaLocal='1';element.src=local;return;
+      }
+      if(!element.dataset.kuroMediaPlayBound){
+        element.dataset.kuroMediaPlayBound='1';
+        element.addEventListener('play',()=>{const original=element.dataset.kuroOriginalMedia||key;void fetchAndCacheMobileMedia(original,'video')},{once:true});
+      }
+    }
+  };
+  if(isImage)void process();
+  else void process();
+}
+function startMobileMediaCache(){
+  const scan=root=>{
+    if(!root)return;
+    if(root.nodeType===1&&(/^(IMG|VIDEO)$/.test(root.tagName)))observeMobileMediaElement(root);
+    if(root.querySelectorAll)root.querySelectorAll('img,video').forEach(observeMobileMediaElement);
+  };
+  scan(document);
+  const observer=new MutationObserver(records=>{
+    for(const record of records){
+      if(record.type==='attributes'){
+        const target=record.target;
+        const nextSource=target.getAttribute('src')||'';
+        if((target.tagName==='IMG'||target.tagName==='VIDEO')&&!target.dataset.kuroMediaLocal&&nextSource!==target.dataset.kuroOriginalMedia){
+          target.dataset.kuroOriginalMedia=nextSource;
+          target.dataset.kuroMediaBusy='0';
+          mobileMediaObserved.delete(target);
+          observeMobileMediaElement(target);
+        }
+      }
+      for(const node of record.addedNodes||[])scan(node);
+    }
+  });
+  observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
+}
+
+function mobileChatCacheUserId(){
+  const user=ME||{};
+  return String(user.id||user.userId||user.user_id||user.handle||'').trim();
+}
+function openMobileChatDatabase(){
+  if(!('indexedDB' in window))return Promise.resolve(null);
+  if(mobileChatDatabasePromise)return mobileChatDatabasePromise;
+  mobileChatDatabasePromise=new Promise(resolve=>{
+    let request;
+    try{request=indexedDB.open(MOBILE_CHAT_DB_NAME,2)}
+    catch(error){console.warn('Mobile chat cache is unavailable:',error);mobileChatDatabasePromise=null;resolve(null);return}
+    request.onupgradeneeded=()=>{
+      const database=request.result;
+      if(!database.objectStoreNames.contains(MOBILE_CHAT_DB_STORE)){
+        database.createObjectStore(MOBILE_CHAT_DB_STORE,{keyPath:'key'});
+      }
+      if(!database.objectStoreNames.contains(MOBILE_MEDIA_DB_STORE)){
+        database.createObjectStore(MOBILE_MEDIA_DB_STORE,{keyPath:'url'});
+      }
+    };
+    request.onsuccess=()=>{
+      const database=request.result;
+      database.onversionchange=()=>{database.close();mobileChatDatabasePromise=null};
+      if(navigator.storage&&typeof navigator.storage.persist==='function'){
+        try{Promise.resolve(navigator.storage.persist()).catch(()=>false)}catch(_){}
+      }
+      resolve(database);
+    };
+    request.onerror=()=>{console.warn('Mobile chat cache could not open IndexedDB:',request.error);mobileChatDatabasePromise=null;resolve(null)};
+    request.onblocked=()=>resolve(null);
+  });
+  return mobileChatDatabasePromise;
+}
+function mobileChatCacheKey(kind,scopeId){
+  const userId=mobileChatCacheUserId();
+  return userId?userId+'::'+String(kind)+'::'+String(scopeId):'';
+}
+async function readMobileChatCache(kind,scopeId){
+  const key=mobileChatCacheKey(kind,scopeId);
+  if(!key)return null;
+  const database=await openMobileChatDatabase();
+  if(!database)return null;
+  return new Promise(resolve=>{
+    try{
+      const request=database.transaction(MOBILE_CHAT_DB_STORE,'readonly').objectStore(MOBILE_CHAT_DB_STORE).get(key);
+      request.onsuccess=()=>resolve(request.result||null);
+      request.onerror=()=>resolve(null);
+    }catch(error){console.warn('Mobile chat cache read failed:',error);resolve(null)}
+  });
+}
+async function writeMobileChatCache(kind,scopeId,items,next){
+  const key=mobileChatCacheKey(kind,scopeId);
+  if(!key)return false;
+  const database=await openMobileChatDatabase();
+  if(!database)return false;
+  const record={
+    key,userId:mobileChatCacheUserId(),kind:String(kind),scopeId:String(scopeId),
+    items:(Array.isArray(items)?items:[]).slice(-MOBILE_CHAT_MAX_MESSAGES),
+    next:next==null?null:next,savedAt:Date.now()
+  };
+  return new Promise(resolve=>{
+    try{
+      const transaction=database.transaction(MOBILE_CHAT_DB_STORE,'readwrite');
+      transaction.objectStore(MOBILE_CHAT_DB_STORE).put(record);
+      transaction.oncomplete=()=>resolve(true);
+      transaction.onerror=()=>resolve(false);
+      transaction.onabort=()=>resolve(false);
+    }catch(error){console.warn('Mobile chat cache write failed:',error);resolve(false)}
+  });
+}
+function renderCachedCommunityMessages(messages,next,box){
+  box.replaceChildren();
+  if(!messages.length)box.appendChild(h('div','community-empty','メッセージはまだありません'));
+  if(next){
+    const older=h('button','community-history-more','過去のメッセージを読み込む');
+    older.type='button';older.onclick=()=>loadChMsgs({older:true,preserveScroll:true});box.appendChild(older);
+  }
+  messages.forEach(message=>box.appendChild(msgEl(message,C.chs.find(item=>String(item.id)===String(C.chid)))));
+  bottom(box);
+}
+function renderCachedDirectMessages(messages,next,box,conversationId){
+  box.replaceChildren();
+  if(!messages.length)box.appendChild(chatEmptyState('まだメッセージがありません','オンラインに戻ると最新の履歴を同期します。'));
+  if(next){
+    const older=h('button','community-history-more','過去のメッセージを読み込む');
+    older.type='button';older.onclick=()=>loadMsgs({older:true,preserveScroll:true});box.appendChild(older);
+  }
+  messages.forEach(message=>box.appendChild(renderChatMessageNode(message,conversationId,$('#msgsearch').value.trim())));
+  bottom(box);
+}
+startMobileMediaCache();
+function saveMobileProfileSnapshot(){
+  if(!ME||!ME.id)return;
+  try{
+    localStorage.setItem('kuro-sns-mobile-last-user',String(ME.id));
+    localStorage.setItem('kuro-sns-mobile-profile:'+String(ME.id),JSON.stringify(ME));
+  }catch(error){console.warn('Mobile profile snapshot could not be saved:',error)}
+}
+function restoreMobileProfileSnapshot(){
+  try{
+    const userId=localStorage.getItem('kuro-sns-mobile-last-user');
+    if(!userId)return null;
+    const raw=localStorage.getItem('kuro-sns-mobile-profile:'+userId);
+    if(!raw)return null;
+    const profile=JSON.parse(raw);
+    return profile&&String(profile.id)===String(userId)?profile:null;
+  }catch(error){console.warn('Mobile profile snapshot could not be restored:',error);return null}
+}
+
+const pick=()=>new Promise(res=>{const f=$('#file');f.value='';f.onchange=()=>res(f.files[0]||null);f.click()});
+const pickUpload=async()=>{const f=await pick();return f?API.upload(f):''};
+const pickAvatarUpload=async()=>{const f=await pick();return f?(typeof API.uploadAvatar==='function'?API.uploadAvatar(f):API.upload(f)):''};
+const NAVIGATION_CACHE_MS=1800;
+const navigationLoads=new Map();
+let activeNavigationKey='';
+const KURO_PERF_LIMIT=80;
+const kuroPerfSamples=[];
+function recordKuroPerf(label,startedAt,details={}){
+  const heap=performance&&performance.memory?performance.memory.usedJSHeapSize:null;
+  const sample={label,durationMs:Math.round((performance.now()-startedAt)*100)/100,at:Date.now(),...(heap==null?{}:{heapUsedBytes:heap}),...details};
+  kuroPerfSamples.push(sample);
+  if(kuroPerfSamples.length>KURO_PERF_LIMIT)kuroPerfSamples.splice(0,kuroPerfSamples.length-KURO_PERF_LIMIT);
+  return sample;
+}
+function getKuroDiagnostics(){
+  const memory=performance&&performance.memory?{
+    usedJSHeapSize:performance.memory.usedJSHeapSize,
+    totalJSHeapSize:performance.memory.totalJSHeapSize,
+    jsHeapSizeLimit:performance.memory.jsHeapSizeLimit
+  }:null;
+  return {
+    samples:kuroPerfSamples.slice(),
+    domNodeCount:document.querySelectorAll('*').length,
+    memory,
+    navigationCacheEntries:navigationLoads.size,
+    activeNavigationKey,
+    realtime:{connected:!!(es&&es.readyState===WebSocket.OPEN),state:es?es.readyState:'closed',lastPongAt:eventsLastPongAt||0},
+    liveSync:{lastAt:liveSyncLastAt||0,busy:!!liveSyncBusy,intervalMs:currentLiveSyncInterval(activeSyncView())},
+    timestamp:new Date().toISOString()
+  };
+}
+function navigationRouteKey(name){
+  let detail='';
+  if(name==='home')detail=(feed.q||'')+'|'+(feed.tab||'');
+  else if(name==='profile')detail=viewHandle||'self';
+  else if(name==='thread')detail=tid||'';
+  else if(name==='community')detail=(C.cid||'')+'|'+(C.chid||'');
+  else if(name==='discover')detail=discoverMode||'recommended';
+  return name+'|'+detail;
+}
+function runNavigationLoad(name,key,force){
+  const now=Date.now(),previous=navigationLoads.get(key);
+  if(previous&&previous.promise)return previous.promise;
+  if(!force&&previous&&now-previous.loadedAt<NAVIGATION_CACHE_MS){
+    recordKuroPerf('navigation-cache:'+name,performance.now(),{cached:true});
+    return Promise.resolve();
+  }
+  const loaders={
+    home:()=>Promise.all([loadFeed(),loadUsers(),loadTrends(),loadStories()]),
+    community:loadComms,discover:loadDiscover,chat:loadConvs,notif:loadNotifs,
+    profile:loadProfile,thread:loadThread,settings:loadSettingsPage
+  };
+  const featureName=window.KuroSNSFeatures&&window.KuroSNSFeatures.featureForRoute(name);
+  if(featureName&&!window.KuroSNSFeatures.isLoaded(featureName)){
+    return window.KuroSNSFeatures.load(featureName).then(()=>runNavigationLoad(name,key,force));
+  }
+  const loader=loaders[name];if(!loader)return Promise.resolve();
+  const startedAt=performance.now(),entry={loadedAt:now,promise:null};navigationLoads.set(key,entry);
+  try{
+    const result=loader();
+    if(result&&typeof result.then==='function'){
+      entry.promise=Promise.resolve(result).then(value=>{
+        recordKuroPerf('navigation-load:'+name,startedAt,{success:true});
+        if(navigationLoads.get(key)===entry){entry.loadedAt=Date.now();entry.promise=null;}
+        return value;
+      },error=>{
+        recordKuroPerf('navigation-load:'+name,startedAt,{success:false,error:String(error&&error.message||error)});
+        if(navigationLoads.get(key)===entry)navigationLoads.delete(key);
+        throw error;
+      });
+      return entry.promise;
+    }
+    recordKuroPerf('navigation-load:'+name,startedAt,{success:true});
+    entry.loadedAt=Date.now();return Promise.resolve(result);
+  }catch(error){
+    recordKuroPerf('navigation-load:'+name,startedAt,{success:false,error:String(error&&error.message||error)});
+    navigationLoads.delete(key);return Promise.reject(error);
+  }
+}
+function syncNavigation(n){
+  const navTarget=n==='workspace'?workspaceNavRoute:n==='profile-edit'?'profile':n==='thread'?lastView:n;
+  $$('.navitem[data-go]').forEach(item=>{
+    const active=item.dataset.go===navTarget;
+    item.classList.toggle('active',active);
+    if(active)item.setAttribute('aria-current','page');
+    else item.removeAttribute('aria-current');
+  });
+}
+function go(n,force=false){
+  const startedAt=performance.now(),target=$('#view-'+n);if(!target)return false;
+  if(n==='community'){$('#view-community').classList.remove('mobile-channel-open');$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false')}
+  const cur=$('.view.active'),key=navigationRouteKey(n);
+  if(cur&&cur.id==='view-profile-edit'&&cur.id!=='view-'+n&&!force&&profileEditHasChanges()){
+    if(profileEditLeavePending)return false;
+    profileEditLeavePending=true;
+    ask('保存していない変更があります。破棄して移動しますか？',false).then(confirmed=>{
+      profileEditLeavePending=false;
+      if(confirmed){profileEditSnapshot=null;go(n,true)}
+    });
+    return false;
+  }
+  if(cur===target&&activeNavigationKey===key&&!force){
+    syncNavigation(n);
+    recordKuroPerf('navigation-dom:'+n,startedAt,{changed:false});
+    return false;
+  }
+  if(cur&&cur.id!=='view-'+n&&cur.id!=='view-thread'&&cur.id!=='view-workspace'&&cur.id!=='view-profile-edit')lastView=cur.id.slice(5);
+  $('.view').forEach(v=>v.classList.toggle('active',v===target));
+  if($('#compose-fab'))$('#compose-fab').hidden=n!=='home';
+  if(n!=='home'&&!$('#compose-modal').hidden)closeComposerModal();
+  syncNavigation(n);
+  activeNavigationKey=key;
+  recordKuroPerf('navigation-dom:'+n,startedAt,{changed:true});
+  runNavigationLoad(n,key,force).catch(error=>{console.error('画面の読み込みに失敗しました:',n,error);toast('画面の読み込みに失敗しました。再度お試しください');});
+  badges().catch(error=>console.warn('通知バッジの更新に失敗しました',error));
+  return true;
+}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-go]');if(!t)return;if(t.dataset.go==='profile')viewHandle=null;go(t.dataset.go);if(t.dataset.focus)setTimeout(()=>$('#composer').focus(),0)});
+let badgePromise=null,badgeUpdatedAt=0,badgeNotificationCache=[],badgeConversationCache=[],badgeDataReady=false;
+function updateLocalBadges(){
+  if(!badgeDataReady)return;
+  setBadge('#navchat',badgeConversationCache.reduce((total,item)=>total+(!item.muted?(Number(item.unread)||0):0),0));
+  setBadge('#navnotif',badgeNotificationCache.filter(item=>!item.read).length);
+}
+async function badges(force=false){
+  if(badgePromise)return badgePromise;
+  if(badgeDataReady&&!force){updateLocalBadges();return badgeNotificationCache;}
+  const task=(async()=>{
+    const [cv,nt]=await Promise.all([API.convs(),API.notifs()]);
+    badgeConversationCache=Array.isArray(cv)?cv.map(item=>({...item})):[];
+    badgeNotificationCache=Array.isArray(nt)?nt:[];
+    badgeDataReady=true;badgeUpdatedAt=Date.now();updateLocalBadges();return badgeNotificationCache;
+  })();
+  badgePromise=task.finally(()=>{badgePromise=null;});
+  return badgePromise;
+}
+function refreshAll(){
+  if(!ME)return;
+  navigationLoads.clear();
+  const active=$('.view.active');if(!active)return;
+  const v=active.id.slice(5);
+  ({home:()=>{$('#feed').scrollTop>80?toast('新しい投稿があります'):loadFeed();loadStories()},community:loadComms,discover:loadDiscover,chat:()=>{loadConvs();conv&&loadMsgs()},notif:loadNotifs,profile:loadProfile,thread:loadThread})[v]?.();
+  badges(true);
+}
+
+let liveSyncBusy=false;
+function activeSyncView(){
+  const active=$('.view.active');
+  return active?String(active.id||'').replace(/^view-/,''):'';
+}
+function realtimeConnected(){
+  return !!(es&&typeof WebSocket!=='undefined'&&es.readyState===WebSocket.OPEN);
+}
+function cursorTime(value){
+  const numeric=Number(value);
+  if(Number.isFinite(numeric))return numeric;
+  const parsed=Date.parse(value);
+  return Number.isFinite(parsed)?parsed:0;
+}
+function latestEventCursor(items){
+  let latest=null;
+  (Array.isArray(items)?items:[]).forEach(item=>{
+    if(!item||!item.id||item.delivery==='sending'||item.delivery==='failed')return;
+    const ts=cursorTime(item.ts||item.created_at);
+    if(!latest||ts>latest._time||(ts===latest._time&&String(item.id)>String(latest.afterId)))latest={after:String(item.ts||item.created_at),afterId:String(item.id),_time:ts};
+  });
+  return latest?{after:latest.after,afterId:latest.afterId}:null;
+}
+async function syncNewFeedPosts(){
+  if(!REMOTE||!$('#view-home').classList.contains('active'))return false;
+  const tab=String(feed.tab||'latest');
+  if(!['latest','following'].includes(tab)||feed.tag)return false;
+  const key=feedCacheKey(tab,feed.q,'','');
+  const cached=feedViewCache.get(key);
+  const cursor=latestEventCursor(cached&&Array.isArray(cached.items)?cached.items:[]);
+  if(!cursor){
+    await loadFeed(true,{forceFetch:true,preserveScroll:true,silent:true});
+    return true;
+  }
+  let nextCursor=cursor;
+  for(let page=0;page<20;page++){
+    const response=await API.feed({q:feed.q,tab,after:nextCursor.after,afterId:nextCursor.afterId,limit:50});
+    const incoming=Array.isArray(response&&response.items)?response.items:[];
+    incoming.forEach(insertRealtimePost);
+    const next=response&&response.next;
+    if(!next)break;
+    nextCursor=next;
+  }
+  return true;
+}
+async function syncNewChatMessages(){
+  const conversationId=conv&&String(conv.id||'');
+  if(!REMOTE||!conversationId||!$('#view-chat').classList.contains('active')||!$('#view-chat').classList.contains('convopen')||$('#msgsearch').value.trim())return false;
+  let cursor=String(lastChatMessageKey||'')===conversationId?latestEventCursor(chatMessagesCache):null;
+  if(!cursor){await loadMsgs({silent:true,preserveScroll:true});return true}
+  for(let page=0;page<20;page++){
+    const response=await API.messagesAfter(conversationId,cursor);
+    if(!conv||String(conv.id)!==conversationId||!$('#view-chat').classList.contains('active'))return false;
+    const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+    items.forEach(message=>appendRealtimeChatMessage({type:'message',conversationId,group:!!conv.group,message}));
+    const next=response&&response.next;
+    if(!next)break;
+    cursor=next;
+  }
+  return true;
+}
+async function syncNewCommunityMessages(){
+  const communityId=String(C.cid||''),channelId=String(C.chid||'');
+  if(!REMOTE||!communityId||!channelId||!$('#view-community').classList.contains('active')||$('#cq').value.trim())return false;
+  const key=communityId+':'+channelId;
+  let cursor=communityMessageDisplayKey===key?latestEventCursor(communityMessagesCache):null;
+  if(!cursor){await loadChMsgs({silent:true});return true}
+  for(let page=0;page<20;page++){
+    const response=await API.chMessagesAfter(channelId,cursor);
+    if(String(C.cid)!==communityId||String(C.chid)!==channelId)return false;
+    const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+    items.forEach(message=>appendRealtimeCommunityMessage({type:'community_message',channelId,message}));
+    const next=response&&response.next;
+    if(!next)break;
+    cursor=next;
+  }
+  return true;
+}
+async function syncNewNotifications(){
+  if(!REMOTE)return false;
+  if(!badgeDataReady){await badges(true);return true}
+  const cursor=latestEventCursor(badgeNotificationCache)||{after:"0",afterId:""};
+  let nextCursor=cursor;
+  for(let page=0;page<20;page++){
+    const response=await API.notifsAfter(nextCursor);
+    const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+    items.forEach(appendRealtimeNotification);
+    const next=response&&response.next;
+    if(!next)break;
+    nextCursor=next;
+  }
+  return true;
+}
+async function syncActiveData(options={}){
+  if(!REMOTE||!ME||document.visibilityState==='hidden'||navigator.onLine===false||liveSyncBusy)return false;
+  if(String(options.reason||'')!=='realtime-connected')return false;
+  liveSyncBusy=true;
+  const startedAt=performance.now(),view=activeSyncView(),jobs=[];
+  try{
+    if(view==='home')jobs.push(syncNewFeedPosts());
+    else if(view==='chat')jobs.push(syncNewChatMessages());
+    else if(view==='community'&&C.cid&&C.chid)jobs.push(syncNewCommunityMessages());
+    else if(view==='notif')jobs.push(syncNewNotifications());
+    else if(view==='thread')jobs.push(loadThread({silent:true,preserveScroll:true}));
+    await Promise.all(jobs);
+    recordKuroPerf('realtime-catchup:'+view,startedAt,{success:true,reason:'realtime-connected',websocket:realtimeConnected(),incremental:true});
+    return true;
+  }catch(error){
+    recordKuroPerf('realtime-catchup:'+view,startedAt,{success:false,reason:'realtime-connected',error:String(error&&error.message||error)});
+    console.warn('KURO SNS realtime catch-up failed:',error);
+    return false;
+  }finally{
+    liveSyncBusy=false;
+  }
+}
+function startLiveSync(){
+  // 定期的なデータ同期は廃止。イベント受信と再接続時の差分取得のみを使用する。
+}
+
+// 画面表示中はイベントを反映し、再接続時のみカーソル以降を差分回収する。
+function insertRealtimePost(post){
+  if(!post||!post.id||feed.tab==='saved')return;
+  if(feed.tab==='following'&&!feedFollowingIds.has(String(post.uid??post.author_id??'')))return;
+  if(feed.q&&!(post.text||'').toLocaleLowerCase().includes(feed.q.toLocaleLowerCase()))return;
+  if(feed.tag&&!postHashtagMatches(post.text,feed.tag))return;
+  const cacheKey=feedCacheKey();
+  const cached=feedViewCache.get(cacheKey);
+  if(cached&&!cached.items.some(item=>String(item.id)===String(post.id))){
+    cached.items.unshift(post);
+    if(cached.cursor!==null&&cached.cursor!==undefined&&Number.isFinite(Number(cached.cursor)))cached.cursor=String(Number(cached.cursor)+1);
+    cached.items=sortFeedItems(cached.items,feed.tab);
+    feedViewCache.set(cacheKey,cached);
+    if($('#view-home').classList.contains('active')&&feedCacheKey()===cacheKey)feed.cursor=cached.cursor;
+  }
+  if(!$('#view-home').classList.contains('active'))return;
+  const box=$('#posts'),feedBox=$('#feed');
+  if(box.querySelector('[data-post-id="'+CSS.escape(String(post.id))+'"]'))return;
+  const oldHeight=feedBox.scrollHeight,oldTop=feedBox.scrollTop,wasAtTop=oldTop<80;
+  const node=postEl({...post,mine:String(post.uid)===String(ME?.id)});
+  box.insertBefore(node,box.firstChild);
+  $('#empty').style.display='none';
+  if(!wasAtTop)feedBox.scrollTop=oldTop+(feedBox.scrollHeight-oldHeight);
+  else feedBox.scrollTop=0;
+}
+function applyRealtimePostReaction(event){
+  const postId=String(event&&event.postId||''),likes=Math.max(0,Number(event&&event.likes)||0);
+  if(!postId)return;
+  const postCache=window.KuroPostCache;
+  const cachedPost=postCache&&typeof postCache.get==='function'?postCache.get(postId):null;
+  if(cachedPost)cachedPost.likes=likes;
+  if(typeof feedViewCache!=='undefined')feedViewCache.forEach(entry=>(Array.isArray(entry&&entry.items)?entry.items:[]).forEach(item=>{if(String(item.id)===postId)item.likes=likes}));
+  document.querySelectorAll('.post[data-post-id]').forEach(article=>{
+    if(String(article.dataset.postId)!==postId)return;
+    const count=article.querySelector('.act.like .cnt');if(count)count.textContent=String(likes);
+  });
+}
+function notificationActorAvatarUrl(notification){
+  const actor=notification&&notification.actor&&typeof notification.actor==='object'?notification.actor:{};
+  return notification&&(
+    notification.actorAvatar||notification.actor_avatar||notification.actorAvatarUrl||
+    notification.avatar||notification.avatar_url||actor.avatar||actor.avatar_url
+  )||'';
+}
+function createNotificationAvatar(notification,kind){
+  const source=notificationActorAvatarUrl(notification);
+  const name=notification&&(notification.actorName||notification.actor_name||notification.name)||'ユーザー';
+  const avatar=source?av(name,44,source):h('div','avatar c5');
+  avatar.style.cssText='width:44px;height:44px;flex:none';
+  if(!source)avatar.appendChild(ic(kind==='follow'?'user':kind==='dm'?'message':kind==='community'?'users':'bell'));
+  return avatar;
+}
+function updateCommunityNotificationButton(button,channel){
+  if(!button)return;
+  const muted=!!(channel&&channel.muted);
+  button.disabled=!channel;
+  button.setAttribute('aria-pressed',String(muted));
+  button.setAttribute('aria-label',muted?'通知をONにする':'通知をOFFにする');
+  button.title=muted?'通知をONにする':'通知をOFFにする';
+  const use=button.querySelector('use');
+  if(use)use.setAttribute('href',muted?'#bell-off':'#bell');
+}
+function appendRealtimeNotification(notification){
+  if(!notification||!notification.id)return;
+  if(!Array.isArray(badgeNotificationCache))badgeNotificationCache=[];
+  if(!badgeNotificationCache.some(item=>String(item.id)===String(notification.id)))badgeNotificationCache.unshift(notification);
+  setBadge('#navnotif',badgeNotificationCache.filter(item=>!item.read).length);
+  if(!$('#view-notif').classList.contains('active'))return;
+  const kind=getNotificationKind(notification),filter=notificationFilter;
+  if(filter!=='all'&&filter!=='unread'&&filter!==kind)return;
+  const box=$('#nlist');
+  if(box.querySelector('[data-notification-id="'+CSS.escape(String(notification.id))+'"]'))return;
+  box.querySelectorAll('.hint').forEach(node=>node.remove());
+  const entry=h('div','notif unread'+(kind==='follow'?' notif-follow':''));
+  entry.dataset.notificationId=String(notification.id);
+  const avatar=createNotificationAvatar(notification,kind);
+  const main=h('div','notif-main');main.append(h('span',null,notification.text||'通知'),h('small',null,ago(notification.ts)));
+  const label=NOTIFICATION_FILTERS.find(item=>item[0]===kind)?.[1]||'その他';main.appendChild(h('small','notif-kind-label',label+'通知'));
+  main.dataset.notificationOpen=String(notification.id);
+  notificationItemsById.set(String(notification.id),notification);
+  const actions=h('div','notif-actions'),read=h('button','notif-read','既読');read.type='button';read.dataset.notificationRead=String(notification.id);actions.appendChild(read);
+  entry.append(avatar,main,actions,h('span','notif-unread-dot'));box.insertBefore(entry,box.firstChild);
+  const filters=$('#notif-filters');
+  NOTIFICATION_FILTERS.forEach(([value,label])=>{const button=Array.from(filters.children).find(item=>item.textContent.startsWith(label+' '));if(!button)return;const match=button.textContent.match(/(\d+)$/);if(match&&(value==='all'||value==='unread'||value===kind))button.textContent=label+' '+(Number(match[1])+1)});
+}
+function appendGroupInviteContent(bubble,message,conversationId){
+  const communityInvite=message&&message.communityInvite;
+  const invite=communityInvite||(message&&message.groupInvite);
+  const isCommunity=!!communityInvite;
+  const targetName=isCommunity?(invite&&invite.communityName||'コミュニティ'):(invite&&invite.groupName||'グループ');
+  const targetId=isCommunity?invite&&invite.communityId:invite&&invite.groupId;
+  const respond=isCommunity?API.respondCommunityInvite:API.respondGroupInvite;
+  const refreshAfterResponse=async()=>{
+    await Promise.all([loadMsgs(),loadConvs(),badges()]);
+  };
+  const openTargetButton=(community,targetId)=>{
+    const button=bx(community?'コミュニティを開く':'グループを開く','ghost',()=>{});
+    button.onclick=async event=>{
+      event.stopPropagation();
+      try{
+        if(community){
+          C.cid=String(targetId||'');C.chid=null;go('community',true);
+          await loadComms();
+        }else{
+          const conversations=await API.convs(),group=conversations.find(item=>item.group&&String(item.id)===String(targetId));
+          if(group)await selectConv(group);else throw new Error('グループを開けませんでした');
+        }
+      }catch(error){toast(error.message||(community?'コミュニティを開けませんでした':'グループを開けませんでした'))}
+    };
+    return button;
+  };
+  const openTarget=()=>openTargetButton(isCommunity,targetId);
+  if(invite){
+    const card=h('section','dm-group-invite');
+    const head=h('div','dm-group-invite-head'),identity=h('div','dm-group-invite-title');
+    head.appendChild(av(targetName,48,invite.communityAvatar||invite.groupAvatar||''));
+    identity.append(h('b',null,targetName),h('small',null,isCommunity?'コミュニティへの招待':'グループチャットへの招待'));
+    head.appendChild(identity);card.appendChild(head);
+    card.appendChild(h('div','dm-group-invite-meta','招待者：'+(invite.inviterName||message.name||'ユーザー')+' さん'+(!isCommunity&&Number(invite.memberCount)>0?' ・ 現在 '+Number(invite.memberCount)+'人':'。')));
+    const status=String(invite.status||'pending');
+    const statusText=status==='accepted'?'参加しました':status==='declined'?'辞退しました':message.mine?'招待を送信しました。相手の返事を待っています。':'あなた宛ての招待です。参加するか選んでください。';
+    card.appendChild(h('div','dm-group-invite-status',statusText));
+    const actions=h('div','dm-group-invite-actions');
+    if(status==='pending'&&!message.mine){
+      const accept=bx('参加する','',()=>{}),decline=bx('辞退する','ghost',()=>{});
+      accept.onclick=async event=>{
+        event.stopPropagation();accept.disabled=true;decline.disabled=true;
+        try{
+          await respond(invite.id,'accept');await refreshAfterResponse();
+          if(isCommunity)await loadComms();
+          toast(isCommunity?'コミュニティに参加しました':'グループに参加しました');
+        }catch(error){accept.disabled=false;decline.disabled=false;toast(error.message||'参加できませんでした')}
+      };
+      decline.onclick=async event=>{
+        event.stopPropagation();accept.disabled=true;decline.disabled=true;
+        try{
+          await respond(invite.id,'decline');await refreshAfterResponse();
+          toast(isCommunity?'コミュニティ招待を辞退しました':'招待を辞退しました');
+        }catch(error){accept.disabled=false;decline.disabled=false;toast(error.message||'辞退できませんでした')}
+      };
+      actions.append(accept,decline);
+    }else if(status==='accepted')actions.appendChild(openTarget());
+    if(actions.children.length)card.appendChild(actions);
+    bubble.appendChild(card);
+  }
+  const response=(message&&message.communityInviteResponse)||(message&&message.groupInviteResponse);
+  if(response){
+    const responseIsCommunity=!!message.communityInviteResponse;
+    const accepted=response.action==='accept'||response.status==='accepted';
+    const panel=h('div','dm-group-invite-response',accepted?(responseIsCommunity?'コミュニティ招待を承認しました。':'グループ招待を承認しました。'):(responseIsCommunity?'コミュニティ招待を辞退しました。':'グループ招待を辞退しました。'));
+    if(accepted){
+      panel.appendChild(openTargetButton(responseIsCommunity,responseIsCommunity?response.communityId:response.groupId));
+    }
+    bubble.appendChild(panel);
+  }
+}
+
+function appendKuroStickerContent(target,sticker){
+  if(!sticker||sticker.id!=="custom"||!sticker.imageUrl)return;
+  const source=kuroStickerImageSource(sticker.imageUrl);if(!source)return;
+  const image=h("img","kuro-message-sticker");image.src=source;image.alt=String(sticker.name||"スタンプ");image.loading="lazy";image.decoding="async";
+  image.addEventListener("click",event=>event.stopPropagation());target.appendChild(image);
+}
+async function openKuroStickerPicker(onSelect){
+  const communityContext=$('#view-community').classList.contains('active')&&!!C.chid;
+  const targetContext={kind:communityContext?'community':'chat',id:String(communityContext?C.chid:conv&&conv.id||'')};
+  if(!targetContext.id){toast("トークまたはコミュニティを選択してください");return}
+  try{
+    const result=await API.stickerPacks(),packs=Array.isArray(result)?result:(result&&Array.isArray(result.packs)?result.packs:[]);
+    const available=packs.map(pack=>({...pack,stickers:(Array.isArray(pack.stickers)?pack.stickers:[]).filter(sticker=>kuroStickerImageSource(sticker&&sticker.imageUrl))})).filter(pack=>pack.stickers.length);
+    if(!available.length){toast("公開中のスタンプパックはまだありません");return}
+    const overlay=h("div","kuro-sticker-picker-overlay");
+    overlay.setAttribute("role","presentation");
+    const panel=h("section","kuro-sticker-picker");
+    panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");panel.setAttribute("aria-label","スタンプを選択");
+    const head=h("div","kuro-sticker-picker-head");
+    head.appendChild(h("span",null,"スタンプ"));
+    const closeButton=h("button","kuro-sticker-picker-close","×");closeButton.type="button";closeButton.setAttribute("aria-label","閉じる");
+    head.appendChild(closeButton);
+    const tabs=h("div","kuro-sticker-picker-packs");tabs.setAttribute("role","tablist");
+    const grid=h("div","kuro-sticker-picker-grid");
+    const hint=h("div","kuro-sticker-picker-hint","スタンプをタップして送信");
+    let activeIndex=0,closed=false;
+    const close=()=>{
+      if(closed)return;closed=true;overlay.remove();
+      document.removeEventListener("keydown",onKeyDown);
+    };
+    const onKeyDown=event=>{if(event.key==="Escape")close()};
+    const renderPack=()=>{
+      tabs.replaceChildren();grid.replaceChildren();
+      available.forEach((pack,index)=>{
+        const tab=h("button","kuro-sticker-picker-pack",pack.name||"スタンプ");
+        tab.type="button";tab.setAttribute("role","tab");tab.setAttribute("aria-selected",String(index===activeIndex));tab.setAttribute("aria-pressed",String(index===activeIndex));
+        tab.onclick=()=>{activeIndex=index;renderPack()};
+        tabs.appendChild(tab);
+      });
+      const pack=available[activeIndex];
+      pack.stickers.forEach(sticker=>{
+        const source=kuroStickerImageSource(sticker.imageUrl);if(!source)return;
+        const button=h("button","kuro-sticker-picker-item");button.type="button";
+        button.title=String(sticker.name||"スタンプ");button.setAttribute("aria-label",String(sticker.name||"スタンプ"));
+        const image=h("img");image.src=source;image.alt=String(sticker.name||"スタンプ");image.loading="lazy";image.decoding="async";
+        button.appendChild(image);
+        button.onclick=()=>{
+          if(closed)return;
+          close();
+          const stillSameTarget=targetContext.kind==="community"
+            ?$('#view-community').classList.contains('active')&&String(C.chid)===targetContext.id
+            :$('#view-chat').classList.contains('active')&&conv&&String(conv.id)===targetContext.id;
+          if(!stillSameTarget){toast("送信先が切り替わったため、スタンプの送信を中止しました");return}
+          Promise.resolve().then(()=>onSelect({
+            id:"custom",packId:String(pack.id),stickerId:String(sticker.id),
+            name:sticker.name||"スタンプ",imageUrl:source
+          })).catch(error=>toast(error.message||"スタンプを送信できませんでした"));
+        };
+        grid.appendChild(button);
+      });
+    };
+    closeButton.onclick=close;
+    overlay.addEventListener("click",event=>{if(event.target===overlay)close()});
+    panel.append(head,tabs,grid,hint);overlay.appendChild(panel);document.body.appendChild(overlay);
+    document.addEventListener("keydown",onKeyDown);
+    renderPack();
+  }catch(error){toast(error.message||"スタンプを読み込めませんでした")}
+}
+
+function callHistoryStatusLabel(history){
+ const labels={ringing:"呼び出し中",connected:"通話中",completed:"通話終了",missed:"不在着信",declined:"応答なし",busy:"通話中",cancelled:"発信キャンセル"};
+ return labels[String(history&&history.status||"")]||"通話履歴";
+}
+function renderCallHistoryMessageNode(message,conversationId){
+ const history=message.callHistory||{},row=h("div","msg call-history-message");
+ row.dataset.messageId=String(message.id||"");
+ const card=h("div","call-history-card"),head=h("div","call-history-head");
+ const video=history.mode==="video",status=callHistoryStatusLabel(history);
+ const icon=h("span","call-history-icon",video?"▣":"☎");
+ const title=h("b","call-history-title",video?"ビデオ通話":"音声通話");
+ const state=h("span","call-history-status",status);
+ head.append(icon,title,state);
+ const meta=h("div","call-history-meta",history.status==="completed"?"通話時間 "+Math.floor(Number(history.durationSeconds||0)/60)+"分"+(Number(history.durationSeconds||0)%60)+"秒":history.status==="missed"?"応答がありませんでした":history.status==="declined"?"相手が応答しませんでした":history.status==="cancelled"?"発信をキャンセルしました":history.status==="connected"?"通話中":"発信履歴");
+ const actions=h("div","call-history-actions");
+ const details=h("button","call-history-detail","詳細");
+ details.type="button";
+ details.onclick=event=>{event.stopPropagation();dlg("通話履歴",(box,close)=>{
+  const lines=[
+   ["種類",video?"ビデオ通話":"音声通話"],
+   ["結果",status],
+   ["発信者",String(history.callerName||message.name||"ユーザー")],
+   ["日時",new Date(Number(history.startedAt||message.ts||Date.now())).toLocaleString("ja-JP")],
+   ["通話時間",history.status==="completed"?Math.floor(Number(history.durationSeconds||0)/60)+"分"+(Number(history.durationSeconds||0)%60)+"秒":"—"],
+   ["参加者",String(Array.isArray(history.participants)?history.participants.length:0)+"人"]
+  ];
+  const list=h("div","call-history-detail-list");
+  for(const [label,value] of lines){const item=h("div","call-history-detail-item");item.append(h("small",null,label),h("b",null,value));list.appendChild(item)}
+  box.append(list,bx("閉じる","ghost",close));
+ },true)};
+ const redial=h("button","call-history-redial","もう一度通話");
+ redial.type="button";
+ redial.onclick=event=>{event.stopPropagation();if(!conv||String(conv.id)!==String(conversationId))return toast("このトークを開いてから再発信してください");startKuroCall(video?"video":"audio")};
+ actions.append(details,redial);card.append(head,meta,actions);
+ card.onclick=()=>details.click();
+ card.onkeydown=event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();details.click()}};
+ card.tabIndex=0;card.setAttribute("role","button");card.setAttribute("aria-label","通話履歴の詳細を表示");
+ const stamp=h("div","stamp");stamp.appendChild(h("span",null,tm(message.ts)));
+ row.append(card,stamp);
+ return row;
+}
+function renderChatMessageNode(m,conversationId,query=''){
+  if(m.callHistory)return renderCallHistoryMessageNode(m,conversationId);
+  if(m.systemEvent){const holder=h('div');return appendChatSystemEventRow(holder,m)}
+  const row=h('div','msg'+(m.mine?' me':''));row.dataset.messageId=String(m.id||'');
+  const stamp=h('div','stamp',null);stamp.appendChild(h('span',null,tm(m.ts)));
+  if(m.mine){
+    if(m.delivery==='sending')stamp.appendChild(h('small','msg-stamp-status','送信中…'));
+    else if(m.delivery==='failed'){
+      const retry=h('button','msg-stamp-status','送信失敗 · 再送信');retry.type='button';retry.onclick=event=>{event.stopPropagation();retryChatMessage(String(m.clientId||m.id))};stamp.appendChild(retry);
+    }else{
+      const read=m.readAt||m.read_at||m.status==='read';
+      if(conv&&conv.group&&Number(m.readTotal)>0){
+        const status=h('button','msg-stamp-status',(m.edited?'編集済み · ':'')+'既読 '+Number(m.readCount||0)+'/'+Number(m.readTotal||0));
+        const readers=Array.isArray(m.readBy)?m.readBy:[];
+        status.title=readers.map(person=>person.name||'ユーザー').join('、')||'まだ既読メンバーはいません';
+        status.type='button';
+        status.onclick=()=>dlg('既読メンバー',(box,close)=>{
+          const count=h('p','hint',readers.length+' / '+Number(m.readTotal||0)+'人が既読'),list=h('div','group-settings-members');
+          readers.forEach(person=>{const item=h('div','group-settings-member'),identity=h('div','group-settings-identity');item.appendChild(av(person.name||'ユーザー',38,person.avatar||''));identity.append(h('b',null,person.name||'ユーザー'));if(person.handle)identity.appendChild(h('small',null,'@'+person.handle));item.appendChild(identity);list.appendChild(item)});
+          if(!readers.length)list.appendChild(h('div','hint','まだ既読メンバーはいません'));
+          box.append(count,list,row(bx('閉じる','ghost',close)));
+        },true);
+        stamp.appendChild(status);
+      }else if(m.edited)stamp.appendChild(h('small','msg-stamp-status','編集済み'));else if(read)stamp.appendChild(h('small','msg-stamp-status','既読'));
+    }
+  }
+  const bubble=h('div','bubble');
+  if(m.pinned)bubble.appendChild(h('small','kuro-pinned-label','ピン留め'));
+  if(m.storyReply){const quote=h('div','msg-story-quote');quote.append(h('b',null,'ストーリーへの返信'),h('span',null,m.storyReply.text||'画像のストーリー'));bubble.appendChild(quote)}
+  if(m.replyTo){const quote=h('div','msg-reply-quote');quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');bubble.appendChild(quote)}
+  if(m.forwardedFrom){const forwarded=h('div','message-forwarded');forwarded.textContent='転送 · '+String(m.forwardedFrom.name||'メッセージ');bubble.appendChild(forwarded)}
+  if(m.text){const text=h('div');appendChatText(text,m.text,query);bubble.appendChild(text);appendUrlPreview(bubble,m.text)}
+  appendKuroStickerContent(bubble,m.sticker);
+  if(m.sticker&&m.sticker.id==="custom"&&!m.text&&!m.replyTo&&!m.storyReply&&!m.forwardedFrom&&!m.pinned&&!m.poll&&!m.event&&!(Array.isArray(m.media)&&m.media.length)&&!m.img)bubble.classList.add("sticker-only");
+  appendGroupInviteContent(bubble,m,conversationId);appendChatMedia(bubble,m);appendChatReactions(m,bubble,conversationId);
+  bubble.setAttribute('role','button');bubble.tabIndex=0;bubble.setAttribute('aria-label','メッセージメニューを開く');
+  bubble.onclick=event=>{event.stopPropagation();openChatMessageMenu(m,event)};
+  bubble.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();openChatMessageMenu(m,event)};
+  bubble.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openChatMessageMenu(m,event)}};
+  if(m.mine)row.append(stamp,bubble);
+  else row.append(av(m.name||conv&&conv.name||'ユーザー',36,m.avatar||m.avatar_url||(!conv?.group?conv?.avatar:'')),bubble,stamp);
+  return row;
+}
+function conversationMessagePreview(message){
+  const media=Array.isArray(message.media)?message.media:[];
+  const first=media[0],fallback=first?(first.type==='video'?'[動画]':first.type==='audio'?'[音声]':first.type==='file'?'[ファイル]':'[画像]'):(message.img?'[画像]':'メッセージ');
+  return String(message.text||'')||fallback;
+}
+function updateConversationPreview(conversationId,message,incrementUnread=false){
+  const key=String(conversationId),active=$('#view-chat').classList.contains('active')&&$('#view-chat').classList.contains('convopen')&&conv&&String(conv.id)===key;
+  const itemData=badgeConversationCache.find(item=>String(item.id)===key);
+  if(itemData){
+    itemData.last=conversationMessagePreview(message);itemData.ts=message.ts||Date.now();
+    if(incrementUnread&&!active)itemData.unread=(Number(itemData.unread)||0)+1;
+  }
+  const node=Array.from($('#convs').querySelectorAll('[data-conversation-id]')).find(el=>el.dataset.conversationId===key);
+  if(node){
+    const preview=node.querySelector('.t span');if(preview)preview.textContent=((itemData&&itemData.unread)?'● ':'')+conversationMessagePreview(message);
+    const stamp=node.querySelector('.r');
+    if(stamp){
+      stamp.textContent=tm(message.ts);
+      const unread=Number(itemData&&itemData.unread||0);
+      if(unread)stamp.appendChild(h('span','badge',unread>99?'99+':unread));
+    }
+    if(!$('#convq').value.trim()&&node.parentElement)node.parentElement.insertBefore(node,node.parentElement.firstChild);
+  }
+  if(badgeDataReady)updateLocalBadges();
+  else if(incrementUnread&&!active){const current=Number($('#navchat').textContent)||0;setBadge('#navchat',current+1)}
+}
+function appendRealtimeChatMessage(event){
+  const message=event.message,conversationId=String(event.conversationId||'');
+  if(!message||!message.id||!conversationId)return;
+  const senderId=String(message.senderId||message.sender_id||message.uid||message.authorId||'');
+  const isSystem=!!message.systemEvent;
+  const isMine=message.mine===true||String(ME&&ME.id||'')===senderId;
+  const m={
+    ...message,
+    uid:senderId||message.uid,
+    name:message.name||message.senderName||message.sender_name||'',
+    handle:message.handle||message.senderHandle||message.sender_handle||'',
+    avatar:message.avatar||message.avatar_url||message.senderAvatar||message.sender_avatar||'',
+    mine:isMine
+  };
+  const active=$('#view-chat').classList.contains('active')&&$('#view-chat').classList.contains('convopen')&&conv&&String(conv.id)===conversationId;
+  updateConversationPreview(conversationId,m,!active&&!isSystem&&!isMine);
+  if(!active)return;
+  const body=$('#chatbody'),existing=body.querySelector('[data-message-id="'+CSS.escape(String(m.id))+'"]');
+  if(existing){
+    if(m.delivery==='sent'||m.mine)existing.replaceWith(renderChatMessageNode(m,conversationId,$('#msgsearch').value.trim()));
+    return;
+  }
+  if(!body.querySelector('[data-message-id]'))body.replaceChildren();
+  const oldHeight=body.scrollHeight,oldTop=body.scrollTop,wasAtBottom=oldHeight-oldTop-body.clientHeight<90;
+  body.appendChild(renderChatMessageNode(m,conversationId,$('#msgsearch').value.trim()));
+  if(String(lastChatMessageKey)===conversationId){
+    const index=chatMessagesCache.findIndex(item=>String(item.id)===String(m.id));
+    if(index>=0)chatMessagesCache[index]={...chatMessagesCache[index],...m};
+    else chatMessagesCache.push(m);
+    chatMessagesCache.sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
+  }
+  if(wasAtBottom)bottom(body);else body.scrollTop=oldTop+(body.scrollHeight-oldHeight);
+  if(String(lastChatMessageKey)!==conversationId){lastChatMessageKey=conversationId;chatMessagesCache=[m]}
+  lastChatMessageSignature='';
+  void writeMobileChatCache('conversation',conversationId,chatMessagesCache,chatMessageNext);
+  if(!isMine){
+    const readScope={kind:conv&&conv.group?'group':'direct',id:conversationId};
+    scheduleChatReadReceipt(conversationId,m.ts||m.created_at);
+    scheduleChatNotificationAutoRead(readScope);
+  }
+}
+
+function normalizeCommunityMessage(message){
+  const senderId=String(message&& (message.senderId||message.sender_id||message.uid||message.authorId)||'');
+  const sender=C.mem.find(member=>String(member.id)===senderId);
+  return {
+    ...message,
+    uid:message.uid||senderId,
+    name:message.name||message.senderName||message.sender_name||(sender&&sender.name)||'ユーザー',
+    handle:message.handle||message.senderHandle||message.sender_handle||(sender&&sender.handle)||'',
+    avatar:message.avatar||message.avatar_url||message.senderAvatar||message.sender_avatar||(sender&&(sender.avatar||sender.avatar_url))||'',
+    communityRoleBadge:communityRoleBadgeData(sender||message)
+  };
+}
+function appendRealtimeCommunityMessage(event){
+  const message=event.message,channelId=String(event.channelId||'');
+  if(!message||!message.id||!channelId||!$('#view-community').classList.contains('active')||String(C.chid)!==channelId||$('#cq').value.trim())return;
+  const ch=C.chs.find(item=>String(item.id)===channelId);if(!ch)return;
+  const box=$('#cmsgs');
+  if(box.querySelector('[data-community-message-id="'+CSS.escape(String(message.id))+'"]'))return;
+  if(!box.querySelector('[data-community-message-id]'))box.replaceChildren();
+  const wasAtBottom=box.scrollHeight-box.scrollTop-box.clientHeight<90,oldHeight=box.scrollHeight,oldTop=box.scrollTop;
+  const senderId=String(message.senderId||message.sender_id||message.uid||message.authorId||'');
+  const incoming=normalizeCommunityMessage(message);
+  incoming.mine=String(ME&&ME.id||'')===senderId;
+  // WebSocketで届いた新着も即時に通知判定する（ポーリング待ちにしない）。
+  notifyCommunityMessageUpdates([incoming],cur(),ch,true);
+  box.appendChild(msgEl(incoming,ch));communityMessagesCache.push(incoming);communityLastMessageSignature='';
+  void writeMobileChatCache('community',String(C.cid)+':'+channelId,communityMessagesCache,communityMessageNext);
+  if(!incoming.mine){
+    const readScope={kind:'community',id:channelId,communityId:String(C.cid||'')};
+    scheduleCommunityReadReceipt(channelId,incoming.ts||incoming.created_at);
+    scheduleChatNotificationAutoRead(readScope);
+  }
+  if(wasAtBottom)bottom(box);else box.scrollTop=oldTop+(box.scrollHeight-oldHeight);
+}
+
+let kuroCall=null,kuroAgoraClient=null,kuroLocalAudio=null,kuroLocalVideo=null,kuroAgoraSdkPromise=null,kuroMicEnabled=true,kuroCameraEnabled=true,kuroCallMinimized=false,kuroCallUiState='';
+
+async function startKuroCallBackgroundService(){
+ const plugin=window.KuroCallBackground||window.Capacitor?.Plugins?.KuroCallBackground;
+ if(!plugin?.start)return false;
+ try{
+  await plugin.start({title:'KURO SNS 通話中',callId:String(kuroCall?.callId||'')});
+  return true;
+ }catch(error){
+  console.warn('Native background call service could not start:',error);
+  updateKuroCallStatus('バックグラウンド通話の準備に失敗しました。アプリを開いたままご利用ください。');
+  return false;
+ }
+}
+async function stopKuroCallBackgroundService(){
+ const plugin=window.KuroCallBackground||window.Capacitor?.Plugins?.KuroCallBackground;
+ if(!plugin?.stop)return;
+ try{await plugin.stop()}catch(error){console.warn('Native background call service stop failed:',error)}
+}
+
+let kuroCallAudioContext=null,kuroCallToneTimer=null,kuroCallToneTimeouts=[],kuroCallToneNodes=new Set();
+let kuroCallClockTimer=null,kuroCallClockMode='',kuroCallWaitStartedAt=0,kuroCallStartedAt=0;
+function unlockKuroCallAudio(){
+ const AudioContextClass=window.AudioContext||window.webkitAudioContext;if(!AudioContextClass)return null;
+ try{if(!kuroCallAudioContext)kuroCallAudioContext=new AudioContextClass();if(kuroCallAudioContext.state==='suspended')kuroCallAudioContext.resume().catch(()=>{});return kuroCallAudioContext}catch(error){console.warn('KURO call audio unavailable:',error);return null}
+}
+/* KURO SNS lazy feature: calls.playKuroCallTone */
+/* KURO SNS lazy feature: calls.clearKuroCallToneTimeouts */
+/* KURO SNS lazy feature: calls.stopKuroCallTone */
+/* KURO SNS lazy feature: calls.scheduleKuroCallNotes */
+/* KURO SNS lazy feature: calls.playKuroCallTonePattern */
+/* KURO SNS lazy feature: calls.startKuroCallTone */
+/* KURO SNS lazy feature: calls.playKuroCallCue */
+/* KURO SNS lazy feature: calls.formatKuroCallTime */
+/* KURO SNS lazy feature: calls.updateKuroCallClock */
+/* KURO SNS lazy feature: calls.startKuroCallClock */
+/* KURO SNS lazy feature: calls.markKuroCallConnected */
+document.addEventListener('pointerdown',unlockKuroCallAudio,{once:true,passive:true});
+
+/* KURO SNS lazy feature: calls.loadKuroAgoraSdk */
+/* KURO SNS lazy feature: calls.kuroCallPayload */
+/* KURO SNS lazy feature: calls.clearKuroCallPushNotification */
+/* KURO SNS lazy feature: calls.restoreKuroCallFromPush */
+
+/* KURO SNS lazy feature: calls.syncKuroCallMiniBar */
+/* KURO SNS lazy feature: calls.setKuroCallMinimized */
+/* KURO SNS lazy feature: calls.updateKuroCallStatus */
+/* KURO SNS lazy feature: calls.renderKuroCallUi */
+
+
+/* KURO SNS lazy feature: calls.getKuroCallRemoteProfile */
+/* KURO SNS lazy feature: calls.addKuroCallTile */
+/* KURO SNS lazy feature: calls.setKuroCallTileVideo */
+/* KURO SNS lazy feature: calls.updateKuroCallVisualMode */
+/* KURO SNS lazy feature: calls.syncKuroCallHeaderAvatar */
+/* KURO SNS lazy feature: calls.rememberKuroCallParticipant */
+
+/* KURO SNS lazy feature: calls.requestKuroCallToken */
+/* KURO SNS lazy feature: calls.joinKuroAgoraCall */
+/* KURO SNS lazy feature: calls.finishKuroCall */
+/* KURO SNS lazy feature: calls.startKuroCall */
+/* KURO SNS lazy feature: calls.answerKuroCall */
+/* KURO SNS lazy feature: calls.rejectKuroCall */
+/* KURO SNS lazy feature: calls.handleKuroCallSignal */
+$('#chatcallaudio')?.addEventListener('click',()=>startKuroCall('audio'));
+$('#chatcallvideo')?.addEventListener('click',()=>startKuroCall('video'));
+/* KURO SNS lazy feature: calls.setKuroCallControlLabel */
+/* KURO SNS lazy feature: calls.toggleKuroCallMic */
+/* KURO SNS lazy feature: calls.toggleKuroCallCamera */
+
+
+$('#kuroCallMinimize')?.addEventListener('click',()=>setKuroCallMinimized(true));
+$('#kuroCallMiniRestore')?.addEventListener('click',()=>setKuroCallMinimized(false));
+$('#kuroCallMiniMic')?.addEventListener('click',()=>toggleKuroCallMic());
+$('#kuroCallMiniCamera')?.addEventListener('click',()=>toggleKuroCallCamera());
+$('#kuroCallMiniEnd')?.addEventListener('click',()=>finishKuroCall(true));
+$('#kuroCallAccept')?.addEventListener('click',()=>answerKuroCall());
+$('#kuroCallReject')?.addEventListener('click',()=>rejectKuroCall());
+$('#kuroCallEnd')?.addEventListener('click',()=>finishKuroCall(true));
+$('#kuroCallMic')?.addEventListener('click',()=>toggleKuroCallMic());
+$('#kuroCallCamera')?.addEventListener('click',()=>toggleKuroCallCamera());
+
+(function enableKuroCallMiniDragging(){
+ const bar=$('#kuroCallMiniBar'),handle=$('#kuroCallMiniHead');
+ if(!bar||!handle||!window.matchMedia('(pointer:fine)').matches)return;
+ let drag=null;
+ handle.addEventListener('pointerdown',event=>{
+  if(event.button!==0||event.target.closest('button'))return;
+  const rect=bar.getBoundingClientRect();
+  drag={x:event.clientX,y:event.clientY,left:rect.left,top:rect.top};
+  try{handle.setPointerCapture(event.pointerId)}catch(_){}
+  event.preventDefault();
+ });
+ handle.addEventListener('pointermove',event=>{
+  if(!drag)return;
+  const maxLeft=Math.max(8,window.innerWidth-bar.offsetWidth-8);
+  const maxTop=Math.max(8,window.innerHeight-bar.offsetHeight-8);
+  const left=Math.min(maxLeft,Math.max(8,drag.left+event.clientX-drag.x));
+  const top=Math.min(maxTop,Math.max(8,drag.top+event.clientY-drag.y));
+  bar.style.left=left+'px';bar.style.top=top+'px';bar.style.right='auto';bar.style.bottom='auto';
+ });
+ const stop=()=>{drag=null};
+ handle.addEventListener('pointerup',stop);handle.addEventListener('pointercancel',stop);
+})();
+/* KURO SNS lazy feature: calls.syncKuroCallKeyboardOffset */
+if(window.visualViewport){
+ window.visualViewport.addEventListener('resize',syncKuroCallKeyboardOffset);
+ window.visualViewport.addEventListener('scroll',syncKuroCallKeyboardOffset);
+}
+window.addEventListener('resize',syncKuroCallKeyboardOffset);
+syncKuroCallKeyboardOffset();
+
+function applyRealtimeChatRead(event){
+  const conversationId=String(event&&event.conversationId||''),readerId=String(event&&event.readerId||'');
+  if(!conversationId||!readerId||readerId===String(ME&&ME.id||'')||String(lastChatMessageKey)!==conversationId)return;
+  const messageIds=new Set((Array.isArray(event.messageIds)?event.messageIds:[]).map(String).filter(Boolean));
+  if(!messageIds.size)return;
+  const isGroup=event.group===true,readAt=event.readAt||Date.now(),source=event.reader&&typeof event.reader==='object'?event.reader:{};
+  const reader={id:readerId,name:String(source.name||'ユーザー'),handle:String(source.handle||''),avatar:String(source.avatar||''),readAt};
+  const changed=[];
+  chatMessagesCache.forEach(message=>{
+    if(!message||!messageIds.has(String(message.id))||message.mine!==true)return;
+    if(isGroup){
+      const readers=Array.isArray(message.readBy)?message.readBy.slice():[];
+      const existingIndex=readers.findIndex(person=>String(person&&person.id||'')===readerId);
+      if(existingIndex>=0)readers[existingIndex]={...readers[existingIndex],...reader,readAt};
+      else readers.push(reader);
+      message.readBy=readers;
+      message.readCount=readers.length;
+      message.readAt=message.readAt||readAt;
+      message.read_at=message.read_at||readAt;
+    }else{
+      message.readAt=readAt;
+      message.read_at=readAt;
+      message.read=true;
+      message.status='read';
+    }
+    changed.push(message);
+  });
+  if(!changed.length)return;
+  lastChatMessageSignature='';
+  const active=$('#view-chat').classList.contains('active')&&$('#view-chat').classList.contains('convopen')&&conv&&String(conv.id)===conversationId;
+  if(active){
+    const body=$('#chatbody'),query=$('#msgsearch').value.trim();
+    changed.forEach(message=>{
+      const node=body.querySelector('[data-message-id="'+CSS.escape(String(message.id))+'"]');
+      if(node)node.replaceWith(renderChatMessageNode(message,conversationId,query));
+    });
+  }
+  if(typeof writeMobileChatCache==='function'){
+    Promise.resolve(writeMobileChatCache('conversation',conversationId,chatMessagesCache,chatMessageNext))
+      .catch(error=>console.warn('既読状態の端末キャッシュ保存に失敗しました',error));
+  }
+}
+
+const realtimeSeenEventIds=new Set();
+function handleRealtimeEvent(raw){
+  let event;try{event=JSON.parse(raw.data)}catch(error){console.warn('Realtime event parse failed',error);return}
+  if(!event||typeof event!=='object')return;
+  const eventId=String(event.eventId||'');
+  if(eventId){if(realtimeSeenEventIds.has(eventId))return;realtimeSeenEventIds.add(eventId);if(realtimeSeenEventIds.size>2048)realtimeSeenEventIds.delete(realtimeSeenEventIds.values().next().value)}
+  if(event.type==='pong'){eventsLastPongAt=Date.now();return}
+  if(event.type==='post')insertRealtimePost(event.post);
+  else if(event.type==='post_reply'||event.type==='post_comment'||event.type==='comment_reaction'){
+    if($('#view-thread').classList.contains('active')&&String(tid||'')===String(event.postId||''))loadThread({silent:true,preserveScroll:true});
+  }else if(event.type==='post_reaction')applyRealtimePostReaction(event);
+  else if(event.type==='notification'){
+    appendRealtimeNotification(event.notification);
+    
+  }else if(event.type==='read_receipt')applyRealtimeChatRead(event);
+  else if(event.type==='message')appendRealtimeChatMessage(event);
+  else if(event.type==='call_signal')handleKuroCallSignal(event);
+  else if(event.type==='group_invite'){
+    const button=$('#groupinvites');if(button)button.textContent='招待 ●';
+  }
+  else if(event.type==='group_pins'){
+    if(conv&&conv.group&&String(conv.id)===String(event.groupId))loadMsgs({silent:true}).catch(error=>console.warn('固定メッセージ更新失敗',error));
+  }
+  else if(event.type==='group_membership'){
+    loadConvs({preserveScroll:true}).catch(error=>console.warn('グループ一覧の更新に失敗しました',error));
+    const selectedGroupId=conv&&conv.group?String(conv.id):'';
+    if(selectedGroupId&&selectedGroupId===String(event.groupId)){
+      API.groupInfo(selectedGroupId).then(info=>{
+        if(!conv||String(conv.id)!==selectedGroupId)return;
+        conv={...conv,name:info.name||conv.name,avatar:info.avatar||'',description:info.description||'',muted:!!info.muted,members:Array.isArray(info.members)?info.members:conv.members||[],participants:info.participants||[]};
+        $('#chname').textContent=conv.name;$('#chav').replaceChildren(av(conv.name,44,conv.avatar));
+        syncChatHeader();
+        loadMsgs({silent:true}).catch(error=>console.warn('グループメッセージの更新に失敗しました',error));
+      }).catch(error=>{
+        if(conv&&String(conv.id)===selectedGroupId){
+          clearSelectedConversation();
+          $('#view-chat').classList.remove('convopen');
+        }
+      });
+    }
+  }else if(event.type==='group_removed'){
+    if(conv&&String(conv.id)===String(event.groupId)){clearSelectedConversation();$('#view-chat').classList.remove('convopen');toast('グループから削除されました')}
+    loadConvs({preserveScroll:true}).catch(error=>console.warn('グループ一覧の更新に失敗しました',error));
+  }else if(event.type==='community_message'){
+    appendRealtimeCommunityMessage(event);
+    const systemType=String(event.message&&event.message.systemEvent&&event.message.systemEvent.type||'');
+    if(String(C.cid||'')===String(event.communityId||'')&&['member_role_changed','role_updated','role_deleted','role_created','owner_transferred','member_removed','member_banned','member_left','member_joined','member_added'].includes(systemType)){
+      loadMembers({silent:true}).catch(error=>console.warn('コミュニティメンバー情報のイベント更新に失敗しました',error));
+    }
+  }
+}
+let es=null,eventsRetryTimer=null,eventsHeartbeatTimer=null,eventsLastPongAt=0,eventsRetryDelay=1000,eventsManuallyStopped=false;
+function scheduleEventsReconnect(){
+  if(eventsManuallyStopped||!REMOTE||!token||!ME||eventsRetryTimer)return;
+  eventsRetryTimer=setTimeout(()=>{eventsRetryTimer=null;startEvents()},eventsRetryDelay);
+  eventsRetryDelay=Math.min(eventsRetryDelay*2,30000);
+}
+function stopEvents(){
+  eventsManuallyStopped=true;clearTimeout(eventsRetryTimer);eventsRetryTimer=null;
+  if(eventsHeartbeatTimer){clearInterval(eventsHeartbeatTimer);eventsHeartbeatTimer=null}
+  const socket=es;es=null;if(socket){socket.onclose=null;try{socket.close()}catch(_){}}
+}
+let eventsStarting=false;
+async function startEvents(){
+  if(!REMOTE||es||eventsStarting||!token||!ME||eventsManuallyStopped)return;
+  if(eventsRetryTimer){clearTimeout(eventsRetryTimer);eventsRetryTimer=null;}
+  eventsStarting=true;
+  try{
+    // WebSocket接続前にSupabase SDKから最新セッションを取得し、期限切れトークンを使わない。
+    if(supabaseAuth){
+      const {data,error}=await supabaseAuth.auth.getSession();
+      if(error)throw error;
+      if(data&&data.session&&data.session.access_token)storeAuthSession(data.session);
+      else return;
+    }
+    if(!token||!ME||eventsManuallyStopped||es)return;
+    const socketBase=API_BASE.startsWith('https://')?'wss://'+API_BASE.slice(8):API_BASE.startsWith('http://')?'ws://'+API_BASE.slice(7):API_BASE;
+    const socket=new WebSocket(socketBase+'/realtime/user:'+encodeURIComponent(ME.id),['kuro-sns','bearer.'+token]);es=socket;
+    socket.onopen=()=>{
+      if(eventsRetryTimer){clearTimeout(eventsRetryTimer);eventsRetryTimer=null;}
+      eventsRetryDelay=1000;eventsLastPongAt=Date.now();
+      if(eventsHeartbeatTimer)clearInterval(eventsHeartbeatTimer);
+      eventsHeartbeatTimer=window.setInterval(()=>{
+        if(es!==socket||socket.readyState!==WebSocket.OPEN)return;
+        if(Date.now()-eventsLastPongAt>60000){try{socket.close()}catch(_){};return}
+        try{socket.send(JSON.stringify({type:'ping'}))}catch(_){try{socket.close()}catch(__){}}
+      },25000);
+      syncActiveData({force:true,reason:'realtime-connected'}).catch(error=>console.warn('Realtime reconnect sync failed:',error));
+    };
+    socket.onmessage=handleRealtimeEvent;
+    socket.onclose=()=>{
+      if(es===socket)es=null;
+      if(eventsHeartbeatTimer){clearInterval(eventsHeartbeatTimer);eventsHeartbeatTimer=null}
+      scheduleEventsReconnect();
+    };
+    socket.onerror=()=>{try{socket.close()}catch(_){}};
+  }catch(error){console.warn('Realtime connection failed',error);es=null;scheduleEventsReconnect()}
+  finally{eventsStarting=false}
+}
+function resumeRealtime(){
+  if(document.visibilityState==='hidden'||navigator.onLine===false)return;
+  if(realtimeConnected()){
+    if(eventsRetryTimer){clearTimeout(eventsRetryTimer);eventsRetryTimer=null;}
+    syncActiveData({reason:'realtime-connected'}).catch(error=>console.warn('Realtime resume catch-up failed:',error));
+    return;
+  }
+  if(!es||es.readyState===WebSocket.CLOSED){
+    if(eventsRetryTimer){clearTimeout(eventsRetryTimer);eventsRetryTimer=null;}
+    es=null;eventsRetryDelay=1000;startEvents();
+  }
+}
+addEventListener('online',resumeRealtime);
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible')resumeRealtime();
+});
+
+
+window.Kuro={refresh:refreshAll,get api(){return API},get me(){return ME},get remote(){return REMOTE},getDiagnostics:getKuroDiagnostics,openProfile:handle=>{viewHandle=handle===ME?.handle?null:handle;go('profile')},setReplyParent:id=>{replyParentId=id?String(id):null;const input=$('#rtext');if(input)input.placeholder=replyParentId?'この返信に返信しています':'返信を投稿'}};
+addEventListener('storage',e=>{if(e.key===KEY){invalidateDBCache();refreshAll()}});
+
+/* ---------- ホーム ---------- */
+const ta=$('#composer'),pb=$('#postbtn');let pimg='',pvideoFile=null,pvideoPreviewUrl='',feed={q:'',tag:'',cursor:null,tab:'latest'};
+const composeFab=$('#compose-fab'),composeModal=$('#compose-modal'),composeModalBody=$('#compose-modal-body');
+const composerElement=ta.closest('.composer'),composerHomeParent=composerElement.parentNode,composerHomeNextSibling=composerElement.nextSibling;
+let composeReturnFocus=null;
+/* KURO SNS lazy feature: home.openComposerModal */
+/* KURO SNS lazy feature: home.closeComposerModal */
+composeFab.addEventListener('click',openComposerModal);
+$('#compose-close').addEventListener('click',closeComposerModal);
+composeModal.addEventListener('click',event=>{if(event.target===composeModal)closeComposerModal()});
+/* KURO SNS lazy feature: home.upd */
+/* KURO SNS lazy feature: home.clearVideoAttachment */
+/* KURO SNS lazy feature: home.renderComposerVideoPreview */
+/* KURO SNS lazy feature: home.setImg */
+/* KURO SNS lazy feature: home.setVideoFile */
+ta.addEventListener('input',()=>{upd();scheduleHashtagSuggestions()});
+const hashtagSuggest=$('#hashtag-suggest');
+let hashtagSuggestItems=[],hashtagSuggestActive=0,hashtagSuggestToken=null,hashtagSuggestTimer=0,hashtagSuggestRequest=0;
+/* KURO SNS lazy feature: home.hideHashtagSuggestions */
+/* KURO SNS lazy feature: home.hashtagTokenAtCaret */
+const DEFAULT_HASHTAG_SUGGESTIONS=['ゲーム','日常','写真','音楽','雑談'];
+/* KURO SNS lazy feature: home.renderHashtagSuggestions */
+/* KURO SNS lazy feature: home.insertHashtagSuggestion */
+/* KURO SNS lazy feature: home.scheduleHashtagSuggestions */
+
+ta.addEventListener('keydown',e=>{
+ if(!hashtagSuggest.hidden&&hashtagSuggestItems.length&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
+  e.preventDefault();hashtagSuggestActive=(hashtagSuggestActive+(e.key==='ArrowDown'?1:-1)+hashtagSuggestItems.length)%hashtagSuggestItems.length;
+  [...hashtagSuggest.querySelectorAll('[role="option"]')].forEach((item,index)=>item.setAttribute('aria-selected',String(index===hashtagSuggestActive)));
+  return;
+ }
+ if(!hashtagSuggest.hidden&&e.key==='Enter'&&!e.ctrlKey&&!e.metaKey){
+  const item=hashtagSuggestItems[hashtagSuggestActive];if(item){e.preventDefault();insertHashtagSuggestion(item.tag);return}
+ }
+ if(e.key==='Escape'&&!hashtagSuggest.hidden){e.preventDefault();hideHashtagSuggestions();return}
+ if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();pb.click()}
+});
+document.addEventListener('click',event=>{if(!event.target.closest('.composer'))hideHashtagSuggestions()});
+$('#imgbtn').onclick=async()=>{try{const file=await pick();if(!file)return;if(!file.type.startsWith('image/'))throw new Error('画像ファイルを選択してください');setImg(await API.upload(file))}catch(error){toast(error.message||'画像を添付できませんでした')}};
+$('#videobtn').onclick=()=>{const input=$('#video-file');input.value='';input.onchange=()=>{const file=input.files&&input.files[0];if(!file)return;const mime=String(file.type||'').toLowerCase();if(!['video/mp4','video/webm','video/quicktime'].includes(mime)){toast('動画はMP4・WebM・MOVに対応しています');return}if(file.size>50*1024*1024){toast('動画は50MB以下にしてください');return}setVideoFile(file)};input.click()};
+pb.onclick=async()=>{
+  const text=ta.value.trim(),image=pimg,videoFile=pvideoFile;if(!text&&!image&&!videoFile)return;
+  pb.disabled=true;pb.textContent=videoFile?'動画をアップロード中…':'投稿中…';pb.setAttribute('aria-busy','true');
+  ta.disabled=true;$('#imgbtn').disabled=true;$('#videobtn').disabled=true;
+  try{
+    let media=[];if(videoFile){const uploaded=await API.uploadVideo(videoFile);media=[uploaded];pb.textContent='投稿を保存中…'}
+    const created=await API.createPost({text,img:image,media});
+    ta.value='';setImg('');clearVideoAttachment(false);renderComposerVideoPreview();toast('投稿しました');closeComposerModal();
+    if(created&&created.id)insertRealtimePost(created);else await loadFeed();
+    $('#feed').scrollTop=0;
+    loadTrends().catch(error=>console.warn('トレンド更新に失敗しました',error));
+  }catch(error){toast(error.message||'投稿できませんでした。入力内容は保持されています')}
+  finally{ta.disabled=false;$('#imgbtn').disabled=false;$('#videobtn').disabled=false;pb.removeAttribute('aria-busy');pb.textContent='投稿';upd()}
+};
+let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{const value=e.target.value.trim(),tag=value.startsWith('#')?normalizeSearchTag(value):'';feed.tag=tag;feed.q=tag?'':value;loadFeed();loadUsers()},250)});
+$('#advanced-search').onclick=()=>openFeatureModal('search');
+$('#more').onclick=()=>loadFeed(false);
+/* KURO SNS lazy feature: home.feedPostTimestamp */
+/* KURO SNS lazy feature: home.feedPostEngagement */
+/* KURO SNS lazy feature: home.sortFeedItems */
+/* KURO SNS lazy feature: home.feedEmptyMessage */
+const feedViewCache=new Map();
+let feedFollowingIds=new Set();
+/* KURO SNS lazy feature: home.feedCacheKey */
+/* KURO SNS lazy feature: home.renderCachedFeed */
+let feedRequestId=0,feedMoreBusy=false;
+/* KURO SNS lazy feature: home.loadFeed */
+
+
+/* KURO SNS lazy feature: home.refreshSavedCollectionControls */
+/* KURO SNS lazy feature: home.openSavedCollections */
+/* KURO SNS lazy feature: home.openPostCollectionDialog */
+/* ---------- ストーリー ---------- */
+let storyList=[], storyGroup=[], storyIndex=0,storyLoadRequestId=0,storySeenIds=new Set();
+/* KURO SNS lazy feature: home.storySeenStorageKey */
+/* KURO SNS lazy feature: home.storySeenKey */
+/* KURO SNS lazy feature: home.loadStorySeenIds */
+/* KURO SNS lazy feature: home.saveStorySeenIds */
+/* KURO SNS lazy feature: home.markStorySeen */
+/* KURO SNS lazy feature: home.loadStories */
+/* KURO SNS lazy feature: home.latestStoryItem */
+/* KURO SNS lazy feature: home.addStoryBubble */
+/* KURO SNS lazy feature: home.renderStories */
+/* KURO SNS lazy feature: home.openStoryComposer */
+/* KURO SNS lazy feature: home.openStoryGroup */
+/* KURO SNS lazy feature: home.renderStoryViewer */
+/* KURO SNS lazy feature: home.sendStoryReply */
+$('#storyreactions').onclick=async event=>{
+  const button=event.target.closest('button[data-emoji]'),story=storyGroup[storyIndex];
+  if(!button||!story||String(story.uid)===String(ME.id))return;
+  if(REMOTE){toast('ストーリーリアクションのAPI対応は後の工程で追加します');return}
+  button.disabled=true;
+  const replyDraft=$('#storyreplytext').value;
+  try{const updated=await API.reactStory(story.id,button.dataset.emoji);story.reactions=updated.reactions||{};renderStoryViewer();$('#storyreplytext').value=replyDraft}
+  catch(error){toast(error.message||'リアクションできませんでした')}
+  finally{button.disabled=false}
+};
+$('#storyreplysend').onclick=sendStoryReply;
+$('#storyreplytext').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendStoryReply()}});
+/* KURO SNS lazy feature: home.closeStoryViewer */
+$('#storyclose').onclick=closeStoryViewer;
+$('#storyviewer').addEventListener('click',e=>{
+  const expanded=$('#storycontent .story-caption.expanded');
+  if(expanded&&!e.target.closest('.story-caption')){expanded.classList.remove('expanded');expanded.setAttribute('aria-expanded','false');expanded.setAttribute('aria-label','ストーリーの文章を展開');return}
+  if(e.target===$('#storyviewer'))closeStoryViewer();
+});
+$('#storyviewer .story-stage').addEventListener('click',e=>{
+  const expanded=$('#storycontent .story-caption.expanded');
+  if(expanded&&!e.target.closest('.story-caption')){expanded.classList.remove('expanded');expanded.setAttribute('aria-expanded','false');expanded.setAttribute('aria-label','ストーリーの文章を展開')}
+});
+$('#storyprev').onclick=()=>{if(storyIndex>0){storyIndex--;renderStoryViewer()}};
+$('#storynext').onclick=()=>{if(storyIndex<storyGroup.length-1){storyIndex++;renderStoryViewer()}else closeStoryViewer()};
+$('#storydelete').onclick=async()=>{
+  const button=$('#storydelete'),s=storyGroup[storyIndex];
+  if(!s||String(s.uid)!==String(ME.id)||button.disabled)return;
+  button.disabled=true;
+  try{
+    if(!await ask('このストーリーを削除しますか？',false))return;
+    await API.deleteStory(s.id);
+    storyList=storyList.filter(x=>String(x.id)!==String(s.id));
+    storyGroup=storyGroup.filter(x=>String(x.id)!==String(s.id));
+    if(!storyGroup.length){closeStoryViewer()}else{storyIndex=Math.min(storyIndex,storyGroup.length-1);renderStoryViewer()}
+    renderStories();toast('ストーリーを削除しました');
+  }catch(error){toast(error.message||'ストーリーを削除できませんでした')}
+  finally{button.disabled=false}
+};
+
+let tid=null,lastView='home',viewHandle=null,replyParentId=null;
+let workspaceReturnView='home',workspaceNavRoute='home',workspacePageSequence=0;
+/* KURO SNS lazy feature: home.openPostEditor */
+/* KURO SNS lazy feature: home.openPostSafetyMenu */
+/* KURO SNS lazy feature: home.postMediaList */
+/* KURO SNS lazy feature: home.quotePreviewCard */
+/* KURO SNS lazy feature: home.openQuoteComposer */
+/* KURO SNS lazy feature: home.syncPostLikeState */
+/* KURO SNS lazy feature: home.syncPostRepostState */
+/* KURO SNS lazy feature: home.syncSavedPostState */
+/* KURO SNS lazy feature: home.postEl */
+/* KURO SNS lazy feature: home.openThread */
+
+/* KURO SNS lazy feature: home.openInlineThread */
+/* KURO SNS lazy feature: home.loadInlineThread */
+/* KURO SNS lazy feature: home.openUser */
+/* KURO SNS lazy feature: home.renderReplyBranches */
+let threadLoadRequestId=0;
+/* KURO SNS lazy feature: home.loadThread */
+$('#tback').onclick=()=>go(lastView);
+$('#rtext').addEventListener('input',e=>{$('#rbtn').disabled=!e.target.value.trim()});
+$('#rbtn').onclick=async()=>{const t=$('#rtext'),text=t.value.trim();if(!text||!tid)return;t.value='';$('#rbtn').disabled=true;const parent=replyParentId||tid;try{await API.createPost({text,parent});replyParentId=null;t.placeholder='返信を投稿';await loadThread()}finally{$('#rbtn').disabled=!t.value.trim()}};
+let savedCollectionFilter='';
+$$('#feedtabs button').forEach((b,i)=>{b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===0));b.tabIndex=i===0?0:-1;b.addEventListener('click',async()=>{$$('#feedtabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});feed.tab=['latest','popular','following','saved'][i];await refreshSavedCollectionControls();await loadFeed()})});
+$('#saved-collection-filter').addEventListener('change',()=>{savedCollectionFilter=$('#saved-collection-filter').value;loadFeed()});
+$('#saved-collections-manage').onclick=()=>openSavedCollections();
+const FEED_DENSITY_KEY='kuro-feed-density-v1';let compactFeed=false;
+try{compactFeed=localStorage.getItem(FEED_DENSITY_KEY)==='compact'}catch(_){}
+/* KURO SNS lazy feature: home.applyFeedDensity */
+$('#feed-density').onclick=()=>{compactFeed=!compactFeed;try{localStorage.setItem(FEED_DENSITY_KEY,compactFeed?'compact':'standard')}catch(_){}applyFeedDensity()};
+applyFeedDensity();
+let trendsRequestId=0,usersRequestId=0,discoverDataPromise=null;
+/* KURO SNS lazy feature: home.getDiscoverDataShared */
+/* KURO SNS lazy feature: home.loadTrends */
+/* KURO SNS lazy feature: home.loadUsers */
+
+let discoverMode='recommended',discoverSnapshot=null;
+const DISCOVER_PREFS_KEY='kuro-sns-discover-interests-v1';
+/* KURO SNS lazy feature: home.readDiscoverPrefs */
+/* KURO SNS lazy feature: home.writeDiscoverPrefs */
+/* KURO SNS lazy feature: home.getDiscoverData */
+/* KURO SNS lazy feature: home.saveDiscoverInterests */
+/* KURO SNS lazy feature: home.discoverCard */
+/* KURO SNS lazy feature: home.renderDiscover */
+let discoverRenderRequestId=0;
+/* KURO SNS lazy feature: home.loadDiscover */
+$('#discover-tabs').addEventListener('click',e=>{
+  const button=e.target.closest('button[data-discover-mode]');if(!button)return;
+  discoverMode=button.dataset.discoverMode;renderDiscover(discoverSnapshot||{users:[],interestOptions:[],selectedInterests:[]});
+});
+$('#discover-interest-reset').onclick=async()=>{await saveDiscoverInterests([]);await loadDiscover()};
+
+
+/* ---------- ダイアログ部品 ---------- */
+const fld=(t,el)=>{const l=h('label');l.append(t,el);return l};
+const inp=(v,max,ph)=>{const i=h('input');i.value=v||'';i.maxLength=max;if(ph)i.placeholder=ph;return i};
+const bx=(t,cls,fn)=>{const b=h('button','btn'+(cls?' '+cls:''),t);b.type='button';b.onclick=fn;return b};
+const row=(...k)=>{const d=h('div');d.style.cssText='display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end';d.append(...k);return d};
+const sec=t=>h('div','dsec',t);
+function openWorkspacePage(title,build){
+  const active=$('.view.active');
+  if(active&&active.id!=='view-workspace')workspaceReturnView=active.id.slice(5);
+  if(!workspaceReturnView)workspaceReturnView='home';
+  workspaceNavRoute=workspaceReturnView==='profile-edit'?'profile':workspaceReturnView==='thread'?(lastView||'home'):workspaceReturnView;
+  const pageId=++workspacePageSequence,returnView=workspaceReturnView;
+  const content=$('#workspace-content');
+  content.classList.remove('relationship-workspace');
+  $('#workspace-title').textContent=title;
+  $('#workspace-description').textContent='この画面で内容を確認・編集できます。';
+  content.replaceChildren();
+  go('workspace',true);
+  const close=()=>{
+    if(pageId!==workspacePageSequence)return;
+    workspacePageSequence++;
+    content.replaceChildren();
+    content.classList.remove('relationship-workspace');
+    go(returnView,true);
+  };
+  $('#workspace-back').onclick=close;
+  try{build(content,close)}
+  catch(error){close();throw error}
+}
+function dlg(title,build,wide,keepModal=false){
+  if(wide&&!keepModal){openWorkspacePage(title,build);return}
+  const m=$('#dlg'),b=$('#dbox');b.innerHTML='';b.style.width=wide?'min(520px,94vw)':'';b.appendChild(h('h2',null,title));build(b,()=>{m.hidden=true});m.hidden=false
+}
+$('#dlg').addEventListener('mousedown',e=>{if(e.target.id==='dlg')e.target.hidden=true});
+
+/* ---------- コミュニティ ---------- */
+let C={list:[],available:[],cid:null,chs:[],chid:null,mem:[],mq:''};
+let communityListRequestId=0,channelListRequestId=0,memberListRequestId=0,communityMessageRequestId=0,communitySearchRequestId=0,communitySendBusy=false;
+const cur=()=>C.list.find(x=>String(x.id)===String(C.cid));
+const isAdmin=c=>!!c&&(c.role==='owner'||c.role==='admin'||c.role==='moderator'||['manageChannels','manageMembers','moderateMessages'].some(permission=>typeof hasCommunityPermission==='function'&&hasCommunityPermission(c,permission)));
+const canManageCommunity=c=>!!c&&(c.role==='owner'||c.role==='admin');
+const RL={owner:'オーナー',admin:'管理者',moderator:'モデレーター',member:'メンバー'},RK={owner:4,admin:3,moderator:2,member:1};
+const communityRoleCache=new Map(),communityRoleSyncAt=new Map();
+const COMMUNITY_ROLE_FALLBACK_COLORS={owner:'#d97706',admin:'#dc2626',moderator:'#2563eb'};
+/* KURO SNS lazy feature: community.resolveCommunityRole */
+/* KURO SNS lazy feature: community.communityRoleBadgeData */
+/* KURO SNS lazy feature: community.hydrateCommunityMembers */
+/* KURO SNS lazy feature: community.appendCommunityRoleBadge */
+/* KURO SNS lazy feature: community.updateCommunityComposer */
+/* KURO SNS lazy feature: community.loadComms */
+/* KURO SNS lazy feature: community.renderRail */
+/* KURO SNS lazy feature: community.loadChs */
+/* KURO SNS lazy feature: community.loadMembers */
+/* KURO SNS lazy feature: community.renderMembers */
+$('#mq').addEventListener('input',e=>{C.mq=e.target.value.trim();renderMembers()});
+$('#mtoggle').setAttribute('aria-expanded','false');
+$('#mtoggle').onclick=()=>{const open=!$('#members').classList.contains('show');$('#members').classList.toggle('show',open);$('#mtoggle').setAttribute('aria-expanded',String(open))};
+$('#community-mobile-back').onclick=()=>{$('#view-community').classList.remove('mobile-channel-open');$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false')};
+$('#community-members-close').onclick=()=>{$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false')};
+
+let communityReplyTarget=null;
+/* KURO SNS lazy feature: community.clearCommunityReply */
+/* KURO SNS lazy feature: community.setCommunityReply */
+$('#communityreplycancel').onclick=clearCommunityReply;
+/* KURO SNS lazy feature: community.closeCommunityMessageMenu */
+/* KURO SNS lazy feature: community.openCommunityMessageMenu */
+document.addEventListener('click',event=>{const menu=$('#communitymessagemenu');if(menu&&!menu.hidden&&!menu.contains(event.target)&&!event.target.closest('.cm'))closeCommunityMessageMenu()});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')closeCommunityMessageMenu()});
+/* KURO SNS lazy feature: community.highlightCommunityMentions */
+/* KURO SNS lazy feature: community.jumpToCommunityMessage */
+/* KURO SNS lazy feature: community.appendCommunityReactions */
+/* KURO SNS lazy feature: community.appendCommunityMedia */
+/* KURO SNS lazy feature: community.appendCommunityPoll */
+/* KURO SNS lazy feature: community.appendCommunityEvent */
+/* KURO SNS lazy feature: community.msgEl */
+const communityMessageSeenIds=new Map();
+let communityMessageDisplayCount=100,communityMessageDisplayKey='',communityLastMessageKey='',communityLastMessageSignature='',communityMessagesCache=[],communityMessageNext=null,communityOlderBusy=false;
+/* KURO SNS lazy feature: community.communityMessageMentionsMe */
+/* KURO SNS lazy feature: community.notifyCommunityMessageUpdates */
+
+/* KURO SNS lazy feature: community.loadChMsgs */
+let cqt;$('#cq').addEventListener('input',()=>{clearTimeout(cqt);cqt=setTimeout(runSearch,300)});
+async function runSearch(){
+  const requestId=++communitySearchRequestId,q=$('#cq').value.trim(),community=cur(),box=$('#cmsgs');if(!community)return;if(!q)return loadChMsgs();
+  const communityId=community.id;box.innerHTML='';box.appendChild(h('div','hint','検索中…'));
+  try{const list=await API.searchComm(communityId,q);if(requestId!==communitySearchRequestId||String(C.cid)!==String(communityId)||$('#cq').value.trim()!==q)return;box.innerHTML='';box.appendChild(h('div','sect','「'+q+'」の検索結果 — '+list.length+'件'));
+    list.map(normalizeCommunityMessage).forEach(message=>{const b=h('button','cm sres'),w=h('div'),name=h('div','nm');b.type='button';w.style.cssText='flex:1;min-width:0';name.append(h('b',null,message.name),h('span',null,'#'+message.channel+' ・ '+ago(message.ts)));w.append(name,h('div','tx',message.text||'[画像]'));b.append(av(message.name,40,message.avatar),w);b.onclick=()=>{$('#cq').value='';C.chid=message.chid;loadChs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};box.appendChild(b)});
+    if(!list.length)box.appendChild(h('div','hint','見つかりませんでした'));
+  }catch(error){if(requestId===communitySearchRequestId&&String(C.cid)===String(communityId)){box.innerHTML='';box.appendChild(h('div','community-empty','検索できませんでした。'));toast(error.message||'検索に失敗しました')}}
+}
+async function openForwardDialog(message,source){
+  if(!message)return;
+  try{
+    const conversations=await API.convs(),communityResponse=await API.communities();
+    const communities=Array.isArray(communityResponse)?communityResponse:(communityResponse&&communityResponse.items||[]);
+    const targets=[];
+    (Array.isArray(conversations)?conversations:[]).forEach(conversation=>{
+      if(conversation&&conversation.id)targets.push({value:'chat:'+conversation.id,label:'トーク · '+(conversation.name||'チャット')});
+    });
+    for(const community of communities){
+      let channels=[];try{channels=await API.channels(community.id)}catch(error){console.warn('転送先チャンネルの取得に失敗',error);continue}
+      (channels||[]).forEach(channel=>targets.push({value:'channel:'+channel.id,label:'コミュニティ · '+community.name+' / #'+channel.name}));
+    }
+    if(!targets.length)return toast('転送できるチャット・チャンネルがありません');
+    dlg('メッセージを転送',(box,close)=>{
+      const select=h('select','tool-field');
+      targets.forEach(target=>{const option=h('option');option.value=target.value;option.textContent=target.label;select.appendChild(option)});
+      const preview=h('div','community-settings-note');
+      preview.textContent=String(message.text||message.event?.title||message.poll?.question||'メディア').slice(0,240);
+      const send=bx('転送する','',async()=>{
+        await runDialogAction(send,'転送中…',async()=>{
+          const media=Array.isArray(message.media)?message.media:(message.img?[{url:message.img,type:'image'}]:[]);
+          const text=String(message.text||message.event?.title||message.poll?.question||'');
+          const payload={text,media,forwardedFrom:{name:message.name||'メンバー',messageId:String(message.id||''),source:source||'message'}};
+          const [kind,idValue]=String(select.value||'').split(':');
+          if(kind==='chat')await API.sendMessage(idValue,payload);
+          else if(kind==='channel')await API.sendChMessage(idValue,payload);
+          close();
+          if(kind==='chat'&&conv&&String(conv.id)===String(idValue))await loadMsgs();
+          if(kind==='channel'&&String(C.chid)===String(idValue))await loadChMsgs();
+          toast('メッセージを転送しました');
+        });
+      });
+      box.append(fld('転送先',select),h('small','hint','本文と添付メディアを転送します。元の送信者名を表示します。'),preview,row(bx('キャンセル','ghost',close),send));
+    },true);
+  }catch(error){toast(error.message||'転送先を読み込めませんでした')}
+}
+const pendingCommunitySends=new Map();
+/* KURO SNS lazy feature: community.updateCommunityMessageCache */
+/* KURO SNS lazy feature: community.renderCommunityMessageUpdate */
+/* KURO SNS lazy feature: community.sendPendingCommunityMessage */
+/* KURO SNS lazy feature: community.retryCommunityMessage */
+/* KURO SNS lazy feature: community.cSend */
+$('#cinput').addEventListener('input',()=>{updateCommunityComposer();void updateKuroMentionPicker($('#cinput'))});
+$('#cinput').addEventListener('keydown',handleKuroMentionKeydown);
+$('#csticker').onclick=()=>{if(C.chid&&!communitySendBusy)openKuroStickerPicker(sticker=>cSend({sticker}))};
+$('#chsticker').onclick=()=>{if(conv)openKuroStickerPicker(sticker=>sendChat({sticker}))};
+sub('#cform',async()=>{const input=$('#cinput'),text=input.value.trim();if(!text||!C.chid||communitySendBusy)return;input.value='';closeKuroMentionPicker();updateCommunityComposer();const sent=await cSend({text});if(!sent){input.value=text;updateCommunityComposer()}});
+$('#cimg').onclick=()=>{
+  if(!C.chid||communitySendBusy)return;
+  const input=h('input');input.type='file';input.multiple=true;input.accept='image/*,video/mp4,video/webm,video/quicktime';input.style.display='none';document.body.appendChild(input);
+  input.onchange=async()=>{
+    const files=Array.from(input.files||[]).slice(0,6);if(!files.length){input.remove();return}
+    const attachments=[];
+    try{
+      for(const file of files){
+        const mime=String(file.type||'').toLowerCase();
+        if(!file.size||file.size>50*1024*1024)throw new Error('添付ファイルは1件50MB以下にしてください');
+        if(mime.startsWith('video/')){
+          const uploaded=await API.uploadVideo(file);attachments.push({...uploaded,name:file.name,mime});
+        }else if(mime.startsWith('image/')){
+          if(file.size>20*1024*1024)throw new Error('画像は1件20MB以下にしてください');
+          const url=await API.upload(file);attachments.push({url,type:'image',name:file.name,mime});
+        }else throw new Error('画像またはMP4・WebM・MOV動画を選択してください');
+      }
+      await cSend({media:attachments});toast(attachments.length+'件のメディアを送信しました');
+    }catch(error){toast(error.message||'メディアを送信できませんでした')}
+    finally{input.remove()}
+  };
+  input.click();
+};
+
+/* ---------- コミュニティの管理ダイアログ ---------- */
+/* KURO SNS lazy feature: community.openCommunityCreateTools */
+/* KURO SNS lazy feature: community.openCommunityAdminTools */
+/* KURO SNS lazy feature: community.runDialogAction */
+/* KURO SNS lazy feature: community.openJoinDlg */
+const COMMUNITY_SETTINGS_KEY='kuro-community-settings-v1';
+let communitySettingsMemory={};
+const COMMUNITY_PERMISSION_ITEMS=[
+  {id:'manageChannels',label:'チャンネルの作成・編集'},
+  {id:'manageMembers',label:'メンバーの管理'},
+  {id:'manageInvites',label:'招待コードの管理'},
+  {id:'moderateMessages',label:'メッセージの管理'},
+  {id:'sendMessages',label:'メッセージの送信'},
+  {id:'attachFiles',label:'画像・ファイルの添付'}
+];
+const COMMUNITY_ROLE_DEFAULTS={
+  admin:{manageChannels:true,manageMembers:true,manageInvites:true,moderateMessages:true,sendMessages:true,attachFiles:true},
+  moderator:{manageChannels:true,manageMembers:true,manageInvites:false,moderateMessages:true,sendMessages:true,attachFiles:true},
+  member:{manageChannels:false,manageMembers:false,manageInvites:false,moderateMessages:false,sendMessages:true,attachFiles:true}
+};
+/* KURO SNS lazy feature: community.readCommunitySettings */
+/* KURO SNS lazy feature: community.writeCommunitySettings */
+/* KURO SNS lazy feature: community.recordCommunityAudit */
+/* KURO SNS lazy feature: community.settingsHasCustomRoles */
+/* KURO SNS lazy feature: community.getCommunityCustomRoles */
+/* KURO SNS lazy feature: community.hasCommunityPermission */
+/* KURO SNS lazy feature: community.canManageChannels */
+/* KURO SNS lazy feature: community.openCommSettings */
+$('#cheadbtn').onclick=openCommSettings;
+/* KURO SNS lazy feature: community.openChSettings */
+/* KURO SNS lazy feature: community.openMember */
+
+/* ---------- 設定 ---------- */
+/* KURO SNS lazy feature: settings.loadSettingsPage */
+
+
+/* ---------- 画面別の管理機能 ---------- */
+/* KURO SNS lazy feature: settings.openFeatureModal */
+
+$('#draft-shortcut').onclick=()=>openFeatureModal('drafts');
+$('#schedule-shortcut').onclick=()=>openFeatureModal('scheduled');
+$('#poll-shortcut').onclick=()=>openFeatureModal('polls');
+$('#comm-events-shortcut').onclick=()=>openCommunityCreateTools();
+$('#comm-admin-features').onclick=()=>openCommunityAdminTools();
+$('#comm-pins').onclick=async()=>{
+  if(!C.chid)return;
+  try{
+    const response=await API.communityPins(C.chid),items=response&&response.items||[];
+    dlg('ピン留めされたメッセージ',(box,close)=>{
+      if(!items.length)box.appendChild(h('div','hint','固定されたメッセージはありません'));
+      items.forEach(item=>{
+        const button=h('button','community-pinned-row');button.type='button';
+        button.append(h('b',null,item.name||'メンバー'),h('small',null,String(item.text||'[メディア]').slice(0,100)));
+        button.onclick=()=>{close();jumpToCommunityMessage(item.id).catch(error=>toast(error.message||'メッセージを開けませんでした'))};
+        box.appendChild(button);
+      });
+      box.appendChild(row(bx('閉じる','ghost',close)));
+    },true);
+  }catch(error){toast(error.message||'固定メッセージを読み込めませんでした')}
+};
+$('#comm-notif-mute').onclick=async()=>{
+  const channel=C.chs.find(item=>String(item.id)===String(C.chid));if(!channel)return;
+  const next=!channel.muted;
+  try{await API.setChannelMuted(channel.id,next);channel.muted=next;updateCommunityNotificationButton($('#comm-notif-mute'),channel);toast(next?'このチャンネルの通知をOFFにしました':'このチャンネルの通知をONにしました')}
+  catch(error){toast(error.message||'通知設定を変更できませんでした')}
+};
+
+/* ---------- トーク ---------- */
+let conv=null,chatReplyTarget=null;
+const ephemeralChatReplies=new Map();
+/* KURO SNS lazy feature: chat.clearChatReply */
+/* KURO SNS lazy feature: chat.setChatReply */
+/* KURO SNS lazy feature: chat.chatEmptyState */
+/* KURO SNS lazy feature: chat.appendChatSystemEventRow */
+/* KURO SNS lazy feature: chat.setChatSelectionControls */
+/* KURO SNS lazy feature: chat.clearSelectedConversation */
+/* KURO SNS lazy feature: chat.buildGroupMemberPicker */
+$('#chatreplycancel').onclick=clearChatReply;
+/* KURO SNS lazy feature: chat.syncChatHeader */
+/* KURO SNS lazy feature: chat.updateConversationUnreadState */
+/* KURO SNS lazy feature: chat.selectConv */
+$('#chback').onclick=()=>$('#view-chat').classList.remove('convopen');
+let conversationListRequestId=0;
+/* KURO SNS lazy feature: chat.renderConversationList */
+/* KURO SNS lazy feature: chat.loadConvs */
+let kuroMentionPickerState=null,kuroMentionRequest=0;
+/* KURO SNS lazy feature: chat.closeKuroMentionPicker */
+/* KURO SNS lazy feature: chat.normalizeKuroMentionPeople */
+/* KURO SNS lazy feature: chat.loadKuroMentionPeople */
+/* KURO SNS lazy feature: chat.positionKuroMentionPicker */
+/* KURO SNS lazy feature: chat.chooseKuroMention */
+/* KURO SNS lazy feature: chat.renderKuroMentionPicker */
+/* KURO SNS lazy feature: chat.updateKuroMentionPicker */
+/* KURO SNS lazy feature: chat.handleKuroMentionKeydown */
+document.addEventListener('pointerdown',event=>{
+  const state=kuroMentionPickerState,picker=document.getElementById('kuro-mention-picker');
+  if(state&&event.target!==state.input&&!(picker&&picker.contains(event.target)))closeKuroMentionPicker();
+});
+window.addEventListener('resize',positionKuroMentionPicker);
+window.addEventListener('scroll',positionKuroMentionPicker,true);
+
+/* KURO SNS lazy feature: chat.appendChatText */
+
+const CHAT_REACTION_EMOJIS=['❤️','😂','😮','👍','🙏','🔥','👏','🥰','🎉','😢'];
+/* KURO SNS lazy feature: chat.appendUrlPreview */
+/* KURO SNS lazy feature: chat.appendChatMedia */
+/* KURO SNS lazy feature: chat.appendChatReactions */
+let chatMessageLoadId=0,chatMessageDisplayCount=100,lastChatMessageKey='',lastChatMessageSignature='',chatMessagesCache=[],chatMessageNext=null,chatOlderBusy=false;
+let activeChatMenuMessage=null;
+/* KURO SNS lazy feature: chat.closeChatMessageMenu */
+/* KURO SNS lazy feature: chat.openChatMessageMenu */
+document.addEventListener('click',event=>{const menu=$('#chatmessagemenu');if(menu&&!menu.hidden&&!menu.contains(event.target)&&!event.target.closest('.bubble'))closeChatMessageMenu()});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')closeChatMessageMenu()});
+/* KURO SNS lazy feature: chat.openChatMessageEditor */
+/* KURO SNS lazy feature: chat.loadMsgs */
+let conversationSearchTimer=null;$('#convq').addEventListener('input',()=>{clearTimeout(conversationSearchTimer);conversationSearchTimer=setTimeout(loadConvs,180)});
+$('#chatsearchtoggle').onclick=()=>{
+  const bar=$('#chatsearchbar'),open=bar.hidden;
+  bar.hidden=!open;
+  $('#chatsearchtoggle').setAttribute('aria-expanded',String(open));
+  if(open)$('#msgsearch').focus();
+  else{$('#msgsearch').value='';loadMsgs()}
+};
+let messageSearchTimer=null;$('#msgsearch').addEventListener('input',()=>{clearTimeout(messageSearchTimer);messageSearchTimer=setTimeout(loadMsgs,180)});
+$('#msgsearchclear').onclick=()=>{$('#msgsearch').value='';loadMsgs();$('#msgsearch').focus()};
+$('#chatmutebtn').onclick=async()=>{
+  if(!conv)return;
+  const next=!conv.muted;
+  try{
+    if(typeof API.setConvMuted!=='function')throw new Error('ミュート設定はこの接続では利用できません');
+    await API.setConvMuted(conv.id,next,!!conv.group);
+    conv.muted=next;syncChatHeader();await loadConvs();await badges();
+    toast(next?'このトークをミュートしました':'このトークのミュートを解除しました');
+  }catch(error){toast(error.message||'ミュート設定を変更できませんでした')}
+};
+const pendingChatSends=new Map();
+/* KURO SNS lazy feature: chat.createClientMessageId */
+/* KURO SNS lazy feature: chat.updateChatMessageCache */
+/* KURO SNS lazy feature: chat.renderChatMessageUpdate */
+/* KURO SNS lazy feature: chat.sendPendingChatMessage */
+/* KURO SNS lazy feature: chat.retryChatMessage */
+/* KURO SNS lazy feature: chat.sendChat */
+$('#newgroup').onclick=async()=>{
+  try{
+    const users=await API.users('');
+    dlg('グループチャットを作成',(box,close)=>{
+      const name=inp('',40,'グループ名（任意）'),picker=buildGroupMemberPicker(users);
+      let avatarUrl='';
+      const preview=h('div','group-avatar-preview');
+      const drawAvatar=()=>{preview.replaceChildren(av(name.value.trim()||'グループ',64,avatarUrl));};
+      name.addEventListener('input',drawAvatar);drawAvatar();
+      const chooseImage=bx('画像を設定','ghost',async()=>{
+        try{const uploaded=await pickUpload();if(uploaded){avatarUrl=uploaded;drawAvatar()}}
+        catch(error){toast(error.message||'グループ画像をアップロードできませんでした')}
+      });
+      const clearImage=bx('画像を削除','ghost',()=>{avatarUrl='';drawAvatar()});
+      const create=bx('作成','',async()=>{
+        const handles=picker.getHandles();if(!handles.length)return toast('参加メンバーを1人以上選んでください');
+        await runDialogAction(create,'作成中…',async()=>{
+          const group=await API.createGroupConv(name.value.trim(),handles,avatarUrl);
+          close();await loadConvs();await selectConv(group);
+          toast(REMOTE?'グループチャットを作成しました':'グループチャットを作成しました（この端末内のローカル保存です）');
+        });
+      });
+      box.append(fld('グループ名',name),sec('グループ画像'),preview,row(chooseImage,clearImage),fld('メンバー検索',picker.search),picker.count,sec('参加メンバー'),picker.container,row(bx('キャンセル','ghost',close),create));
+    },true);
+  }catch(error){toast(error.message||'グループチャットを作成できませんでした')}
+};
+$('#chatgroupinfo').onclick=async()=>{
+  if(!conv||!conv.group)return;
+  const current=conv;
+  try{
+    let info=current,infoUnavailable=false;
+    if(typeof API.groupInfo==='function'){
+      try{info=await API.groupInfo(current.id)}
+      catch(error){
+        if(!REMOTE)throw error;
+        info={...current,members:[]};infoUnavailable=true;
+        console.warn('グループのメンバー情報APIはまだ利用できません:',error);
+      }
+    }
+    let pinnedItems=[];
+    if(!infoUnavailable&&typeof API.groupPins==='function'){
+      try{const pinResponse=await API.groupPins(current.id);pinnedItems=Array.isArray(pinResponse.items)?pinResponse.items:[]}
+      catch(error){console.warn('固定メッセージを取得できませんでした',error)}
+    }
+    const canAttemptRename=true; // Every active group member can change the group name.
+    dlg('グループチャット設定',(box,close)=>{
+      const intro=h('p','hint','グループ名、参加メンバー、通知、退出をここから管理できます。参加メンバーは誰でも他のメンバーを追加・削除できます。');
+      const name=inp(info.name||current.name,40,'グループ名');
+      name.disabled=!canAttemptRename;
+      const description=h('textarea','tool-field');description.maxLength=160;description.rows=3;description.placeholder='このグループについて';description.value=info.description||'';
+      const nameSection=h('section','group-settings-section');
+      nameSection.append(sec('グループ名'),fld('グループ名',name));
+      let avatarUrl=String(info.avatar||current.avatar||''),avatarPreview=av(info.name||current.name,64,avatarUrl);
+      const drawGroupAvatar=()=>avatarPreview.replaceChildren(av(name.value.trim()||info.name||current.name,64,avatarUrl));
+      const avatarAction=bx('グループ画像を変更','ghost',async()=>{
+        try{const uploaded=await pickUpload();if(uploaded){avatarUrl=uploaded;drawGroupAvatar()}}
+        catch(error){toast(error.message||'グループ画像を変更できませんでした')}
+      });
+      const clearAvatar=bx('画像を削除','ghost',()=>{avatarUrl='';drawGroupAvatar()});
+      name.addEventListener('input',drawGroupAvatar);
+      nameSection.append(sec('グループ画像'),avatarPreview,row(avatarAction,clearAvatar),fld('グループの説明',description));
+      if(infoUnavailable)nameSection.appendChild(h('div','hint','設定APIに接続できません。再読み込みしてからお試しください。'));
+      else nameSection.appendChild(h('div','hint','グループ名は40文字以内、説明は160文字以内です。'));
+
+      const membersSection=h('section','group-settings-section group-members-panel');
+      const members=Array.isArray(info.members)?info.members:[];
+      const memberHeading=h('div','group-members-heading');
+      const memberTotal=h('span','group-members-total',members.length+'人');
+      memberHeading.append(sec('参加メンバー'),memberTotal);
+      const memberControls=h('div','group-members-controls');
+      const memberSearch=inp('',80,'名前またはユーザーIDで検索');
+      memberSearch.type='search';memberSearch.className='tool-field group-members-search';
+      memberSearch.setAttribute('aria-label','グループメンバーを検索');
+      const memberSearchLabel=fld('メンバーを検索',memberSearch);
+      memberSearchLabel.className='group-members-search-label';
+      const memberList=h('div','group-settings-members group-members-list');
+      const addEditor=h('div','group-members-add-editor');addEditor.hidden=true;
+      const memberInfoHint=infoUnavailable?h('div','hint','参加メンバー情報はAPIの更新後に表示されます。'):null;
+      const refreshGroupSettings=async message=>{
+        close();
+        await loadConvs();
+        if(conv&&String(conv.id)===String(current.id)){
+          try{
+            const latest=await API.groupInfo(current.id);
+            conv={...conv,name:latest.name||conv.name,participants:latest.participants||[]};
+            $('#chatgroupinfo').click();
+          }catch(error){console.warn('グループメンバー情報の再取得に失敗しました',error)}
+        }
+        if(message)toast(message);
+      };
+      let memberEditMode=false;
+      const paintGroupMembers=()=>{
+        memberList.replaceChildren();
+        const query=memberSearch.value.trim().toLocaleLowerCase();
+        const filtered=members.filter(member=>{
+          const searchable=((member.name||'')+' '+(member.handle||'')).toLocaleLowerCase();
+          return !query||searchable.includes(query);
+        });
+        if(!filtered.length){
+          memberList.appendChild(h('div','hint',members.length?'一致するメンバーがいません':'参加メンバー情報を取得できませんでした。'));
+          return;
+        }
+        filtered.forEach(member=>{
+          const item=h('div','group-settings-member group-member-row');
+          const identity=h('div','group-settings-identity'),right=h('div','group-settings-role group-member-actions');
+          item.appendChild(av(member.name||'ユーザー',44,member.avatar||''));
+          identity.append(h('b',null,member.name||'ユーザー'));
+          if(member.handle)identity.appendChild(h('small',null,'@'+member.handle));
+          const isMe=String(member.id)===String(ME&&ME.id);
+          right.appendChild(h('span','',isMe?'あなた':'メンバー'));
+          if(memberEditMode&&!isMe&&!infoUnavailable){
+            const remove=bx('削除','danger group-member-remove',async()=>{
+              if(!await ask((member.name||'このユーザー')+'をグループから削除しますか？',false))return;
+              await runDialogAction(remove,'削除中…',async()=>{
+                await API.removeGroupMember(current.id,member.id);
+                await refreshGroupSettings((member.name||'メンバー')+'をグループから削除しました');
+              });
+            });
+            right.appendChild(remove);
+          }
+          item.append(identity,right);
+          memberList.appendChild(item);
+        });
+      };
+      memberSearch.addEventListener('input',paintGroupMembers);
+      const editMembers=bx('編集','ghost',()=>{
+        memberEditMode=!memberEditMode;
+        editMembers.textContent=memberEditMode?'完了':'編集';
+        if(addMemberButton)addMemberButton.hidden=!memberEditMode;
+        paintGroupMembers();
+      });
+      let addMemberButton=null;
+      if(!infoUnavailable){
+        const add=bx('＋ 追加','',async()=>{
+          add.disabled=true;
+          try{
+            const users=await API.users('');
+            const existingIds=new Set(members.map(member=>String(member.id)));
+            const picker=buildGroupMemberPicker(users,new Set(),existingIds);
+            const note=h('textarea','tool-field');
+            note.maxLength=300;note.rows=2;note.placeholder='招待メッセージ（任意）';
+            const closeAdd=()=>{
+              addEditor.hidden=true;memberControls.hidden=false;memberSearchLabel.hidden=false;memberList.hidden=false;
+            };
+            const head=h('div','group-members-add-head');
+            head.append(h('strong','group-members-add-title','追加するメンバーを選択'),bx('戻る','ghost',closeAdd));
+            const help=h('p','group-members-add-help','フォロー中のユーザーから選択してください。複数人をまとめて選べます。');
+            const actions=h('div','group-members-add-actions');
+            const addSelected=bx('追加','',async()=>{
+              const userIds=[...new Set(picker.getSelected().map(user=>String(user&&user.id||'')).filter(Boolean))];
+              if(!userIds.length)return toast('メンバーを選択してください');
+              if(!await ask('選択した'+userIds.length+'人を、このグループに追加しますか？',false))return;
+              await runDialogAction(addSelected,'追加中…',async()=>{
+                const result=await API.addGroupMembers(current.id,userIds);
+                await refreshGroupSettings((result.added||[]).length+'人のメンバーを追加しました');
+              });
+            });
+            const inviteSelected=bx('招待','ghost',async()=>{
+              const handles=picker.getHandles();
+              if(!handles.length)return toast('招待するメンバーを選択してください');
+              if(!await ask('選択した'+handles.length+'人に、グループ招待をDMで送信しますか？',false))return;
+              await runDialogAction(inviteSelected,'招待中…',async()=>{
+                const result=await API.inviteGroupMembers(current.id,handles,note.value.trim());sendKuroPushNotificationsFromResponse(result);
+                const count=(result.invited||[]).length;
+                const skipped=(result.alreadyMember||[]).length+(result.alreadyInvited||[]).length+(result.notFollowing||[]).length;
+                await refreshGroupSettings(count+'人にDMで招待を送りました'+(skipped?'（'+skipped+'人は対象外または招待済み）':''));
+              });
+            });
+            addSelected.disabled=true;inviteSelected.disabled=true;
+            picker.onChange(chosen=>{
+              const hasSelection=chosen.length>0;
+              addSelected.disabled=!hasSelection;inviteSelected.disabled=!hasSelection;
+              addSelected.textContent='追加（'+chosen.length+'人）';
+              inviteSelected.textContent='招待（'+chosen.length+'人）';
+            });
+            actions.append(addSelected,inviteSelected);
+            addEditor.replaceChildren(head,help,fld('ユーザーを検索',picker.search),picker.count,picker.container,picker.selectedPreview,fld('招待メッセージ（任意）',note),actions);
+            memberControls.hidden=true;memberSearchLabel.hidden=true;memberList.hidden=true;addEditor.hidden=false;
+            picker.search.focus();
+          }catch(error){toast(error.message||'追加できるメンバーを読み込めませんでした')}
+          finally{add.disabled=false}
+        });
+        addMemberButton=add;
+        addMemberButton.hidden=true;
+        memberControls.append(editMembers,addMemberButton);
+        // メンバー編集を開始したときだけ追加操作を表示する。
+      }else{
+        editMembers.disabled=true;
+      }
+      const memberActionHint=infoUnavailable
+        ?h('div','hint','メンバー管理APIに接続できないため、追加・削除は現在利用できません。')
+        :h('div','hint','追加はすぐに参加、招待は相手が承認してから参加となります。');
+      paintGroupMembers();
+      membersSection.appendChild(memberHeading);
+      if(memberInfoHint)membersSection.appendChild(memberInfoHint);
+      membersSection.append(memberControls,memberSearchLabel,memberList,memberActionHint,addEditor);
+      const pinsSection=h('section','group-settings-section');
+      pinsSection.append(sec('固定メッセージ'));
+      if(pinnedItems.length){
+        pinnedItems.forEach(pin=>{
+          const item=h('div','group-settings-member'),identity=h('div','group-settings-identity'),right=h('div','group-settings-role');
+          identity.append(h('b',null,pin.text||'画像メッセージ'),h('small',null,(pin.name||'ユーザー')+' · '+tm(pin.messageCreatedAt)));
+          const removePin=bx('解除','ghost',async()=>runDialogAction(removePin,'解除中…',async()=>{
+            await API.unpinGroupMessage(current.id,pin.id);
+            await refreshGroupSettings('固定メッセージを解除しました');
+          }));
+          right.appendChild(removePin);item.append(identity,right);pinsSection.appendChild(item);
+        });
+      }else pinsSection.appendChild(h('div','hint','固定されているメッセージはありません。メッセージを選んで「ピン留め」できます。'));
+      const notificationSection=h('section','group-settings-section');
+      notificationSection.append(sec('通知設定'));
+      const notificationRow=h('div','group-settings-notification');
+      const notificationText=h('div','group-settings-notification-text');
+      notificationText.append(h('b',null,'このグループの通知'),h('small',null,'ミュートすると、このトークの通知表示を停止します。'));
+      const mute=bx(current.muted?'ミュート解除':'ミュート','ghost',async()=>{
+        const next=!current.muted;
+        mute.disabled=true;
+        try{
+          await API.setConvMuted(current.id,next,true);
+          current.muted=next;
+          if(conv&&String(conv.id)===String(current.id))conv.muted=next;
+          mute.textContent=next?'ミュート解除':'ミュート';
+          $('#chatmutebtn').textContent=next?'ミュート中':'ミュート';
+          $('#chatmutebtn').setAttribute('aria-pressed',String(next));
+          await loadConvs({preserveScroll:true});
+          toast(next?'グループをミュートしました':'グループのミュートを解除しました');
+        }catch(error){toast(error.message||'通知設定を変更できませんでした')}
+        finally{mute.disabled=false}
+      });
+      notificationRow.append(notificationText,mute);
+      notificationSection.appendChild(notificationRow);
+
+      const dangerSection=h('section','group-settings-section group-settings-danger');
+      dangerSection.append(sec('グループから退出'));
+      dangerSection.appendChild(h('p','hint','退出すると、このグループのメッセージを閲覧できなくなります。'));
+      const leave=bx('グループから退出','danger',async()=>runDialogAction(leave,'退出中…',async()=>{
+        if(!await ask('このグループから退出しますか？退出すると、このグループのメッセージを閲覧できなくなります。',false))return;
+        await API.leaveGroupConv(current.id);
+        close();clearSelectedConversation();$('#view-chat').classList.remove('convopen');await loadConvs();toast('グループから退出しました');
+      }));
+      dangerSection.appendChild(leave);
+
+      const actions=[];
+      if(canAttemptRename){
+        const save=bx('変更を保存','',async()=>{
+          if(!name.value.trim())return toast('グループ名を入力してください');
+          if(name.value.trim()===(info.name||current.name)&&description.value.trim()===(info.description||'')&&avatarUrl===(info.avatar||current.avatar||''))return toast('変更はありません');
+          await runDialogAction(save,'保存中…',async()=>{
+            const patch={name:name.value.trim(),description:description.value.trim(),avatarUrl};
+            const result=await API.updateGroupConv(current.id,patch);
+            const updated={...current,name:patch.name,description:patch.description,avatar:result.avatar||avatarUrl};
+            conv=updated;info.name=updated.name;info.description=updated.description;info.avatar=updated.avatar;
+            $('#chname').textContent=updated.name;$('#chav').replaceChildren(av(updated.name,44,updated.avatar));
+            await loadConvs();syncChatHeader();toast('グループ情報を更新しました');
+            save.disabled=true;
+          });
+        });
+        actions.push(save);
+      }
+      box.append(intro,nameSection,membersSection,pinsSection,notificationSection,dangerSection);
+      if(actions.length)box.appendChild(row(...actions));
+    },true);
+  }catch(error){toast(error.message||'グループ設定を読み込めませんでした')}
+};
+$('#groupinvites').onclick=async()=>{
+  const button=$('#groupinvites');button.disabled=true;
+  try{
+    const response=await API.groupInvites(),invites=Array.isArray(response.items)?response.items:[];
+    dlg('グループへの招待',(box,close)=>{
+      if(!invites.length)box.appendChild(h('div','hint','新しいグループ招待はありません。'));
+      invites.forEach(invite=>{
+        const card=h('section','group-settings-section'),identity=h('div','group-settings-member');
+        identity.appendChild(av(invite.groupName||'グループ',44,invite.groupAvatar||''));
+        const details=h('div','group-settings-identity');details.append(h('b',null,invite.groupName||'グループ'),h('small',null,(invite.inviterName||'ユーザー')+' さんからの招待'));
+        identity.appendChild(details);card.appendChild(identity);
+        const accept=bx('参加する','',async()=>runDialogAction(accept,'参加中…',async()=>{
+          await API.respondGroupInvite(invite.id,'accept');close();await loadConvs();toast('グループに参加しました');
+          const conversations=await API.convs(),group=conversations.find(item=>String(item.id)===String(invite.groupId));if(group)await selectConv(group);
+        }));
+        const decline=bx('辞退','ghost',async()=>runDialogAction(decline,'処理中…',async()=>{
+          await API.respondGroupInvite(invite.id,'decline');close();toast('招待を辞退しました');
+        }));
+        card.appendChild(row(accept,decline));box.appendChild(card);
+      });
+    },true);
+    button.textContent='招待'+(invites.length?' ('+invites.length+')':'');
+  }catch(error){toast(error.message||'招待を読み込めませんでした')}
+  finally{button.disabled=false}
+};
+$('#newconv').onclick=async()=>{
+  const hd=await ask('相手のID(@は不要)');if(!hd)return;
+  try{const c=await API.createConv(hd);if(!REMOTE)toast('ローカルモードのため、相手には届きません');selectConv(c)}
+  catch(error){toast(error.message||'トークを開始できませんでした')}
+};
+$('#msg').addEventListener('input',()=>void updateKuroMentionPicker($('#msg')));
+$('#msg').addEventListener('keydown',handleKuroMentionKeydown);
+sub('#chatform',async()=>{
+  const input=$('#msg'),text=input.value.trim();if(!text||!conv)return;
+  input.value='';closeKuroMentionPicker();
+  try{await sendChat({text})}catch(error){input.value=text;toast(error.message||'送信できませんでした')}
+});
+$('#chimg').onclick=()=>{
+  if(!conv)return;
+  const input=$('#chat-attachment');input.value='';
+  input.onchange=async()=>{
+    const files=Array.from(input.files||[]).slice(0,6);if(!files.length)return;
+    const attachments=[];
+    try{
+      for(const file of files){
+        const mime=String(file.type||'').toLowerCase();
+        if(!file.size||file.size>50*1024*1024)throw new Error('添付ファイルは1件50MB以下にしてください');
+        if(mime.startsWith('video/')){
+          const uploaded=await API.uploadVideo(file);
+          attachments.push({...uploaded,name:file.name,mime});
+        }else{
+          if(file.size>20*1024*1024)throw new Error('画像・音声・文書は1件20MB以下にしてください');
+          const url=await API.upload(file);
+          const type=mime.startsWith('image/')?'image':mime.startsWith('audio/')?'audio':'file';
+          attachments.push({url,type,name:file.name,mime});
+        }
+      }
+      await sendChat({media:attachments});
+      toast(attachments.length+'件のファイルを送信しました');
+    }catch(error){toast(error.message||'添付ファイルを送信できませんでした')}
+    finally{input.value=''}
+  };
+  input.click();
+};
+
+/* ---------- 通知 ---------- */
+
+/* KURO SNS lazy feature: notifications.refreshFollowingFeedAfterFollowChange */
+/* KURO SNS lazy feature: notifications.followAndPush */
+/* KURO SNS lazy feature: notifications.kuroPushAccessToken */
+const KURO_PUSH_FUNCTION_ENDPOINT=SUPABASE_PROXY_BASE+'/functions/v1/send-chat-push';
+const KURO_PUSH_SUBSCRIPTIONS_ENDPOINT=SUPABASE_PROXY_BASE+'/rest/v1/push_subscriptions';
+async function kuroPushPublicKey(){
+  const response=await fetch(KURO_PUSH_FUNCTION_ENDPOINT,{
+    method:'GET',credentials:'omit',cache:'no-store',
+    headers:{'Accept':'application/json','apikey':String(KURO_CONFIG.supabaseAnonKey||'')}
+  });
+  const raw=await response.text();
+  let data={};try{data=raw?JSON.parse(raw):{}}catch(_){}
+  if(!response.ok||!data.publicKey){
+    throw new Error(data.message||data.error&&data.error.message||'通知APIの公開鍵を取得できませんでした（HTTP '+response.status+'）。');
+  }
+  return String(data.publicKey);
+}
+/* KURO SNS lazy feature: notifications.kuroPushSubscriptionRequest */
+// 変更: 呼び出しだけあって未定義だったため追加。サーバー応答に含まれるプッシュ通知指示を送る。
+// 通知の失敗で送信自体を失敗扱いにしないよう、例外は投げない。
+/* KURO SNS lazy feature: notifications.sendKuroPushNotificationsFromResponse */
+// 変更: 英語の生エラー文をそのまま出さず、日本語の案内にする
+/* KURO SNS lazy feature: notifications.sendFailureToastMessage */
+/* KURO SNS lazy feature: notifications.sendKuroPushEvent */
+/* KURO SNS lazy feature: notifications.kuroPushDecodeKey */
+function kuroPushSubscriptionUsesPublicKey(subscription,publicKey){
+  try{
+    const actualValue=subscription&&subscription.options&&subscription.options.applicationServerKey;
+    if(!actualValue)return true;
+    const actual=new Uint8Array(actualValue);
+    const expected=kuroPushDecodeKey(publicKey);
+    if(actual.length!==expected.length)return false;
+    for(let index=0;index<expected.length;index++)if(actual[index]!==expected[index])return false;
+    return true;
+  }catch(_){return false}
+}
+async function refreshKuroPushStatus(){
+  const status=$('#kuro-push-status'),enable=$('#kuro-push-enable'),test=$('#kuro-push-test'),disable=$('#kuro-push-disable'),settingsEnable=$('#settings-push-enable'),settingsStatus=$('#settings-push-status');
+  if(!status||!enable||!test||!disable)return;
+  const notificationSupported='Notification'in window;
+  const permission=notificationSupported?Notification.permission:'default';
+  const supported=!!(REMOTE&&supabaseAuth&&'serviceWorker'in navigator&&'PushManager'in window&&notificationSupported);
+  enable.disabled=!supported;
+  if(settingsEnable)settingsEnable.disabled=!supported;
+  enable.style.setProperty('display','','important');
+  if(settingsEnable)settingsEnable.style.setProperty('display','','important');
+  if(!supported){
+    status.textContent='この環境ではプッシュ通知を利用できません。';
+    if(settingsStatus)settingsStatus.textContent='この環境では利用できません。';
+    test.disabled=true;disable.disabled=true;return;
+  }
+  if(permission==='denied'){
+    status.textContent='通知がブロックされています。ブラウザのサイト設定から許可してください。';
+    if(settingsStatus)settingsStatus.textContent='ブラウザのサイト設定で通知を許可してください。';
+    if(settingsEnable){settingsEnable.disabled=true;settingsEnable.textContent='ブラウザ設定で通知を許可してください'}
+    test.disabled=true;disable.disabled=true;return;
+  }
+  try{
+    const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'});
+    await navigator.serviceWorker.ready;
+    const subscription=registration&&registration.pushManager?await registration.pushManager.getSubscription():null;
+    let keyMatches=true;
+    if(subscription){
+      try{keyMatches=kuroPushSubscriptionUsesPublicKey(subscription,await kuroPushPublicKey())}
+      catch(_){keyMatches=false}
+    }
+    const needsReregistration=!!subscription&&!keyMatches;
+    const isPushEnabled=!!subscription&&keyMatches;
+    status.textContent=needsReregistration?'通知キーが更新されています。再登録してください。':(subscription?'この端末のチャット・通話通知は有効です':'この端末のプッシュ通知は無効です');
+    enable.style.setProperty('display',isPushEnabled?'none':'','important');
+    enable.textContent=needsReregistration?'通知を再登録':'プッシュ通知を有効にする';
+    test.style.setProperty('display',subscription?'':'none','important');
+    disable.style.setProperty('display',subscription?'':'none','important');
+    if(settingsStatus)settingsStatus.textContent=needsReregistration?'通知キーが更新されています。再登録が必要です。':(subscription?'この端末ではチャット・通話通知がオンです':(permission==='granted'?'通知は許可済みです。端末登録を確認してください':'この端末では通知がオフです'));
+    if(settingsEnable){
+      settingsEnable.style.setProperty('display',isPushEnabled?'none':'','important');
+      settingsEnable.disabled=false;
+      settingsEnable.textContent=needsReregistration?'通知を再登録':'プッシュ通知をオンにする';
+    }
+    test.disabled=!isPushEnabled;
+    disable.disabled=!subscription;
+  }catch(error){
+    const granted=notificationSupported&&Notification.permission==='granted';
+    enable.style.setProperty('display','','important');
+    if(settingsEnable)settingsEnable.style.setProperty('display','','important');
+    status.textContent='通知状態を確認できませんでした。';
+    if(settingsStatus)settingsStatus.textContent=granted?'通知は許可済みです。端末登録を確認してください':'通知状態を確認できませんでした。';
+    test.disabled=true;disable.disabled=true;
+    console.warn('KURO push status check failed:',error);
+  }
+}
+/* KURO SNS lazy feature: notifications.enableKuroPush */
+/* KURO SNS lazy feature: notifications.disableKuroPush */
+/* KURO SNS lazy feature: notifications.testKuroPush */
+$('#kuro-push-enable')?.addEventListener('click',enableKuroPush);
+$('#settings-push-enable')?.addEventListener('click',enableKuroPush);
+$('#kuro-push-disable')?.addEventListener('click',disableKuroPush);
+$('#kuro-push-test')?.addEventListener('click',testKuroPush);
+
+let notificationFilter='all';
+const NOTIFICATION_FILTERS=[
+  ['all','すべて'],['unread','未読'],['follow','フォロー'],['mention','メンション'],['reply','返信'],['like','いいね'],['dm','DM'],['community','コミュニティ']
+];
+/* KURO SNS lazy feature: notifications.getNotificationKind */
+/* KURO SNS lazy feature: notifications.markNotificationRead */
+const chatNotificationReadJobs=new Map();
+const chatNotificationReadTimers=new Map();
+let chatNotificationSnapshotAt=0;
+/* KURO SNS lazy feature: notifications.chatNotificationDetails */
+/* KURO SNS lazy feature: notifications.notificationHasScopeId */
+/* KURO SNS lazy feature: notifications.notificationBelongsToChat */
+/* KURO SNS lazy feature: notifications.markChatNotificationsRead */
+/* KURO SNS lazy feature: notifications.scheduleChatNotificationAutoRead */
+let chatReadReceiptTimers=new Map(),communityReadReceiptTimers=new Map();
+/* KURO SNS lazy feature: notifications.scheduleChatReadReceipt */
+/* KURO SNS lazy feature: notifications.scheduleCommunityReadReceipt */
+let notificationLoadRequestId=0;
+let notificationItemsById=new Map();
+/* KURO SNS lazy feature: notifications.loadNotifs */
+/* KURO SNS lazy feature: notifications.openNotificationConversation */
+const notificationListElement=$('#nlist');
+notificationListElement.addEventListener('click',event=>{
+  const target=event.target instanceof Element?event.target:null;
+  if(!target)return;
+  const readButton=target.closest('button[data-notification-read]');
+  if(readButton&&notificationListElement.contains(readButton)){
+    event.preventDefault();
+    event.stopPropagation();
+    const item=notificationItemsById.get(String(readButton.dataset.notificationRead||''));
+    if(item)void markNotificationRead(item,readButton);
+    return;
+  }
+  const main=target.closest('.notif-main[data-notification-open]');
+  if(!main||!notificationListElement.contains(main))return;
+  const item=notificationItemsById.get(String(main.dataset.notificationOpen||''));
+  if(!item)return;
+  void (async()=>{
+    const readOk=await markNotificationRead(item);
+    if(item.conversationId){await openNotificationConversation(item);return;}
+    if(item.postId)openThread(item.postId);
+    else if(item.actorHandle)openUser(item.actorHandle);
+    else if(item.handle)openUser(item.handle);
+    return readOk;
+  })().catch(error=>{
+    console.error('通知を開けませんでした',error);
+    toast(error.message||'通知を開けませんでした');
+  });
+});
+$('#readall').onclick=async()=>{
+  try{await API.readNotifs();await Promise.all([loadNotifs(),badges(true)]);toast('すべての通知を既読にしました')}
+  catch(error){toast(error.message||'通知を既読にできませんでした')}
+};
+
+
+/* ---------- プロフィール ---------- */
+/* KURO SNS lazy feature: profile.showRelationships */
+let ptab=0;
+function paintMe(){
+  $('#navav').replaceChildren(av(ME.name,44,ME.avatar));$('#myav').replaceChildren(av(ME.name,48,ME.avatar));
+  $('#navname').textContent=ME.name;$('#navid').textContent='@'+ME.handle;
+}
+
+const PROFILE_EXTERNAL_ACCOUNT_TABLE='account_external_accounts';
+const PROFILE_EXTERNAL_ACCOUNT_LIMIT=30;
+const PROFILE_EXTERNAL_CATEGORY_ICONS={game:'🎮',social:'💬',streaming:'📺',other:'🔗'};
+const PROFILE_EXTERNAL_CATEGORY_LABELS={game:'ゲーム',social:'SNS・ソーシャル',streaming:'配信',other:'その他'};
+/* KURO SNS lazy feature: profile.safeProfileExternalUrl */
+/* KURO SNS lazy feature: profile.renderPublicProfileExternalAccounts */
+/* KURO SNS lazy feature: profile.mountProfileExternalAccountManager */
+/* KURO SNS lazy feature: profile.loadPublicExternalAccounts */
+let profileLoadId=0;
+/* KURO SNS lazy feature: profile.loadProfile */
+$$('#ptabs button').forEach((b,i)=>b.addEventListener('click',()=>{$$('#ptabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});ptab=i;$('#pbody').style.display=i===0?'':'none';$('#grid').style.display=i===1?'':'none';$('#profile-lists').style.display=i===2?'':'none'}));
+let eav='',profileEditSnapshot=null,profileEditLeavePending=false;
+/* KURO SNS lazy feature: profile.profileEditValues */
+/* KURO SNS lazy feature: profile.profileEditHasChanges */
+/* KURO SNS lazy feature: profile.paintProfileEditor */
+/* KURO SNS lazy feature: profile.validateProfileEditUrls */
+/* KURO SNS lazy feature: profile.saveProfileEdit */
+['#ename','#ebio','#elink'].forEach(selector=>$(selector).addEventListener('input',paintProfileEditor));
+$('#eavatar').onclick=async()=>{try{const url=await pickAvatarUpload();if(url){eav=url;paintProfileEditor();toast('Supabaseに写真をアップロードしました。保存すると反映されます')}}catch(error){toast(error.message||'写真を変更できませんでした')}};
+$('#eavatar-clear').onclick=()=>{eav='';paintProfileEditor()};
+$('#editbtn').onclick=()=>{
+  eav=ME.avatar||'';
+  $('#ename').value=ME.name||'';$('#ehandle').value=ME.handle||'';
+  $('#ebio').value=ME.bio||'';$('#elink').value=ME.link||'';
+  paintProfileEditor();profileEditSnapshot=JSON.stringify(profileEditValues());paintProfileEditor();
+  go('profile-edit');
+  mountProfileExternalAccountManager($('#eexternalaccounts'),ME.id,profileLoadId);
+  $('#ename').focus();
+};
+$('#ecancel').onclick=()=>go('profile');
+$('#profile-edit-back').onclick=()=>go('profile');
+$('#esave-top').onclick=saveProfileEdit;
+sub('#eform',saveProfileEdit);
+window.addEventListener('beforeunload',event=>{if(profileEditHasChanges()){event.preventDefault();event.returnValue=''}});
+
+$('#logoutbtn').onclick=async()=>{stopEvents();await API.logout();try{localStorage.removeItem('kuro-sns-mobile-last-user')}catch(_){}ME=null;$('#compose-fab').hidden=true;closeComposerModal();showAuthMode('login');$('#login').hidden=false};
+
+/* Mobile-only offline shell cache; the root service worker remains responsible for push notifications. */
+if('serviceWorker' in navigator&&window.location.pathname.startsWith('/mobile/')){
+  navigator.serviceWorker.register('/mobile/mobile-sw.js',{scope:'/mobile/'})
+    .catch(error=>console.warn('KURO SNS mobile offline shell registration failed:',error));
+}
+
+/* ---------- ログイン / 新規登録 / OAuth / 起動 ---------- */
+let authMode='login';
+function showAuthMode(mode='login'){
+  authMode=mode;
+  $('#auth-login-panel').hidden=mode!=='login';
+  $('#auth-signup-panel').hidden=mode!=='signup';
+  $('#auth-tab-login').classList.toggle('active',mode==='login');
+  $('#auth-tab-signup').classList.toggle('active',mode==='signup');
+  $('#auth-tab-login').setAttribute('aria-selected',String(mode==='login'));
+  $('#auth-tab-signup').setAttribute('aria-selected',String(mode==='signup'));
+}
+$('#auth-tab-login').onclick=()=>showAuthMode('login');
+$('#auth-tab-signup').onclick=()=>showAuthMode('signup');
+$('#auth-to-signup').onclick=()=>showAuthMode('signup');
+$('#auth-to-login').onclick=()=>showAuthMode('login');
+
+sub('#lform',async()=>{
+  const identifier=$('#lhandle').value.trim(),password=$('#lpass').value;
+  if(!identifier)return toast('ID・メールアドレス・ユーザーネームを入力してください');
+  if(!password)return toast('パスワードを入力してください');
+  try{ME=await API.login({identifier,password});enter()}
+  catch(err){console.error(err);toast('ログインに失敗しました: '+err.message)}
+});
+sub('#llocalform',async()=>{
+  const identifier=$('#local-lidentifier').value.trim(),password=$('#local-lpass').value;
+  if(!identifier)return toast('IDまたは名前を入力してください');
+  if(!password||password.length<6)return toast('パスワードは6文字以上で入力してください');
+  try{ME=await API.login({identifier,password});enter()}
+  catch(err){console.error(err);toast('ログインに失敗しました: '+err.message)}
+});
+function generateAutoHandle(){
+  const alphabet='abcdefghijklmnopqrstuvwxyz0123456789';
+  const bytes=new Uint8Array(15);
+  try{
+    if(window.crypto&&typeof window.crypto.getRandomValues==='function')window.crypto.getRandomValues(bytes);
+    else for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
+  }catch(_){
+    for(let i=0;i<bytes.length;i++)bytes[i]=Math.floor(Math.random()*256);
+  }
+  return 'kuro_'+Array.from(bytes,value=>alphabet[value%alphabet.length]).join('');
+}
+sub('#signupform',async()=>{
+  const name=$('#signup-name').value.trim();
+  const email=$('#signup-email').value.trim();
+  const password=$('#signup-password').value;
+  const confirmation=$('#signup-password-confirm').value;
+  if(name.length<1)return toast('表示名を入力してください');
+  if(!email||!$('#signup-email').checkValidity())return toast('正しいメールアドレスを入力してください');
+  if(password.length<6)return toast('パスワードは6文字以上で入力してください');
+  if(password!==confirmation)return toast('確認用パスワードが一致しません');
+  if(!REMOTE)return toast('サーバー接続が確認できないため、現在は新規登録できません');
+  const handle=generateAutoHandle();
+  try{
+    const result=await API.signup({name,handle,email,password});
+    if(result&&result.requiresEmailConfirmation){
+      $('#lhandle').value=email;
+      showAuthMode('login');
+      toast('確認メールを送信しました。自動生成IDは @'+handle+' です。メール内のリンクから認証してください');
+      return;
+    }
+    ME=result;enter();
+    toast('登録しました。自動生成IDは @'+handle+' です');
+  }catch(err){console.error(err);toast('新規登録に失敗しました: '+err.message)}
+});
+async function startOAuth(provider){
+  if(!REMOTE||!supabaseAuth)return toast('Supabase認証の準備ができていません。設定と通信状態を確認してください');
+  try{
+    const {error}=await supabaseAuth.auth.signInWithOAuth({
+      provider,
+      options:{redirectTo:window.location.origin+window.location.pathname}
+    });
+    if(error)throw error;
+  }catch(error){console.error(error);const providerLabel={google:'Google',apple:'Apple',discord:'Discord'}[provider]||provider;toast(providerLabel+'ログインに失敗しました: '+(error.message||'認証エラー'))}
+}
+const oauthLoginRoot=$('#login');
+if(oauthLoginRoot){
+  for(const button of Array.from(oauthLoginRoot.querySelectorAll('[data-oauth-provider]'))){
+    button.addEventListener('click',()=>startOAuth(button.dataset.oauthProvider));
+  }
+}
+
+function enter(){
+  eventsManuallyStopped=false;
+  eventsRetryDelay=1000;
+  saveMobileProfileSnapshot();
+  $('#login').hidden=true;
+  $('#compose-fab').hidden=false;
+  paintMe();
+  go('home');
+  void window.KuroSNSFeatures.load('home').then(()=>{
+    upd();
+    window.dispatchEvent(new Event('kuro-sns-ready'));
+    startEvents();
+    startLiveSync();
+  }).catch(error=>console.error('KURO SNS home feature load failed:',error));
+  void window.KuroSNSFeatures.restorePendingCall();
+  void refreshKuroPushStatus();
+}
+let themeMode='s';
+try{const savedTheme=localStorage.getItem('kuro-theme');if(['l','d','s'].includes(savedTheme))themeMode=savedTheme}catch(e){}
+const applyTheme=()=>{const dark=themeMode==='d'||(themeMode==='s'&&matchMedia('(prefers-color-scheme:dark)').matches);document.documentElement.classList.toggle('dark',dark)};
+const setTheme=mode=>{if(!['l','d','s'].includes(mode))return;themeMode=mode;try{localStorage.setItem('kuro-theme',mode)}catch(e){}applyTheme()};
+applyTheme();
+try{matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{if(themeMode==='s')applyTheme()})}catch(e){}
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){if(!$('#compose-modal').hidden){closeComposerModal();return}if(!$('#storyviewer').hidden){closeStoryViewer();return}if(!$('#ask').hidden){$('#acancel').click();return}if(!$('#dlg').hidden){$('#dlg').hidden=true;return}if($('#view-workspace').classList.contains('active')){$('#workspace-back').click();return}if($('#view-profile-edit').classList.contains('active')){$('#ecancel').click();return}document.activeElement.blur();return}
+  if(!ME||e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
+  const v=['home','community','discover','chat','notif','profile','settings'][+e.key-1];
+  if(v){go(v);return}
+  if(e.key==='/'){e.preventDefault();go('home');$('#q').focus()}
+  if(e.key==='n'){e.preventDefault();openComposerModal()}
+});
+(async()=>{
+  if(REMOTE_API_ENABLED){
+    API=RemoteAPI;
+    try{const r=await fetch(API_BASE+'/health',{cache:'no-store'});REMOTE=r.ok&&(await r.json()).app==='kuro-sns'}
+    catch(e){REMOTE=false;console.error('KURO SNS API health check failed:',e)}
+  }
+  window.dispatchEvent(new Event('kuro-sns-api-ready'));
+  $('#lform').hidden=!REMOTE_API_ENABLED;
+  $('#llocalform').hidden=REMOTE_API_ENABLED;
+  $('#auth-social-divider').hidden=!REMOTE;
+  $('#auth-socials').hidden=!REMOTE;
+  $('#auth-login-switch').hidden=!REMOTE;
+  $('#lmode').textContent=REMOTE?'Supabase Authでログイン・新規登録できます。':REMOTE_API_ENABLED?'サーバーに接続できません。ローカル保存には切り替えず、接続が復旧するまで投稿・ログインを停止しています。ページを再読み込みしてください。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
+  showAuthMode('login');
+  if(REMOTE_API_ENABLED&&supabaseAuth){
+    try{
+      const {data,error}=await supabaseAuth.auth.getSession();
+      if(error)console.warn('Supabase session restore:',error.message);
+      if(data&&data.session)storeAuthSession(data.session);
+    }catch(error){console.warn('Supabase session restore failed:',error)}
+  }
+  const authError=new URLSearchParams(window.location.search).get('error_description')||new URLSearchParams(window.location.hash.replace(/^#/,'')).get('error_description');
+  if(authError)toast('認証に失敗しました: '+authError);
+  try{ME=await API.me();if(ME)saveMobileProfileSnapshot()}
+  catch(error){ME=restoreMobileProfileSnapshot();if(!ME)throw error;console.warn('KURO SNS is using the saved mobile profile while offline:',error)}
+  if(!ME)ME=restoreMobileProfileSnapshot();
+  if(ME){
+    enter();
+    const pendingExternalVerification=new URLSearchParams(window.location.search).get('external-account-verify');
+    if(pendingExternalVerification&&/^[0-9a-f-]{36}$/i.test(pendingExternalVerification)){
+      setTimeout(()=>$('#editbtn').click(),0);
+    }
+  }else{$('#login').hidden=false;(REMOTE_API_ENABLED?$('#lhandle'):$('#local-lidentifier')).focus()}
+})();

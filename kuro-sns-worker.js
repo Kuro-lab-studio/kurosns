@@ -3301,3 +3301,4 @@ export class RealtimeHub {
   return new Response(null,{status:101,webSocket:client,headers:{"Sec-WebSocket-Protocol":"kuro-sns"}});
  }
 }
+// Frontend pagination defaults and on-demand loaders are versioned alongside this Worker.

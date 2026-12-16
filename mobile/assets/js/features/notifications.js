@@ -69,10 +69,7 @@ export function sendKuroPushNotificationsFromResponse(response){
   }catch(error){console.warn('KURO push skipped:',error)}
 }
 
-export function sendFailureToastMessage(error){
-  const message=String(error&&error.message||'');
-  return /[\u3040-\u30ff\u4e00-\u9fff]/.test(message)?message:'メッセージを送信できませんでした。通信状態を確認して再送信してください';
-}
+/* sendFailureToastMessage is synchronous and lives in core.js for all features. */
 
 export async function sendKuroPushEvent(event){
   if(!REMOTE)return null;

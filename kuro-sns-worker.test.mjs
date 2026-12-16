@@ -2508,3 +2508,29 @@ test("RealtimeHub stores realtime events without attempting delivery when the us
  }));
  assert.equal(values.get("realtime:recent-event-ids").length,1,"ordinary events should not write dedupe state");
 });
+
+
+test("lazy frontend modules preload synchronous cross-feature dependencies",()=>{
+  const featureNames=["home","posts","community","settings","chat","notifications","profile","calls"];
+  for(const assetRoot of ["./assets/js","./mobile/assets/js"]){
+    const loader=fs.readFileSync(new URL(assetRoot+"/kuro-sns-feature-loader.js",import.meta.url),"utf8");
+    const dependencyStart=loader.indexOf("const dependencies = ");
+    const dependencyOpen=loader.indexOf("{",dependencyStart);
+    const dependencyEnd=loader.indexOf("};",dependencyOpen);
+    const match=dependencyStart>=0&&dependencyOpen>=0&&dependencyEnd>dependencyOpen?loader.slice(dependencyOpen,dependencyEnd+1):null;
+    assert.ok(match,"lazy feature dependency graph must be present for "+assetRoot);
+    const dependencies=JSON.parse(match);
+    assert.ok(dependencies.posts.includes("home"),"post replies require synchronous home renderers");
+    assert.ok(dependencies.community.includes("chat"),"community needs chat DOM and ID helpers");
+    assert.ok(dependencies.settings.includes("home"),"settings search and density need home helpers");
+    assert.ok(dependencies.notifications.includes("chat"),"notifications update the active chat synchronously");
+    assert.ok(dependencies.profile.includes("home"),"profile post cards need synchronous home renderers");
+    assert.ok(loader.includes("for (const dependency of dependencies[name] || []) await load(dependency)"),"dependencies must load before the importing feature");
+    const core=fs.readFileSync(new URL(assetRoot+"/core.js",import.meta.url),"utf8");
+    const notifications=fs.readFileSync(new URL(assetRoot+"/features/notifications.js",import.meta.url),"utf8");
+    assert.match(core,/function sendFailureToastMessage\(error\)/,"message error formatting must stay synchronous in core");
+    assert.equal(loader.includes('"sendFailureToastMessage":"notifications"'),false,"the synchronous helper must not be proxied back into the async notifications module");
+    assert.equal(notifications.includes("export function sendFailureToastMessage"),false,"notifications must not replace the shared synchronous helper");
+    assert.doesNotThrow(()=>new Function(core),assetRoot+" core must remain valid classic JavaScript");
+  }
+});

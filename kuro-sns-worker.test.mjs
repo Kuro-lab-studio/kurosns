@@ -2599,3 +2599,20 @@ test("realtime retry queue schedules failed delivery with exponential backoff",a
  assert.deepEqual(retryOptions,{delaySeconds:20});
  assert.deepEqual([1,2,3,4,5,6,7,8].map(realtimeRetryDelaySeconds),[5,10,20,40,80,160,300,300]);
 });
+
+
+test("permanent realtime publish errors are not added to the retry queue",async()=>{
+ let sendAttempts=0,queueWrites=0;
+ const env={
+  REALTIME:{
+   idFromName:name=>name,
+   get:name=>({fetch:async()=>{sendAttempts++;return new Response("invalid event",{status:400});}})
+  },
+  REALTIME_RETRY_QUEUE:{async send(){queueWrites++}}
+ };
+ const result=await broadcastToRecipients(env,[USER_ID],{type:"invalid_event"},1);
+ assert.equal(result.failedRecipients,1);
+ assert.equal(result.queuedRecipients,0);
+ assert.equal(sendAttempts,1,"permanent 4xx responses should not be retried");
+ assert.equal(queueWrites,0);
+});

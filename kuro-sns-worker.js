@@ -449,7 +449,7 @@ async function resolveUserId(env,value,token){
 }
 async function broadcast(env,userId,event){
  if(!env.REALTIME||!userId||!event||typeof event!=="object")return false;
- const packet={...event,eventId:String(event.eventId||id())};
+ const packet=event.eventId?{...event,eventId:String(event.eventId)}:{...event};
  const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+userId));
  for(let attempt=1;attempt<=3;attempt++){
   try{
@@ -3145,8 +3145,11 @@ export class RealtimeHub {
   });
  }
  async publishEvent(event){
-  const eventId=String(event.eventId||id()).slice(0,200);
-  if(!await this.claimEventId(eventId))return json({ok:true,duplicate:true,delivered:0});
+  const stableEventId=String(event.eventId||"").slice(0,200);
+  const eventId=stableEventId||id();
+  // Persist only caller-supplied stable IDs; ordinary realtime traffic avoids
+  // a Durable Object storage transaction on every message.
+  if(stableEventId&&!await this.claimEventId(stableEventId))return json({ok:true,duplicate:true,delivered:0});
   const packet=JSON.stringify({...event,eventId,at:Date.now()});
   let delivered=0;
   for(const socket of this.sessions.keys()){

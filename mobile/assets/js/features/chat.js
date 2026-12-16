@@ -321,22 +321,21 @@ export function appendChatMedia(target,message){
   const source=Array.isArray(message&&message.media)?message.media:(message&&message.img?[message.img]:[]);
   source.slice(0,6).forEach(value=>{
     const item=typeof value==='string'?{url:value,type:'image'}:(value||{});
-    const url=safeImg(item.url||'');if(!url)return;
+    const sourceUrl=safeImg(item.url||'');if(!sourceUrl)return;
     const type=String(item.type||'image').toLowerCase();
     if(type==='video'){
-      const video=h('video','chat-attachment-video');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';video.setAttribute('aria-label',item.name||'送信動画');
+      const video=h('video','chat-attachment-video');video.src=sourceUrl;video.controls=true;video.playsInline=true;video.preload='none';video.setAttribute('aria-label',item.name||'送信動画');
       video.addEventListener('click',event=>event.stopPropagation());target.appendChild(video);
     }else if(type==='audio'){
-      const audio=h('audio','chat-attachment-audio');audio.src=url;audio.controls=true;audio.preload='metadata';audio.setAttribute('aria-label',item.name||'送信音声');
+      const audio=h('audio','chat-attachment-audio');audio.src=sourceUrl;audio.controls=true;audio.preload='metadata';audio.setAttribute('aria-label',item.name||'送信音声');
       audio.addEventListener('click',event=>event.stopPropagation());target.appendChild(audio);
     }else if(type==='file'){
-      const link=h('a','chat-attachment-file',item.name||'ファイルを開く');link.href=url;link.target='_blank';link.rel='noopener noreferrer';link.addEventListener('click',event=>event.stopPropagation());target.appendChild(link);
+      const link=h('a','chat-attachment-file',item.name||'ファイルを開く');link.href=sourceUrl;link.target='_blank';link.rel='noopener noreferrer';link.addEventListener('click',event=>event.stopPropagation());target.appendChild(link);
     }else{
-      const image=h('img','pimg');image.src=url;image.alt=item.name||'送信画像';image.loading='lazy';image.addEventListener('click',event=>event.stopPropagation());target.appendChild(image);
+      const image=h('img','pimg');image.src=optimizedImageUrl(sourceUrl);image.alt=item.name||'送信画像';image.loading='lazy';image.decoding='async';image.addEventListener('click',event=>event.stopPropagation());target.appendChild(image);
     }
   });
 }
-
 export function appendChatReactions(message,target,conversationId){
   const reactions=message.reactions||{},bar=h('div','msg-reactions');
   Object.entries(reactions).forEach(([emoji,rawUsers])=>{

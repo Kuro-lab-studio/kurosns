@@ -271,17 +271,16 @@ export function appendCommunityReactions(message,target,ch){
 export function appendCommunityMedia(target,message){
   const media=Array.isArray(message&&message.media)?message.media:(message&&message.img?[message.img]:[]);
   media.slice(0,6).forEach(raw=>{
-    const item=typeof raw==='string'?{url:raw,type:'image'}:(raw||{}),url=safeImg(item.url||'');
-    if(!url)return;
+    const item=typeof raw==='string'?{url:raw,type:'image'}:(raw||{}),sourceUrl=safeImg(item.url||'');
+    if(!sourceUrl)return;
     if(String(item.type||'image').toLowerCase()==='video'){
-      const video=h('video','community-media-video');video.src=url;video.controls=true;video.playsInline=true;video.preload='metadata';video.setAttribute('aria-label',item.name||'送信動画');
+      const video=h('video','community-media-video');video.src=sourceUrl;video.controls=true;video.playsInline=true;video.preload='none';video.setAttribute('aria-label',item.name||'送信動画');
       video.addEventListener('click',event=>event.stopPropagation());target.appendChild(video);
     }else{
-      const image=h('img','pimg');image.src=url;image.alt=item.name||'送信画像';image.loading='lazy';image.decoding='async';image.addEventListener('click',event=>event.stopPropagation());target.appendChild(image);
+      const image=h('img','pimg');image.src=optimizedImageUrl(sourceUrl);image.alt=item.name||'送信画像';image.loading='lazy';image.decoding='async';image.addEventListener('click',event=>event.stopPropagation());target.appendChild(image);
     }
   });
 }
-
 export function appendCommunityPoll(target,poll){
   if(!poll)return;
   const card=h('section','community-poll-card'),question=h('b',null,poll.question||'投票');

@@ -92,6 +92,17 @@ const formatMessageDateTime=value=>{
 const tm=ts=>new Date(ts).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
 const ago=ts=>{const m=Math.floor((Date.now()-ts)/6e4);return m<1?'たった今':m<60?m+'分':m<1440?Math.floor(m/60)+'時間':new Date(ts).toLocaleDateString('ja-JP',{month:'numeric',day:'numeric'})};
 const safeImg=u=>/^(https?:\/\/|data:image\/|\/)/.test(u||'')?u:'';
+function optimizedImageUrl(value){
+  const source=safeImg(value);if(!source)return '';
+  try{
+    const url=new URL(source,window.location.href),marker='/image/upload/';
+    if(url.hostname!=='res.cloudinary.com'||!url.pathname.includes(marker))return source;
+    const index=url.pathname.indexOf(marker),suffix=url.pathname.slice(index+marker.length),first=suffix.split('/')[0];
+    if(/(?:^|,)f_(?:auto|webp|avif)(?:,|$)/.test(first))return url.href;
+    url.pathname=url.pathname.slice(0,index+marker.length)+'f_auto,q_auto/'+suffix;
+    return url.href;
+  }catch(_){return source}
+}
 // KURO SNS custom stickers are served from the SNS Cloudinary asset space.
 function kuroStickerImageSource(value){
   const safe=safeImg(value);
@@ -1552,6 +1563,7 @@ function appendRealtimeNotification(notification){
   if(!notification||!notification.id)return;
   if(!Array.isArray(badgeNotificationCache))badgeNotificationCache=[];
   if(!badgeNotificationCache.some(item=>String(item.id)===String(notification.id)))badgeNotificationCache.unshift(notification);
+   const notificationBox=$('#nlist');if(notificationBox&&Array.isArray(notificationBox._items)&&!notificationBox._items.some(item=>String(item.id)===String(notification.id)))notificationBox._items.unshift(notification);
   setBadge('#navnotif',badgeNotificationCache.filter(item=>!item.read).length);
   if(!$('#view-notif').classList.contains('active'))return;
   const kind=getNotificationKind(notification),filter=notificationFilter;

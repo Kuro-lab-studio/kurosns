@@ -233,18 +233,33 @@ export function openInlineThread(id,article){
   loadInlineThread(id,panel).then(()=>{if(panel.isConnected)input.focus()});
 }
 
-export async function loadInlineThread(id,panel){
+export async function loadInlineThread(id,panel,options={}){
   const list=panel.querySelector('.inline-thread-list');if(!list)return;
-  const request=(panel._requestId||0)+1;panel._requestId=request;list.replaceChildren(h('div','inline-thread-empty','返信を読み込み中…'));
+  const olderPage=options.older===true;
+  if(olderPage&&(!panel._next||panel._olderBusy))return;
+  if(olderPage)panel._olderBusy=true;
+  const request=(panel._requestId||0)+1;panel._requestId=request;
+  if(!olderPage)list.replaceChildren(h('div','inline-thread-empty','返信を読み込み中…'));
   try{
-    const result=await API.post(String(id));
+    const result=await API.post(String(id),olderPage?panel._next:null);
     if(!panel.isConnected||panel._requestId!==request)return;
+    const incoming=Array.isArray(result&&result.replies)?result.replies:[];
+    if(olderPage){
+      const merged=new Map((Array.isArray(panel._replies)?panel._replies:[]).map(item=>[String(item.id),item]));
+      incoming.forEach(item=>{if(item&&item.id)merged.set(String(item.id),item)});
+      panel._replies=[...merged.values()].sort((a,b)=>String(a.ts||'').localeCompare(String(b.ts||''))||String(a.id).localeCompare(String(b.id)));
+    }else panel._replies=incoming;
+    panel._next=result&&result.next||null;
     list.replaceChildren();
-    if(!Array.isArray(result.replies)||!result.replies.length){list.appendChild(h('div','inline-thread-empty','まだ返信はありません。最初の返信を投稿しましょう。'));return}
-    await renderReplyBranches(result.replies,list,0,new Set([String(id)]),{count:0});
+    await renderReplyBranches(panel._replies,list,0,new Set([String(id)]),{count:0});
     if(!panel.isConnected||panel._requestId!==request)return;
-    if(!list.children.length)list.appendChild(h('div','inline-thread-empty','表示できる返信はありません'));
-  }catch(error){if(panel.isConnected&&panel._requestId===request){list.replaceChildren(h('div','inline-thread-empty','返信を読み込めませんでした。もう一度お試しください'));console.warn('インライン返信の読み込みに失敗しました',error)}}
+    if(panel._next){
+      const more=h('button','community-history-more','過去の返信を読み込む');more.type='button';more.onclick=()=>loadInlineThread(id,panel,{older:true,preserveScroll:true});list.appendChild(more);
+    }
+    if(!list.children.length)list.appendChild(h('div','inline-thread-empty','まだ返信はありません。最初の返信を投稿しましょう。'));
+  }catch(error){
+    if(panel.isConnected&&panel._requestId===request){if(!olderPage)list.replaceChildren(h('div','inline-thread-empty','返信を読み込めませんでした。もう一度お試しください'));console.warn('インライン返信の読み込みに失敗しました',error)}
+  }finally{if(olderPage)panel._olderBusy=false}
 }
 
 export async function renderReplyBranches(replies,container,depth,ancestors,budget){
@@ -254,24 +269,74 @@ export async function renderReplyBranches(replies,container,depth,ancestors,budg
     budget.count++;
     const branch=h('div','reply-branch comment-reply-branch');branch.dataset.depth=String(depth);
     const replyPost=postEl(p,true);replyPost.classList.add('reply-post');replyPost.children[1]?.classList.add('reply-post-content');branch.appendChild(replyPost);container.appendChild(branch);
-    if(depth<4){
+    if(depth>=4)continue;
+    const toggle=h('button','community-history-more','返信を見る');toggle.type='button';
+    const nestedBox=h('div','nested-reply-list');nestedBox.hidden=true;
+    let nestedReplies=[],nestedNext=null,nestedLoaded=false,nestedBusy=false;
+    const loadNested=async olderPage=>{
+      if(nestedBusy||(olderPage&&!nestedNext))return;
+      nestedBusy=true;toggle.disabled=true;toggle.textContent='読み込み中…';
       try{
-        const nested=await API.post(p.id);
-        await renderReplyBranches(nested&&nested.replies||[],branch,depth+1,new Set([...ancestors,String(p.id)]),budget);
-      }catch(error){console.warn('返信ツリーの読み込みに失敗しました',error)}
-    }
+        const response=await API.post(String(p.id),olderPage?nestedNext:null);
+        if(!branch.isConnected)return;
+        const incoming=Array.isArray(response&&response.replies)?response.replies:[];
+        if(olderPage){
+          const merged=new Map(nestedReplies.map(item=>[String(item.id),item]));
+          incoming.forEach(item=>{if(item&&item.id)merged.set(String(item.id),item)});
+          nestedReplies=[...merged.values()].sort((a,b)=>String(a.ts||'').localeCompare(String(b.ts||''))||String(a.id).localeCompare(String(b.id)));
+        }else nestedReplies=incoming;
+        nestedNext=response&&response.next||null;nestedLoaded=true;
+        nestedBox.replaceChildren();
+        await renderReplyBranches(nestedReplies,nestedBox,depth+1,new Set([...ancestors,String(p.id)]),budget);
+        if(nestedNext){
+          const more=h('button','community-history-more','過去の返信を読み込む');more.type='button';more.onclick=()=>loadNested(true);nestedBox.appendChild(more);
+        }
+        if(!nestedBox.children.length)nestedBox.appendChild(h('div','inline-thread-empty','この返信への返信はありません。'));
+        nestedBox.hidden=false;toggle.textContent='返信を隠す';
+      }catch(error){console.warn('返信ツリーの読み込みに失敗しました',error);toggle.textContent='再読み込み'}
+      finally{nestedBusy=false;toggle.disabled=false}
+    };
+    toggle.onclick=()=>{
+      if(nestedLoaded){nestedBox.hidden=!nestedBox.hidden;toggle.textContent=nestedBox.hidden?'返信を見る':'返信を隠す';return}
+      loadNested(false);
+    };
+    branch.append(toggle,nestedBox);
   }
 }
 
 export async function loadThread(options={}){
-  const preserveScroll=options.preserveScroll===true,scrollRoot=$('#view-thread .feedscroll'),oldScrollTop=scrollRoot?scrollRoot.scrollTop:0;
+  const olderPage=options.older===true,preserveScroll=options.preserveScroll===true,scrollRoot=$('#view-thread .feedscroll'),oldScrollTop=scrollRoot?scrollRoot.scrollTop:0,l=$('#rlist');
+  if(olderPage&&(!l._next||l._olderBusy))return;
+  if(olderPage)l._olderBusy=true;
   const requestId=++threadLoadRequestId,postId=String(tid||'');
   try{
-    const r=await API.post(postId);
+    const result=await API.post(postId,olderPage?l._next:null);
     if(requestId!==threadLoadRequestId||String(tid||'')!==postId||!$('#view-thread').classList.contains('active'))return;
-    $('#troot').replaceChildren(postEl(r.post,true));$('#tav').replaceChildren(av(ME.name,48,ME.avatar));
-    const l=$('#rlist');l.innerHTML='';
-    await renderReplyBranches(r.replies||[],l,0,new Set([postId]),{count:0});
+    if(!olderPage){
+      $('#troot').replaceChildren(postEl(result.post,true));$('#tav').replaceChildren(av(ME.name,48,ME.avatar));
+      if(options.silent===true&&Array.isArray(l._replies)){
+        const merged=new Map(l._replies.map(item=>[String(item.id),item]));
+        (Array.isArray(result.replies)?result.replies:[]).forEach(item=>{if(item&&item.id)merged.set(String(item.id),item)});
+        l._replies=[...merged.values()].sort((a,b)=>String(a.ts||'').localeCompare(String(b.ts||''))||String(a.id).localeCompare(String(b.id)));
+        l._next=l._next||result.next||null;
+      }else{
+        l._replies=Array.isArray(result.replies)?result.replies:[];
+        l._next=result&&result.next||null;
+      }
+    }else{
+      const merged=new Map((Array.isArray(l._replies)?l._replies:[]).map(item=>[String(item.id),item]));
+      (Array.isArray(result.replies)?result.replies:[]).forEach(item=>{if(item&&item.id)merged.set(String(item.id),item)});
+      l._replies=[...merged.values()].sort((a,b)=>String(a.ts||'').localeCompare(String(b.ts||''))||String(a.id).localeCompare(String(b.id)));
+      l._next=result&&result.next||null;
+    }
+    l.replaceChildren();
+    await renderReplyBranches(l._replies,l,0,new Set([postId]),{count:0});
+    if(l._next){
+      const more=h('button','community-history-more','過去の返信を読み込む');more.type='button';more.onclick=()=>loadThread({older:true,preserveScroll:true});l.appendChild(more);
+    }
+    if(!l.children.length)l.appendChild(h('div','hint','まだ返信はありません。'));
     if(preserveScroll&&scrollRoot)scrollRoot.scrollTop=oldScrollTop;
-  }catch(error){if(requestId===threadLoadRequestId){console.warn('スレッドの読み込みに失敗しました',error);if(!options.silent)$('#rlist').replaceChildren(h('div','hint','返信を読み込めませんでした。再度お試しください'))}}
+  }catch(error){
+    if(requestId===threadLoadRequestId){console.warn('スレッドの読み込みに失敗しました',error);if(!options.silent&&!olderPage)l.replaceChildren(h('div','hint','返信を読み込めませんでした。再度お試しください'))}
+  }finally{if(olderPage)l._olderBusy=false}
 }

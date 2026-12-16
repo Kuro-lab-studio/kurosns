@@ -2437,6 +2437,7 @@ test("lazy frontend modules preload synchronous cross-feature dependencies",()=>
     const core=fs.readFileSync(new URL(assetRoot+"/core.js",import.meta.url),"utf8");
     const notifications=fs.readFileSync(new URL(assetRoot+"/features/notifications.js",import.meta.url),"utf8");
     assert.match(core,/function sendFailureToastMessage\\(error\\)/,"message error formatting must stay synchronous in core");
+    assert.equal(loader.includes('"sendFailureToastMessage":"notifications"'),false,"the synchronous helper must not be proxied back into the async notifications module");
     assert.equal(notifications.includes("export function sendFailureToastMessage"),false,"notifications must not replace the shared synchronous helper");
     assert.doesNotThrow(()=>new vm.Script(core),assetRoot+" core must remain valid classic JavaScript");
   }

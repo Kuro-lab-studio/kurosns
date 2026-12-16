@@ -4,6 +4,17 @@ import fs from "node:fs";
 import vm from "node:vm";
 import worker from "./kuro-sns-worker.js";
 
+const FRONTEND_FEATURES = ["home", "posts", "community", "settings", "chat", "notifications", "profile", "calls"];
+function readFrontendSource(relativeHtmlPath) {
+  const html = fs.readFileSync(new URL(relativeHtmlPath, import.meta.url), "utf8");
+  const assetRoot = relativeHtmlPath.startsWith("mobile/") ? "./mobile/assets/js" : "./assets/js";
+  const modules = FRONTEND_FEATURES.map(name =>
+    fs.readFileSync(new URL(assetRoot + "/features/" + name + ".js", import.meta.url), "utf8")
+  );
+  const core = fs.readFileSync(new URL(assetRoot + "/core.js", import.meta.url), "utf8");
+  return [html, ...modules, core].join("\n");
+}
+
 const env={
   ALLOWED_ORIGIN:"https://kurolab.cc.cd",
   SUPABASE_URL:"https://example.supabase.co",
@@ -254,7 +265,7 @@ test("PC and mobile push endpoints use the domain-aware Supabase Worker proxy",(
     );
   }
   for(const path of ["index.html","kuro-sns.html","mobile/index.html"]){
-    const html=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
+    const html=readFrontendSource(path);
     assert.ok(html.includes("const SUPABASE_PROXY_BASE = String(KURO_CONFIG.supabaseProxyBase || (API_BASE + '/supabase-proxy'))"),path+" must use domain-aware config");
     assert.ok(html.includes("KURO_PUSH_FUNCTION_ENDPOINT=SUPABASE_PROXY_BASE+'/functions/v1/send-chat-push'"),path+" push Edge Function must use the selected proxy");
     assert.ok(!html.includes("api.kurosns.cc.cd/api/supabase-proxy';"),path+" must not hardcode cross-origin proxy URL");

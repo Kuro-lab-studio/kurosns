@@ -2422,7 +2422,7 @@ test("POST /channels/:id/messages accepts and stores a published Cloudinary stic
 
 
 test("system-event fanout deduplicates recipients, bounds concurrency, and preserves each recipient event order",async()=>{
- const calls=[],activeByUser=new Map();
+ const calls=[],activeByUser=new Map(),attempts=new Map();
  let active=0,maxActive=0;
  const REALTIME={
   idFromName:name=>name,
@@ -2432,9 +2432,14 @@ test("system-event fanout deduplicates recipients, bounds concurrency, and prese
    await new Promise(resolve=>setTimeout(resolve,3));
    active--;
    calls.push({userId,type:event.type,eventId:event.eventId});
-   if(!activeByUser.has(userId))activeByUser.set(userId,[]);
-   activeByUser.get(userId).push(event.type);
-   return new Response("ok",{status:userId==="user-2"&&event.type==="message"?503:200});
+   const attemptKey=userId+":"+event.type,attempt=(attempts.get(attemptKey)||0)+1;
+   attempts.set(attemptKey,attempt);
+   const status=userId==="user-2"&&event.type==="message"&&attempt===1?503:200;
+   if(status===200){
+    if(!activeByUser.has(userId))activeByUser.set(userId,[]);
+    activeByUser.get(userId).push(event.type);
+   }
+   return new Response("ok",{status});
   }})
  };
  const recipients=[...Array.from({length:9},(_,index)=>"user-"+index),"user-0","user-4",""];
@@ -2443,10 +2448,11 @@ test("system-event fanout deduplicates recipients, bounds concurrency, and prese
   {type:"group_membership",eventId:"system-event:membership"}
  ],3);
  assert.equal(result.recipientCount,9);
- assert.equal(result.deliveredRecipients,8);
- assert.equal(result.failedRecipients,1);
+ assert.equal(result.deliveredRecipients,9);
+ assert.equal(result.failedRecipients,0);
  assert.equal(maxActive,3);
- assert.equal(calls.length,18);
+ assert.equal(calls.length,19);
+ assert.equal(attempts.get("user-2:message"),2);
  for(let index=0;index<9;index++){
   assert.deepEqual(activeByUser.get("user-"+index),["message","group_membership"]);
  }

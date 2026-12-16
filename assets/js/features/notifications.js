@@ -1,4 +1,17 @@
 /* KURO SNS desktop notifications module. Uses shared runtime state from core.js. */
+function observeKuroPagination(button,root,edge,load){
+  if(!button||typeof IntersectionObserver!=='function')return;
+  if(button._kuroPageObserver)button._kuroPageObserver.disconnect();
+  let busy=false;
+  const observer=new IntersectionObserver(entries=>{
+    if(busy||!entries.some(entry=>entry.isIntersecting))return;
+    busy=true;observer.disconnect();
+    Promise.resolve().then(load).catch(error=>console.warn('KURO SNS pagination failed:',error)).finally(()=>{busy=false});
+  },{root:root||null,rootMargin:edge==='top'?'650px 0px 0px 0px':'0px 0px 650px 0px',threshold:0});
+  button._kuroPageObserver=observer;observer.observe(button);
+  button.addEventListener('click',()=>observer.disconnect(),{once:true});
+}
+
 export async function refreshFollowingFeedAfterFollowChange(){
   for(const key of feedViewCache.keys())if(String(key).startsWith('following::'))feedViewCache.delete(key);
   feedFollowingIds=new Set();
@@ -447,7 +460,7 @@ export async function loadNotifs(options={}){
       box.appendChild(h('div','hint',message));
     }
     if(box._next){
-      const older=h('button','community-history-more','過去の通知を読み込む');older.type='button';older.onclick=()=>loadNotifs({older:true,preserveScroll:true});box.appendChild(older);
+      const older=h('button','community-history-more','過去の通知を読み込む');older.type='button';older.onclick=()=>loadNotifs({older:true,preserveScroll:true});box.appendChild(older);observeKuroPagination(older,box,'bottom',()=>older.click());
     }
     if(preserveScroll)box.scrollTop=oldScrollTop;
   }catch(error){

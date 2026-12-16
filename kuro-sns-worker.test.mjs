@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import worker, {RealtimeHub,stickerAssetGatewayUrl} from "./kuro-sns-worker.js";
+import worker, {RealtimeHub,stickerAssetGatewayUrl,broadcastToRecipients} from "./kuro-sns-worker.js";
 const FRONTEND_FEATURES = ["home", "posts", "community", "settings", "chat", "notifications", "profile", "calls"];
 function readFrontendSource(relativeHtmlPath) {
   const html = fs.readFileSync(new URL(relativeHtmlPath, import.meta.url), "utf8");
@@ -2418,4 +2418,83 @@ test("POST /channels/:id/messages accepts and stores a published Cloudinary stic
  const insert=communityDb.calls.find(call=>call.sql.includes("INSERT INTO community_messages"));
  assert.ok(insert);
  assert.equal(JSON.parse(insert.args[6]).sticker.imageUrl,CLOUDINARY_STICKER_URL);
+});
+
+
+test("system-event fanout deduplicates recipients, bounds concurrency, and preserves each recipient event order",async()=>{
+ const calls=[],activeByUser=new Map();
+ let active=0,maxActive=0;
+ const REALTIME={
+  idFromName:name=>name,
+  get:name=>({fetch:async(input,init={})=>{
+   const userId=String(name).replace(/^user:/,""),event=JSON.parse(init.body||"{}");
+   active++;maxActive=Math.max(maxActive,active);
+   await new Promise(resolve=>setTimeout(resolve,3));
+   active--;
+   calls.push({userId,type:event.type,eventId:event.eventId});
+   if(!activeByUser.has(userId))activeByUser.set(userId,[]);
+   activeByUser.get(userId).push(event.type);
+   return new Response("ok",{status:userId==="user-2"&&event.type==="message"?503:200});
+  }})
+ };
+ const recipients=[...Array.from({length:9},(_,index)=>"user-"+index),"user-0","user-4",""];
+ const result=await broadcastToRecipients({REALTIME},recipients,[
+  {type:"message",eventId:"system-event:message"},
+  {type:"group_membership",eventId:"system-event:membership"}
+ ],3);
+ assert.equal(result.recipientCount,9);
+ assert.equal(result.deliveredRecipients,8);
+ assert.equal(result.failedRecipients,1);
+ assert.equal(maxActive,3);
+ assert.equal(calls.length,18);
+ for(let index=0;index<9;index++){
+  assert.deepEqual(activeByUser.get("user-"+index),["message","group_membership"]);
+ }
+});
+
+test("RealtimeHub serializes per-user events and suppresses duplicate event IDs",async()=>{
+ const values=new Map();
+ const storage={
+  async get(key){return values.get(key)},
+  async put(key,value){values.set(key,value)},
+  async delete(key){return values.delete(key)},
+  async list(options={}){return new Map([...values.entries()].filter(([key])=>key.startsWith(options.prefix||"")) )},
+  async transaction(callback){return callback(this)}
+ };
+ const hub=new RealtimeHub({storage},{});
+ const sent=[];
+ hub.sessions.set({readyState:1,send(packet){sent.push(JSON.parse(packet));}},{userId:USER_ID});
+ const publish=event=>hub.fetch(new Request("https://realtime.internal/publish",{
+  method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(event)
+ }));
+ const first=publish({type:"message",eventId:"group-system:one:message"});
+ const second=publish({type:"group_membership",eventId:"group-system:one:membership"});
+ await Promise.all([first,second]);
+ const duplicate=await publish({type:"message",eventId:"group-system:one:message"});
+ const duplicateResult=await duplicate.json();
+ assert.deepEqual(sent.map(packet=>packet.type),["message","group_membership"]);
+ assert.equal(duplicateResult.duplicate,true);
+ assert.equal(duplicateResult.delivered,0);
+ assert.equal(sent.length,2);
+});
+
+test("RealtimeHub stores realtime events without attempting delivery when the user is offline",async()=>{
+ const values=new Map();
+ const storage={
+  async get(key){return values.get(key)},
+  async put(key,value){values.set(key,value)},
+  async delete(key){return values.delete(key)},
+  async list(options={}){return new Map([...values.entries()].filter(([key])=>key.startsWith(options.prefix||"")) )},
+  async transaction(callback){return callback(this)}
+ };
+ const hub=new RealtimeHub({storage},{});
+ const response=await hub.fetch(new Request("https://realtime.internal/publish",{
+  method:"POST",headers:{"content-type":"application/json"},
+  body:JSON.stringify({type:"community_message",eventId:"community-system:offline"})
+ }));
+ const result=await response.json();
+ assert.equal(result.ok,true);
+ assert.equal(result.connected,false);
+ assert.equal(result.delivered,0);
+ assert.equal(values.get("realtime:recent-event-ids")[0].id,"community-system:offline");
 });

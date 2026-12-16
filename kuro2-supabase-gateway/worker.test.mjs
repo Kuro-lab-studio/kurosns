@@ -152,11 +152,11 @@ test("public avatar GET works without an Origin header", async t => {
 
 const featureNames = ["home", "community", "settings", "chat", "notifications", "profile", "calls"];
   function readFrontendSource(path) {
-    const html = readFrontendSource(path);
+    const html = fs.readFileSync(new URL("../" + path, import.meta.url), "utf8");
     const assetRoot = path.startsWith("mobile/") ? "../mobile/assets/js" : "../assets/js";
     const modules = featureNames.map(name => fs.readFileSync(new URL(assetRoot + "/features/" + name + ".js", import.meta.url), "utf8"));
     const core = fs.readFileSync(new URL(assetRoot + "/core.js", import.meta.url), "utf8");
-    return [html, ...modules, core].join("\\n");
+    return [html, ...modules, core].join("\n");
   }
 
 test("PC, legacy and mobile frontends use the domain-appropriate KURO SNS Supabase proxy", () => {

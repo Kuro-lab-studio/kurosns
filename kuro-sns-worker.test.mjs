@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import worker, {RealtimeHub} from "./kuro-sns-worker.js";
+import worker, {RealtimeHub,stickerAssetGatewayUrl} from "./kuro-sns-worker.js";
 
 const env={};
 const SUPABASE_URL="https://example.supabase.co";
@@ -2324,4 +2324,88 @@ test("GET /notifications applies community defaults and channel overrides to sto
  assert.equal(response.status,200);
  const items=await response.json();
  assert.deepEqual(items.map(item=>item.id),["notice-allowed"]);
+});
+
+
+const STICKER_PACK_ID="33333333-3333-4333-8333-333333333333";
+const STICKER_ID="44444444-4444-4444-8444-444444444444";
+const CLOUDINARY_STICKER_URL="https://res.cloudinary.com/obh7ipic/image/upload/v1797234347/kurosns/stickers/33333333-3333-4333-8333-333333333333/44444444-4444-4444-8444-444444444444.png";
+function stickerPackRows(){
+ return [{
+  id:STICKER_PACK_ID,name:"テストスタンプ",description:"Cloudinary移行テスト",
+  stickers_json:JSON.stringify([
+   {id:STICKER_ID,name:"パンダ",imageUrl:CLOUDINARY_STICKER_URL,sortOrder:0},
+   {id:"55555555-5555-4555-8555-555555555555",name:"旧スタンプ",imageUrl:"https://cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/old.png",sortOrder:1},
+   {id:"66666666-6666-4666-8666-666666666666",name:"不正URL",imageUrl:"https://images.example.invalid/kurosns/stickers/not-ours.png",sortOrder:2}
+  ])
+ }];
+}
+
+test("sticker asset validation accepts the current KURO SNS Cloudinary folder and legacy Supabase assets only",()=>{
+ assert.equal(stickerAssetGatewayUrl(CLOUDINARY_STICKER_URL),CLOUDINARY_STICKER_URL);
+ assert.equal(stickerAssetGatewayUrl("https://res.cloudinary.com/obh7ipic/image/upload/v1797234436/kurosns/stickers/pack/sticker.gif").endsWith(".gif"),true);
+ assert.equal(stickerAssetGatewayUrl("https://cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/old.png"),"https://cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/old.png");
+ assert.equal(stickerAssetGatewayUrl("https://res.cloudinary.com/another-cloud/image/upload/v1/kurosns/stickers/pack/sticker.png"),"");
+ assert.equal(stickerAssetGatewayUrl("https://res.cloudinary.com/obh7ipic/image/upload/v1/other-folder/sticker.png"),"");
+ assert.equal(stickerAssetGatewayUrl("http://res.cloudinary.com/obh7ipic/image/upload/v1/kurosns/stickers/pack/sticker.png"),"");
+ assert.equal(stickerAssetGatewayUrl("https://images.example.invalid/kurosns/stickers/pack/sticker.png"),"");
+});
+
+test("GET /stickers returns published Cloudinary PNG and GIF assets while filtering unrelated URLs",async t=>{
+ mockSupabase(t);
+ const socialDb=new FakeD1({allRows:sql=>sql.includes("kuro_sns_sticker_packs")?stickerPackRows():[]});
+ const response=await worker.fetch(new Request("https://example.test/api/stickers",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:socialDb});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.packs.length,1);
+ assert.equal(data.packs[0].stickers.length,2);
+ assert.equal(data.packs[0].stickers[0].imageUrl,CLOUDINARY_STICKER_URL);
+ assert.equal(data.packs[0].stickers[1].imageUrl,"https://cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/old.png");
+});
+
+test("POST /conversations/:id/messages accepts and stores a published Cloudinary sticker",async t=>{
+ mockSupabase(t);
+ const dmDb=new FakeD1({
+  firstValue:sql=>sql.includes("SELECT 1 FROM direct_participants")?{ok:1}:null
+ });
+ const socialDb=new FakeD1({allRows:sql=>sql.includes("kuro_sns_sticker_packs")?stickerPackRows():[]});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({sticker:{id:"custom",packId:STICKER_PACK_ID,stickerId:STICKER_ID,imageUrl:"https://images.example.invalid/fake.png"}})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb,DB_GROUP:new FakeD1(),DB_SOCIAL:socialDb});
+ assert.equal(response.status,201);
+ const data=await response.json();
+ assert.equal(data.sticker.id,"custom");
+ assert.equal(data.sticker.imageUrl,CLOUDINARY_STICKER_URL);
+ const insert=dmDb.calls.find(call=>call.sql.includes("INSERT INTO direct_messages"));
+ assert.ok(insert);
+ assert.equal(JSON.parse(insert.args[6]).sticker.imageUrl,CLOUDINARY_STICKER_URL);
+});
+
+test("POST /channels/:id/messages accepts and stores a published Cloudinary sticker",async t=>{
+ mockSupabase(t);
+ const communityDb=new FakeD1({
+  firstValue:sql=>{
+   if(sql.includes("SELECT cc.community_id,cr.permissions_json"))return{
+    community_id:"community-1",permissions_json:'{"sendMessages":true,"attachFiles":true}',
+    channel_name:"雑談",member_user_id:USER_ID
+   };
+   return null;
+  }
+ });
+ const socialDb=new FakeD1({allRows:sql=>sql.includes("kuro_sns_sticker_packs")?stickerPackRows():[]});
+ const response=await worker.fetch(new Request("https://example.test/api/channels/channel-1/messages",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({sticker:{id:"custom",packId:STICKER_PACK_ID,stickerId:STICKER_ID,imageUrl:"https://images.example.invalid/fake.png"}})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb,DB_SOCIAL:socialDb});
+ assert.equal(response.status,201);
+ const data=await response.json();
+ assert.equal(data.sticker.imageUrl,CLOUDINARY_STICKER_URL);
+ const insert=communityDb.calls.find(call=>call.sql.includes("INSERT INTO community_messages"));
+ assert.ok(insert);
+ assert.equal(JSON.parse(insert.args[6]).sticker.imageUrl,CLOUDINARY_STICKER_URL);
 });

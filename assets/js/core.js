@@ -2956,7 +2956,10 @@ async function kuroPushPublicKey(){
 // 通知の失敗で送信自体を失敗扱いにしないよう、例外は投げない。
 /* KURO SNS lazy feature: notifications.sendKuroPushNotificationsFromResponse */
 // 変更: 英語の生エラー文をそのまま出さず、日本語の案内にする
-/* KURO SNS lazy feature: notifications.sendFailureToastMessage */
+function sendFailureToastMessage(error){
+  const message=String(error&&error.message||'');
+  return /[\u3040-\u30ff\u4e00-\u9fff]/.test(message)?message:'メッセージを送信できませんでした。通信状態を確認して再送信してください';
+}
 /* KURO SNS lazy feature: notifications.sendKuroPushEvent */
 /* KURO SNS lazy feature: notifications.kuroPushDecodeKey */
 function kuroPushSubscriptionUsesPublicKey(subscription,publicKey){

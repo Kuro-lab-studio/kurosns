@@ -449,19 +449,31 @@ async function resolveUserId(env,value,token){
 }
 async function broadcast(env,userId,event){
  if(!env.REALTIME||!userId||!event||typeof event!=="object")return false;
- try{
-  const packet={...event,eventId:String(event.eventId||id())};
-  const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+userId));
-  const response=await stub.fetch("https://realtime.internal/publish",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(packet)});
-  if(response&&response.ok===false){
-   console.warn("[kuro-sns-worker] realtime publish rejected",{userId,status:response.status,eventId:packet.eventId});
+ const packet={...event,eventId:String(event.eventId||id())};
+ const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+userId));
+ for(let attempt=1;attempt<=3;attempt++){
+  try{
+   const response=await stub.fetch("https://realtime.internal/publish",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(packet)});
+   if(response&&response.ok===false){
+    const retryable=response.status===429||Number(response.status)>=500;
+    if(retryable&&attempt<3){
+     await new Promise(resolve=>setTimeout(resolve,20*attempt));
+     continue;
+    }
+    console.warn("[kuro-sns-worker] realtime publish rejected",{userId,status:response.status,eventId:packet.eventId,attempt});
+    return false;
+   }
+   return true;
+  }catch(error){
+   if(attempt<3){
+    await new Promise(resolve=>setTimeout(resolve,20*attempt));
+    continue;
+   }
+   console.warn("[kuro-sns-worker] realtime publish failed",{userId,error:String(error&&error.message||error),attempt});
    return false;
   }
-  return true;
- }catch(error){
-  console.warn("[kuro-sns-worker] realtime publish failed",{userId,error:String(error&&error.message||error)});
-  return false;
  }
+ return false;
 }
 
 const REALTIME_FANOUT_CONCURRENCY=24;

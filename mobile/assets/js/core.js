@@ -1216,14 +1216,25 @@ function renderCachedCommunityMessages(messages,next,box){
   bottom(box);
 }
 function renderCachedDirectMessages(messages,next,box,conversationId){
-  box.replaceChildren();
-  if(!messages.length)box.appendChild(chatEmptyState('まだメッセージがありません','オンラインに戻ると最新の履歴を同期します。'));
-  if(next){
-    const older=h('button','community-history-more','過去のメッセージを読み込む');
-    older.type='button';older.onclick=()=>loadMsgs({older:true,preserveScroll:true});box.appendChild(older);
-  }
-  messages.forEach(message=>box.appendChild(renderChatMessageNode(message,conversationId,$('#msgsearch').value.trim())));
-  bottom(box);
+  const list=Array.isArray(messages)?messages:[],limit=100;
+  let start=Math.max(0,list.length-limit);
+  const draw=()=>{
+    const end=Math.min(list.length,start+limit);
+    box.replaceChildren();
+    if(!list.length)box.appendChild(chatEmptyState('まだメッセージがありません','オンラインに戻ると最新の履歴を同期します。'));
+    if(start>0||next){
+      const older=h('button','community-history-more',start>0?'さらに過去のメッセージを表示':'過去のメッセージを読み込む');
+      older.type='button';
+      older.onclick=()=>{if(start>0){start=Math.max(0,start-80);draw();box.scrollTop=0}else loadMsgs({older:true,preserveScroll:true})};
+      box.appendChild(older);
+    }
+    for(let index=start;index<end;index++)box.appendChild(renderChatMessageNode(list[index],conversationId,$('#msgsearch').value.trim()));
+    if(end<list.length){
+      const newer=h('button','community-history-more','新しいメッセージを表示');
+      newer.type='button';newer.onclick=()=>{start=Math.min(Math.max(0,list.length-limit),start+80);draw();box.scrollTop=box.scrollHeight};box.appendChild(newer);
+    }
+  };
+  draw();bottom(box);
 }
 startMobileMediaCache();
 function saveMobileProfileSnapshot(){
@@ -3454,6 +3465,9 @@ function clearUserScopedRuntimeCaches(){
   feedViewCache.clear();navigationLoads.clear();feedFollowingIds.clear();
   if(typeof channelMessagesCache!=='undefined')channelMessagesCache.clear();
   communityMessageSeenIds.clear();communityMessagesCache=[];communityMessageNext=null;communityMessageDisplayKey='';communityMessageDisplayStart=0;
+  communityRoleCache.clear();communityRoleSyncAt.clear();
+  chatMessagesCache=[];chatMessageNext=null;lastChatMessageKey='';lastChatMessageSignature='';
+  ephemeralChatReplies.clear();pendingChatSends.clear();conv=null;chatReplyTarget=null;
   window.dispatchEvent(new Event('kuro-sns-account-cache-clear'));
 }
 function enter(){

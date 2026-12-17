@@ -1897,6 +1897,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
 <nav class="nav" aria-label="メインメニュー">
   <div class="logo"><img class="logo-mark" src="/logo/kurolab_icon_toumei_160.png" alt="" width="160" height="160" decoding="async"><span>KURO SNS</span></div>
     <button type="button" class="navitem active" data-go="home" aria-label="ホーム" title="ホーム" aria-current="page"><svg class="i"><use href="#home"/></svg><span class="l">ホーム</span></button>
+   <button type="button" class="navitem" data-go="search" aria-label="検索" title="検索"><svg class="i"><use href="#search"/></svg><span class="l">検索</span></button>
   <button type="button" class="navitem" data-go="community" aria-label="コミュニティ" title="コミュニティ"><svg class="i"><use href="#hash"/></svg><span class="l">コミュニティ</span></button>
   <button type="button" class="navitem" data-go="discover" aria-label="つながり" title="つながり"><svg class="i"><use href="#users"/></svg><span class="l">つながり</span></button>
   <button type="button" class="navitem" data-go="chat" aria-label="トーク" title="トーク"><svg class="i"><use href="#reply"/></svg><span class="l">トーク</span><span class="badge" id="navchat" style="display:none"></span></button>
@@ -1926,10 +1927,27 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
       <div style="height:24px"></div>
     </div>
   </div>
-  <aside class="rightcol"><div class="right-search-row"><label class="search"><svg class="i" style="width:20px;height:20px"><use href="#search"/></svg><span class="sr">検索</span><input type="text" id="q" placeholder="投稿を検索( / で移動)"></label><button type="button" class="btn ghost" id="advanced-search" aria-label="投稿を詳しく検索">詳細検索</button></div>
+  <aside class="rightcol"><div class="right-search-row"><label class="search"><svg class="i" style="width:20px;height:20px"><use href="#search"/></svg><span class="sr">検索</span><input type="text" id="q" placeholder="KURO SNSを検索（クリックして開く）"></label><button type="button" class="btn ghost" id="advanced-search" aria-label="投稿を詳しく検索">詳細検索</button></div>
   <div class="panel"><h2>トレンド</h2><div id="trends"></div><div style="height:6px"></div></div>
   <div class="panel"><h2>おすすめユーザー</h2><div id="sugg"></div><button class="trend" data-go="discover">つながりをもっと見る</button><div style="height:6px"></div></div>
   <div style="font-size:12px;color:var(--muted);line-height:1.9;padding:0 6px">ショートカット<br>/ 検索 ・ N 投稿 ・ 1〜7 画面移動 ・ Esc 閉じる</div></aside>
+</section>
+<section class="view" id="view-search">
+  <div class="kuro-search-view">
+    <header class="kuro-search-head">
+      <h1>KURO SNS 検索</h1>
+      <p>投稿・ユーザー・コミュニティを検索</p>
+      <form class="kuro-search-form" id="kuro-search-form" role="search">
+        <input class="kuro-search-input" id="kuro-search-input" type="search" maxlength="80" placeholder="キーワードを入力" autocomplete="off" aria-label="検索キーワード">
+        <button class="kuro-search-submit" type="submit">検索</button>
+      </form>
+    </header>
+    <div class="kuro-search-tabs" id="kuro-search-tabs" role="tablist" aria-label="検索結果の分類"></div>
+    <div class="kuro-search-summary" id="kuro-search-summary" aria-live="polite"></div>
+    <div class="kuro-search-results" id="kuro-search-results" role="region" aria-label="検索結果">
+      <div class="kuro-search-empty">キーワードを入力して検索してください。</div>
+    </div>
+  </div>
 </section>
 <section class="view" id="view-discover">
   <div class="feedcol discover-feed">
@@ -2166,8 +2184,8 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
   <button type="button" class="end" id="kuroCallMiniEnd">終了</button>
  </div>
 </div>
-<script src="/assets/js/kuro-sns-feature-loader.js?v=20261217-chat-list-ux1"></script>
-<script src="/assets/js/core.js?v=20261217-chat-list-ux1"></script>
+<script src="/assets/js/kuro-sns-feature-loader.js?v=20261217-unified-search1"></script>
+<script src="/assets/js/core.js?v=20261217-unified-search1"></script>
 
 
 

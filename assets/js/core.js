@@ -39,6 +39,12 @@ const REMOTE_API_ENABLED = !!(KURO_CONFIG.apiBase && KURO_SUPABASE_URL && KURO_C
 var UUID_RE = window.UUID_RE || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 window.UUID_RE = UUID_RE;
 
+// Register the offline app shell on normal desktop startup; push permission is not requested.
+if("serviceWorker" in navigator && !window.location.pathname.startsWith("/mobile/")){
+  navigator.serviceWorker.register("/sw.js",{scope:"/",updateViaCache:"none"})
+    .catch(error=>console.warn("KURO SNS offline shell registration failed:",error));
+}
+
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 /* [2026-12-15] Message actions (reactions/reply/delete...) open on

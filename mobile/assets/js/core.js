@@ -843,6 +843,7 @@ const RemoteAPI={
   rsvpCommunityEvent:(id,status)=>R('POST','/community-events/'+id+'/rsvp',{status}),
   editChMessage:(c,m,t)=>R('PATCH','/channels/'+c+'/messages/'+m,{text:t}),deleteChMessage:(c,m)=>R('DELETE','/channels/'+c+'/messages/'+m),
   changePassword:(o,n)=>R('POST','/me/password',{old:o,new:n}),deleteAccount:pw=>R('DELETE','/me',{password:pw}),
+  communityReadUsers:(channelId,messageId)=>R('GET','/channels/'+encodeURIComponent(channelId)+'/messages/'+encodeURIComponent(messageId)+'/readers'),
   chMessages:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:50,...(cursor||{})}).toString()),chMessagesAfter:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
   reactChMessage:(ch,id,emoji)=>R('PUT','/channels/'+ch+'/messages/'+id+'/reactions',{emoji}),
   convs:()=>R('GET','/conversations').then(list=>list.map(c=>({...c,muted:c.group?!!c.muted:readChatPrefs()[c.id]?.muted===true}))),createConv:hd=>R('POST','/conversations',{handle:hd.replace(/^@/,'')}),
@@ -873,6 +874,7 @@ const RemoteAPI={
   searchConversationMessages:(id,q,isGroup=false)=>R('GET',(isGroup?'/groups/':'/conversations/')+encodeURIComponent(id)+'/search?q='+encodeURIComponent(q)),
   leaveGroupConv:id=>R('DELETE','/groups/'+id),
   messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),messagesAfter:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
+  groupReadUsers:(conversationId,messageId)=>R('GET','/conversations/'+encodeURIComponent(conversationId)+'/messages/'+encodeURIComponent(messageId)+'/readers'),
   setConvMuted:(id,muted,isGroup=false)=>isGroup?R('PATCH','/groups/'+id+'/settings',{muted:!!muted}):Promise.resolve((()=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return true})()),
   notifs:()=>R('GET','/notifications?limit=20').then(response=>Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[])),notifsPage:cursor=>R('GET','/notifications?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),notifsAfter:cursor=>R('GET','/notifications?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),readNotif:async id=>{
     const noticeId=String(id);

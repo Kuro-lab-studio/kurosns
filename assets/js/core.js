@@ -2505,6 +2505,42 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape')closeCommuni
 /* KURO SNS lazy feature: community.msgEl */
 const communityMessageSeenIds=createBoundedLruMap(160);
 let communityMessageDisplayCount=100,communityMessageDisplayStart=0,communityMessageDisplayKey='',communityLastMessageKey='',communityLastMessageSignature='',communityMessagesCache=[],communityMessageNext=null,communityOlderBusy=false;
+function renderCommunityMessageWindow(messages,ch,previousLastReadAt=0,previousUnreadCount=0,box=$('#cmsgs')){
+  const list=Array.isArray(messages)?messages:[];
+  const limit=Math.max(20,Number(communityMessageDisplayCount)||100);
+  const draw=()=>{
+    const maxStart=Math.max(0,list.length-limit);
+    communityMessageDisplayStart=Math.max(0,Math.min(maxStart,Number(communityMessageDisplayStart)||0));
+    const start=communityMessageDisplayStart,end=Math.min(list.length,start+limit);
+    box.replaceChildren();
+    if(!list.length)box.appendChild(h('div','community-empty','#'+(ch&&ch.name||'チャンネル')+' の最初のメッセージを送ってみましょう。'));
+    if(start>0||communityMessageNext){
+      const older=h('button','community-history-more',start>0?'さらに過去のメッセージを表示':'過去のメッセージを読み込む');
+      older.type='button';
+      older.onclick=()=>{
+        if(start>0){communityMessageDisplayStart=Math.max(0,start-80);draw();box.scrollTop=0}
+        else loadChMsgs({older:true,preserveScroll:true});
+      };
+      box.appendChild(older);
+      if(start===0&&communityMessageNext)observeKuroPagination(older,box,'top',()=>older.click());
+    }
+    let unreadMarkerAdded=false;
+    for(let index=start;index<end;index++){
+      const message=list[index];
+      if(!unreadMarkerAdded&&previousLastReadAt>0&&previousUnreadCount>0&&!message.mine&&Number(message.ts)>previousLastReadAt){
+        box.appendChild(h('div','unread-divider','未読メッセージ'));unreadMarkerAdded=true;
+      }
+      box.appendChild(msgEl(message,ch));
+    }
+    if(end<list.length){
+      const newer=h('button','community-history-more','新しいメッセージを表示');
+      newer.type='button';
+      newer.onclick=()=>{communityMessageDisplayStart=Math.min(maxStart,start+80);draw();box.scrollTop=box.scrollHeight};
+      box.appendChild(newer);
+    }
+  };
+  draw();
+}
 const channelMessagesCache=createBoundedLruMap(6); /* [2026-12-15] チャンネル別メッセージキャッシュ（切替時に即表示） */
 /* KURO SNS lazy feature: community.communityMessageMentionsMe */
 /* KURO SNS lazy feature: community.notifyCommunityMessageUpdates */

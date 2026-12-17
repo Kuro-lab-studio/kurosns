@@ -1292,6 +1292,7 @@ function runNavigationLoad(name,key,force){
     return Promise.resolve();
   }
   const loaders={
+    search:loadSearch,
     home:()=>Promise.all([loadFeed(),loadStories(),...($('#sugg')?.getClientRects().length?[loadUsers()]:[]),...($('#trends')?.getClientRects().length?[loadTrends()]:[])]),
     community:loadComms,discover:loadDiscover,chat:loadConvs,notif:loadNotifs,
     profile:loadProfile,thread:loadThread,settings:loadSettingsPage

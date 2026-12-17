@@ -32,3 +32,15 @@ The frontend uses `https://api.kurosns.cc.cd`. Keep `kuro-sns-config.js` pointed
 - WORLD server: deploy `world-server/` as its own Node.js service. Configure its Supabase credentials in the hosting platform; do not commit secrets.
 
 KUROLAB-related account, shared-follow, stamp, and notification integrations remain explicit service integrations. KUROLAB is no longer the frontend hosting path for KURO SNS.
+
+
+## Data retention
+
+The daily Cron Trigger on `kuro-sns-api` runs the bounded retention sweep at 03:17 UTC (12:17 JST):
+- Posts and their reply threads: 365 days. A saved post anywhere in a thread protects the whole thread.
+- Direct messages, group messages and community messages: 180 days.
+- Manually deleted chat messages: physically removed 30 days after deletion.
+- Pinned chat messages are protected from age-based cleanup.
+- Notifications: 30 days; stories: 24 hours, including their views and reactions.
+
+Each daily run processes at most 20 old post roots and 200 messages per chat type, then continues on the next run. Related reactions, read receipts, pins and edit data are removed before the source rows.

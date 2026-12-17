@@ -186,7 +186,7 @@ export async function loadFeed(reset=true,options={}){
     const previous=reset?[]:(feedViewCache.get(cacheKey)?.items||[]);
     const merged=new Map(previous.map(post=>[String(post.id),post]));
     items.forEach(post=>merged.set(String(post.id),post));
-    feedViewCache.set(cacheKey,{items:[...merged.values()],cursor:r.next||null,...(tab==='following'?{followingIds}: {})});
+    feedViewCache.set(cacheKey,{items:[...merged.values()].slice(0,200),cursor:r.next||null,...(tab==='following'?{followingIds}: {})});
     feed.cursor=r.next;
     more.style.display=r.next?'':'none';
     if(r.next)observeKuroPagination(more,scrollRoot,'bottom',()=>more.click());

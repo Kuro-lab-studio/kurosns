@@ -48,6 +48,7 @@ export function setChatSelectionControls(active){
 }
 
 export function clearSelectedConversation(){
+  finishChatComposerEdit(true);if(typeof window.KuroSNSCancelCommunityComposerEdit==='function')window.KuroSNSCancelCommunityComposerEdit(false);
   conv=null;$('#chatcallaudio').hidden=true;$('#chatcallvideo').hidden=true;clearChatReply();setChatSelectionControls(false);
   $('#chname').textContent='トークを選んでください';$('#chav').replaceChildren();$('#chstatus').textContent='';
   $('#chatbody').replaceChildren(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));
@@ -114,6 +115,8 @@ export function updateConversationUnreadState(conversationId,unread=0){
 }
 
 export async function selectConv(c){
+  if(activeChatComposerEdit&&String(activeChatComposerEdit.conversationId)!==String(c&&c.id))finishChatComposerEdit(true);
+  if(typeof window.KuroSNSCancelCommunityComposerEdit==='function')window.KuroSNSCancelCommunityComposerEdit(false);
   conv=c;
   clearChatReply();
   $('#msgsearch').value='';
@@ -430,21 +433,40 @@ export function openChatMessageMenu(message,event){
   menu.style.top=Math.max(8,Math.min(y,window.innerHeight-260))+'px';
 }
 
-export function openChatMessageEditor(message){
-  const selectedConversationId=conv&&conv.id;
-  if(!selectedConversationId||!message||!message.mine)return;
-  dlg('メッセージを編集',(box,close)=>{
-    const editor=h('textarea');editor.maxLength=1000;editor.value=message.text||'';
-    const save=bx('保存','',async()=>{
-      const value=editor.value.trim();if(!value)return toast('本文を入力してください');
-      save.disabled=true;
-      try{await API.editMessage(selectedConversationId,message.id,value);close();await Promise.all([loadMsgs(),loadConvs()]);toast('メッセージを編集しました')}
-      catch(error){toast(error.message||'メッセージを編集できませんでした')}
-      finally{save.disabled=false}
-    });
-    box.append(fld('本文',editor),row(bx('キャンセル','ghost',close),save));
-  },true);
+
+let activeChatComposerEdit=null;
+function ensureComposerEditStyles(){
+ if(document.getElementById('kuro-composer-edit-styles'))return;
+ const style=document.createElement('style');style.id='kuro-composer-edit-styles';
+ style.textContent='.kuro-composer-edit-cancel{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 12px;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--muted);font:inherit;font-size:12px;font-weight:800;white-space:nowrap;cursor:pointer}.kuro-composer-edit-cancel:hover{background:var(--bg);color:var(--ink)}#chatform.kuro-composer-editing>.send,#cform.kuro-composer-editing .send{width:auto!important;min-width:58px;padding:0 14px!important}';
+ document.head.appendChild(style);
 }
+function captureComposerButton(button){return button?{button,hidden:button.hidden,disabled:button.disabled,html:button.innerHTML,ariaLabel:button.getAttribute('aria-label'),title:button.getAttribute('title')}:null}
+function restoreComposerButton(x){if(!x)return;const b=x.button;b.hidden=x.hidden;b.disabled=x.disabled;b.innerHTML=x.html;if(x.ariaLabel===null)b.removeAttribute('aria-label');else b.setAttribute('aria-label',x.ariaLabel);if(x.title===null)b.removeAttribute('title');else b.setAttribute('title',x.title)}
+window.KuroSNSComposerEditHelpers={ensureComposerEditStyles,captureComposerButton,restoreComposerButton};
+function finishChatComposerEdit(restoreDraft=true){
+ const s=activeChatComposerEdit;if(!s)return false;activeChatComposerEdit=null;s.form.classList.remove('kuro-composer-editing');s.cancelButton.remove();s.input.value=restoreDraft?s.draft:'';s.input.placeholder=s.placeholder;restoreComposerButton(s.sendButton);s.attachments.forEach(restoreComposerButton);if(typeof autoGrowMessageInput==='function')autoGrowMessageInput(s.input);closeKuroMentionPicker();return true;
+}
+function beginChatComposerEdit(message){
+ const id=conv&&conv.id;if(!id||!message||!message.mine||!message.text)return false;
+ if(typeof window.KuroSNSCancelCommunityComposerEdit==='function')window.KuroSNSCancelCommunityComposerEdit(false);
+ finishChatComposerEdit(true);
+ const form=$('#chatform'),input=$('#msg'),send=form&&form.querySelector('.send');if(!form||!input||!send)return false;ensureComposerEditStyles();
+ const attachments=['chimg','chsticker','chprofileshare'].map(id=>captureComposerButton($('#'+id))).filter(Boolean);
+ const cancelButton=document.createElement('button');cancelButton.type='button';cancelButton.className='kuro-composer-edit-cancel';cancelButton.textContent='キャンセル';cancelButton.setAttribute('aria-label','メッセージ編集をキャンセル');cancelButton.addEventListener('click',()=>finishChatComposerEdit(true));
+ const s={conversationId:String(id),messageId:String(message.id),form,input,draft:input.value,placeholder:input.placeholder,sendButton:captureComposerButton(send),attachments,cancelButton};activeChatComposerEdit=s;form.classList.add('kuro-composer-editing');
+ attachments.forEach(x=>{x.button.hidden=true;x.button.disabled=true});input.value=String(message.text||'');input.placeholder='メッセージを編集中';send.textContent='保存';send.disabled=false;send.setAttribute('aria-label','変更を保存');send.title='変更を保存';form.insertBefore(cancelButton,send);closeKuroMentionPicker();if(typeof autoGrowMessageInput==='function')autoGrowMessageInput(input);input.focus();try{input.setSelectionRange(input.value.length,input.value.length)}catch(_){}return true;
+}
+async function submitChatComposerEdit(text){
+ const s=activeChatComposerEdit;if(!s)return false;if(!conv||String(conv.id)!==s.conversationId){finishChatComposerEdit(false);toast('トークが切り替わったため編集を終了しました');return true}
+ const value=String(text==null?s.input.value:text).trim();if(!value){toast('本文を入力してください');s.input.focus();return true}s.sendButton.button.disabled=true;
+ try{await API.editMessage(s.conversationId,s.messageId,value);finishChatComposerEdit(true);await Promise.all([loadMsgs(),loadConvs()]);toast('メッセージを編集しました')}
+ catch(error){if(activeChatComposerEdit===s){s.sendButton.button.disabled=false;s.input.focus()}toast(error.message||'メッセージを編集できませんでした')}return true;
+}
+window.KuroSNSSubmitChatComposerEdit=submitChatComposerEdit;window.KuroSNSCancelChatComposerEdit=finishChatComposerEdit;
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&activeChatComposerEdit){event.preventDefault();finishChatComposerEdit(true)}});
+
+export function openChatMessageEditor(message){beginChatComposerEdit(message)}
 
 export async function loadMsgs(options={}){
   const silent=options.silent===true,preserveScroll=options.preserveScroll===true,olderPage=options.older===true;

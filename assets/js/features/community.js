@@ -51,8 +51,10 @@ export function appendCommunityRoleBadge(container,member,className='community-r
 }
 
 export function updateCommunityComposer(channel=cur()&&C.chs.find(x=>String(x.id)===String(C.chid))){
+  if(activeCommunityComposerEdit&&(String(activeCommunityComposerEdit.communityId)!==String(C.cid)||String(activeCommunityComposerEdit.channelId)!==String(C.chid)))finishCommunityComposerEdit(false);
   const community=cur(),enabled=!!channel&&!!community&&hasCommunityPermission(community,'sendMessages'),canAttach=hasCommunityPermission(community,'attachFiles'),input=$('#cinput');
-  input.disabled=!enabled||communitySendBusy;$('#cimg').disabled=!enabled||communitySendBusy||!canAttach;$('#csticker').disabled=!enabled||communitySendBusy||!canAttach;
+  input.disabled=!enabled||communitySendBusy;
+  if(activeCommunityComposerEdit){input.placeholder='メッセージを編集中';$('#csend').disabled=!enabled||communitySendBusy||!input.value.trim();$('#cimg').disabled=true;$('#csticker').disabled=true;$('#cform').setAttribute('aria-label','メッセージ編集中');return}$('#cimg').disabled=!enabled||communitySendBusy||!canAttach;$('#csticker').disabled=!enabled||communitySendBusy||!canAttach;
   $('#csend').disabled=!enabled||communitySendBusy||!input.value.trim();
   input.placeholder=enabled?'#'+channel.name+' へメッセージを送る':(community?'メッセージ送信権限がありません':'チャンネルを選択してください');
   $('#cform').setAttribute('aria-label',enabled?'#'+channel.name+' のメッセージ入力':'チャンネル未選択');
@@ -204,6 +206,28 @@ export function renderMembers(){
   if(!members.length)box.appendChild(h('div','hint',q?'該当するメンバーがいません':'メンバーがいません'));
 }
 
+
+let activeCommunityComposerEdit=null;
+function captureCommunityComposerButton(b){return b?{button:b,hidden:b.hidden,disabled:b.disabled,html:b.innerHTML,ariaLabel:b.getAttribute('aria-label'),title:b.getAttribute('title')}:null}
+function restoreCommunityComposerButton(x){if(!x)return;const b=x.button;b.hidden=x.hidden;b.disabled=x.disabled;b.innerHTML=x.html;if(x.ariaLabel===null)b.removeAttribute('aria-label');else b.setAttribute('aria-label',x.ariaLabel);if(x.title===null)b.removeAttribute('title');else b.setAttribute('title',x.title)}
+export function finishCommunityComposerEdit(restoreDraft=true){
+ const s=activeCommunityComposerEdit;if(!s)return false;activeCommunityComposerEdit=null;s.form.classList.remove('kuro-composer-editing');s.cancelButton.remove();s.input.value=restoreDraft?s.draft:'';s.input.placeholder=s.placeholder;restoreCommunityComposerButton(s.sendButton);s.attachments.forEach(restoreCommunityComposerButton);if(typeof autoGrowMessageInput==='function')autoGrowMessageInput(s.input);updateCommunityComposer();return true;
+}
+export function openCommunityMessageEditor(message,ch){
+ if(!message||!message.mine||!message.text||!ch)return false;if(typeof window.KuroSNSCancelChatComposerEdit==='function')window.KuroSNSCancelChatComposerEdit(true);finishCommunityComposerEdit(true);
+ const form=$('#cform'),input=$('#cinput'),send=$('#csend');if(!form||!input||!send)return false;const helper=window.KuroSNSComposerEditHelpers;if(helper&&helper.ensureComposerEditStyles)helper.ensureComposerEditStyles();
+ const attachments=['cimg','csticker'].map(id=>captureCommunityComposerButton($('#'+id))).filter(Boolean);const cancelButton=document.createElement('button');cancelButton.type='button';cancelButton.className='kuro-composer-edit-cancel';cancelButton.textContent='キャンセル';cancelButton.setAttribute('aria-label','メッセージ編集をキャンセル');cancelButton.addEventListener('click',()=>finishCommunityComposerEdit(true));
+ activeCommunityComposerEdit={communityId:String(C.cid),channelId:String(ch.id),messageId:String(message.id),form,input,draft:input.value,placeholder:input.placeholder,sendButton:captureCommunityComposerButton(send),attachments,cancelButton};form.classList.add('kuro-composer-editing');attachments.forEach(x=>{x.button.hidden=true;x.button.disabled=true});
+ input.value=String(message.text||'');input.placeholder='メッセージを編集中';send.textContent='保存';send.disabled=false;send.setAttribute('aria-label','変更を保存');send.title='変更を保存';send.parentNode.insertBefore(cancelButton,send);if(typeof autoGrowMessageInput==='function')autoGrowMessageInput(input);input.focus();try{input.setSelectionRange(input.value.length,input.value.length)}catch(_){}return true;
+}
+export async function submitCommunityComposerEdit(text){
+ const s=activeCommunityComposerEdit;if(!s)return false;if(String(C.cid)!==s.communityId||String(C.chid)!==s.channelId){finishCommunityComposerEdit(false);toast('チャンネルが切り替わったため編集を終了しました');return true}
+ const value=String(text==null?s.input.value:text).trim();if(!value){toast('本文を入力してください');s.input.focus();return true}s.sendButton.button.disabled=true;
+ try{await API.editChMessage(s.channelId,s.messageId,value);finishCommunityComposerEdit(true);await loadChMsgs();toast('メッセージを編集しました')}
+ catch(error){if(activeCommunityComposerEdit===s){s.sendButton.button.disabled=false;s.input.focus()}toast(error.message||'メッセージを編集できませんでした')}return true;
+}
+window.KuroSNSSubmitCommunityComposerEdit=submitCommunityComposerEdit;window.KuroSNSCancelCommunityComposerEdit=finishCommunityComposerEdit;
+
 export function clearCommunityReply(){communityReplyTarget=null;$('#communityreplypreview').hidden=true;$('#communityreplytext').textContent=''}
 
 export function setCommunityReply(message){if(!message)return;communityReplyTarget={id:String(message.id),name:message.name||'メンバー',text:message.text||(message.img?'画像':'メッセージ')};$('#communityreplytext').textContent=communityReplyTarget.name+'：'+communityReplyTarget.text;$('#communityreplypreview').hidden=false;$('#cinput').focus()}
@@ -219,7 +243,7 @@ export function openCommunityMessageMenu(message,event,ch){
   add('転送','➜',()=>openForwardDialog(message,'community'));
   if(canManageCommunity(cur()))add(message.pinned?'ピン留めを解除':'メッセージを固定','📌',async()=>{if(message.pinned)await API.unpinCommunityMessage(ch.id,message.id);else await API.pinCommunityMessage(ch.id,message.id);await loadChMsgs()});
   if(message.text)add('コピー','▢',async()=>{try{await navigator.clipboard.writeText(String(message.text));toast('メッセージをコピーしました')}catch(_){toast('コピーできませんでした')}});
-  if(message.mine&&message.text)add('編集','✎',async()=>{const value=await ask('メッセージを編集',true,message.text,1000);if(value){await API.editChMessage(ch.id,message.id,value);await loadChMsgs()}});
+  if(message.mine&&message.text)add('編集','✎',()=>openCommunityMessageEditor(message,ch));
   if(message.mine||canManageCommunity(cur()))add('削除','⌫',async()=>{if(!await ask('このメッセージを削除しますか？',false))return;try{await API.deleteChMessage(ch.id,message.id);await loadChMsgs()}catch(error){toast(error.message||'メッセージを削除できませんでした')}},'danger');
   menu.hidden=false;const rect=event&&event.currentTarget&&event.currentTarget.getBoundingClientRect?event.currentTarget.getBoundingClientRect():null;
   const x=event&&Number.isFinite(event.clientX)&&event.clientX?event.clientX:(rect?rect.left:16),y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
@@ -352,7 +376,7 @@ export function msgEl(m,ch){
     nm.appendChild(status);
   }
   const acts=h('span','macts'),ib=(icon,label,fn)=>{const b=h('button','iconbtn');b.type='button';b.title=label;b.setAttribute('aria-label',label);b.appendChild(ic(icon));b.onclick=fn;return b};
-  if(m.mine&&m.text)acts.appendChild(ib('edit','編集',async()=>{const t=await ask('メッセージを編集',true,m.text,1000);if(t){await API.editChMessage(ch.id,m.id,t);loadChMsgs()}}));
+  if(m.mine&&m.text)acts.appendChild(ib('edit','編集',()=>openCommunityMessageEditor(m,ch)));
   if(m.canDelete)acts.appendChild(ib('trash','削除',async()=>{if(!await ask('このメッセージを削除しますか?',false))return;try{await API.deleteChMessage(ch.id,m.id)}catch(error){toast(error.message||'メッセージを削除できませんでした');return}if(!m.mine){const community=cur();if(community)recordCommunityAudit(community,'メッセージを削除','#'+ch.name+' / '+(m.name||'ユーザー'),'moderation')}loadChMsgs()}));
   if(acts.children.length)nm.appendChild(acts);
   if(m.replyTo){const quote=h('button','community-reply-quote');quote.type='button';quote.textContent=(m.replyTo.name||'返信先')+'：'+(m.replyTo.text||'メッセージ');quote.title='返信元メッセージへ移動';quote.onclick=event=>{event.stopPropagation();if(m.replyTo.id)jumpToCommunityMessage(m.replyTo.id).catch(error=>toast(error.message||'返信元へ移動できませんでした'))};w.appendChild(quote)}

@@ -2503,7 +2503,7 @@ $('#cinput').addEventListener('input',()=>{updateCommunityComposer();void update
 $('#cinput').addEventListener('keydown',handleKuroMentionKeydown);
 $('#csticker').onclick=()=>{if(C.chid&&!communitySendBusy)openKuroStickerPicker(sticker=>cSend({sticker}))};
 $('#chsticker').onclick=()=>{if(conv)openKuroStickerPicker(sticker=>sendChat({sticker}))};
-sub('#cform',async()=>{const input=$('#cinput'),text=input.value.trim();if(!text||!C.chid||communitySendBusy)return;input.value='';closeKuroMentionPicker();updateCommunityComposer();const sent=await cSend({text});if(!sent){input.value=text;updateCommunityComposer()}});
+sub('#cform',async()=>{const input=$('#cinput'),text=input.value.trim();if(typeof window.KuroSNSSubmitCommunityComposerEdit==='function'&&await window.KuroSNSSubmitCommunityComposerEdit(text))return;if(!text||!C.chid||communitySendBusy)return;input.value='';closeKuroMentionPicker();updateCommunityComposer();const sent=await cSend({text});if(!sent){input.value=text;updateCommunityComposer()}});
 $('#cimg').onclick=()=>{
   if(!C.chid||communitySendBusy)return;
   const input=h('input');input.type='file';input.multiple=true;input.accept='image/*,video/mp4,video/webm,video/quicktime';input.style.display='none';document.body.appendChild(input);
@@ -2967,7 +2967,9 @@ $('#newconv').onclick=async()=>{
 $('#msg').addEventListener('input',()=>void updateKuroMentionPicker($('#msg')));
 $('#msg').addEventListener('keydown',handleKuroMentionKeydown);
 sub('#chatform',async()=>{
-  const input=$('#msg'),text=input.value.trim();if(!text||!conv)return;
+  const input=$('#msg'),text=input.value.trim();if(!conv)return;
+  if(typeof window.KuroSNSSubmitChatComposerEdit==='function'&&await window.KuroSNSSubmitChatComposerEdit(text))return;
+  if(!text)return;
   input.value='';closeKuroMentionPicker();
   try{await sendChat({text})}catch(error){input.value=text;toast(error.message||'送信できませんでした')}
 });

@@ -2569,7 +2569,7 @@ const channelMessagesCache=createBoundedLruMap(6); /* [2026-12-15] チャンネ�
 /* KURO SNS lazy feature: community.communityMessageSignature */
 /* KURO SNS lazy feature: community.renderCommunityMessageList */
 /* KURO SNS lazy feature: community.loadChMsgs */
-let cqt;$('#cq').addEventListener('input',()=>{clearTimeout(cqt);cqt=setTimeout(runSearch,300)});
+$('#cq').readOnly=true;$('#cq').setAttribute('aria-label','KURO SNS統合検索でメッセージを探す');$('#cq').addEventListener('focus',()=>openKuroSearch(String($('#cq').value||'').trim(),'messages'));
 async function runSearch(){
   const requestId=++communitySearchRequestId,q=$('#cq').value.trim(),community=cur(),box=$('#cmsgs');if(!community)return;if(!q)return loadChMsgs();
   const communityId=community.id;box.innerHTML='';box.appendChild(h('div','hint','検索中…'));
@@ -2779,13 +2779,7 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape')closeChatMes
 /* KURO SNS lazy feature: chat.openChatMessageEditor */
 /* KURO SNS lazy feature: chat.loadMsgs */
 let conversationSearchTimer=null;$('#convq').addEventListener('input',()=>{clearTimeout(conversationSearchTimer);conversationSearchTimer=setTimeout(loadConvs,180)});
-$('#chatsearchtoggle').onclick=()=>{
-  const bar=$('#chatsearchbar'),open=bar.hidden;
-  bar.hidden=!open;
-  $('#chatsearchtoggle').setAttribute('aria-expanded',String(open));
-  if(open)$('#msgsearch').focus();
-  else{$('#msgsearch').value='';loadMsgs()}
-};
+$('#chatsearchtoggle').onclick=()=>openKuroSearch(String($('#msgsearch').value||'').trim(),'messages');
 let messageSearchTimer=null;$('#msgsearch').addEventListener('input',()=>{clearTimeout(messageSearchTimer);messageSearchTimer=setTimeout(loadMsgs,180)});
 $('#msgsearchclear').onclick=()=>{$('#msgsearch').value='';loadMsgs();$('#msgsearch').focus()};
 $('#chatmutebtn').onclick=async()=>{

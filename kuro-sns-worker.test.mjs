@@ -2022,6 +2022,59 @@ test("scheduled post retention deletes old threads even when replies are saved",
  assert.ok(postsDb.calls.some(call=>call.sql.includes("DELETE FROM posts")));
 });
 
+
+test("POST /uploads tags user media and queues the exact Cloudinary asset for 30-day deletion",async t=>{
+ const originalFetch=globalThis.fetch;
+ let uploadForm=null;
+ globalThis.fetch=async(input,init={})=>{
+  const url=new URL(typeof input==="string"?input:input.url);
+  if(url.pathname==="/auth/v1/user")return jsonResponse(authUser);
+  if(url.pathname==="/rest/v1/profiles")return jsonResponse([profileRow]);
+  if(url.hostname==="api.cloudinary.com"&&url.pathname.endsWith("/auto/upload")){
+   uploadForm=init.body;
+   return jsonResponse({
+    secure_url:"https://res.cloudinary.com/obh7ipic/image/upload/v1797648000/kurosns/user-media-30d/test-image.png",
+    public_id:"kurosns/user-media-30d/test-image",asset_id:"asset-test-30-day",
+    resource_type:"image",created_at:"2026-12-18T00:00:00Z",format:"png",bytes:3
+   });
+  }
+  throw new Error("Unexpected mocked request: "+url.pathname);
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const socialDb=new FakeD1();
+ const response=await worker.fetch(new Request("https://example.test/api/uploads",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"image/png"},
+  body:new Uint8Array([1,2,3])
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,CLOUDINARY_CLOUD_NAME:"obh7ipic",CLOUDINARY_UPLOAD_PRESET:"test-preset",DB_SOCIAL:socialDb});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.publicId,"kurosns/user-media-30d/test-image");
+ assert.equal(data.assetId,"asset-test-30-day");
+ assert.equal(data.createdAt,Date.parse("2026-12-18T00:00:00Z"));
+ assert.ok(uploadForm instanceof FormData);
+ assert.equal(uploadForm.get("folder"),"kurosns/user-media-30d");
+ assert.match(String(uploadForm.get("tags")),/kurosns_retention_30d/);
+ const insert=socialDb.calls.find(call=>call.sql.includes("INSERT INTO kurosns_media_retention_queue"));
+ assert.ok(insert);
+ assert.equal(insert.args[1],"kurosns/user-media-30d/test-image");
+ assert.equal(insert.args[2],"image");
+ assert.equal(insert.args[4]-insert.args[3],30*86400000);
+});
+
+test("scheduled Cloudinary cleanup keeps expired assets queued when Admin API credentials are absent",async()=>{
+ const socialDb=new FakeD1({
+  allRows:sql=>sql.includes("FROM kurosns_media_retention_queue")?[{
+   asset_key:"image:kurosns/user-media-30d/expired",
+   public_id:"kurosns/user-media-30d/expired",
+   resource_type:"image"
+  }]:[]
+ });
+ await worker.scheduled({}, {DB_SOCIAL:socialDb,CLOUDINARY_CLOUD_NAME:"obh7ipic"});
+ assert.ok(socialDb.reads.some(call=>call.sql.includes("FROM kurosns_media_retention_queue")));
+ assert.equal(socialDb.calls.some(call=>call.sql.includes("DELETE FROM kurosns_media_retention_queue")),false);
+});
+
 test("POST /stories stores story body, media and an exact 30-day expiration",async t=>{
  mockSupabaseProfiles(t);
  const socialDb=new FakeD1();

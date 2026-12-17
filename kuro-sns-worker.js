@@ -539,7 +539,7 @@ async function broadcast(env,userId,event){
 }
 
 const REALTIME_FANOUT_CONCURRENCY=24;
-export async function broadcastToRecipients(env,recipients,events,concurrency=REALTIME_FANOUT_CONCURRENCY){
+export async function broadcastToRecipients(env,recipients,events,concurrency=REALTIME_FANOUT_CONCURRENCY,beforeRecipient=null){
  const recipientIds=[...new Set((Array.isArray(recipients)?recipients:[]).map(value=>String(value||"").trim()).filter(Boolean))];
  const eventList=(Array.isArray(events)?events:[events]).filter(event=>event&&typeof event==="object");
  if(!recipientIds.length||!eventList.length)return{recipientCount:recipientIds.length,deliveredRecipients:0,failedRecipients:0};
@@ -551,6 +551,15 @@ export async function broadcastToRecipients(env,recipients,events,concurrency=RE
    if(index>=recipientIds.length)return;
    const userId=recipientIds[index];
    let recipientState="delivered";
+   if(typeof beforeRecipient==="function"){
+    try{
+     const beforeState=await beforeRecipient(userId);
+     if(beforeState==="queued"||beforeState==="failed")recipientState=beforeState;
+    }catch(error){
+     console.warn("[kuro-sns-worker] recipient pre-delivery failed",{userId,reason:String(error&&error.message||error).slice(0,160)});
+     recipientState="failed";
+    }
+   }
    // Once one event is deferred, defer later events for this recipient too.
    // This prevents a newer event from overtaking its earlier retry.
    for(const event of eventList){
@@ -639,6 +648,66 @@ async function notificationAllowed(env,userId,kind,text,extra={}){
  const settings=await getNotificationSettings(env,userId);
  if(!notificationPassesGlobalSettings(settings,kind,text,extra))return false;
  return communityNotificationAllowed(env,userId,kind,extra);
+}
+function notificationAllowedFromSettings(bundle,kind,text,extra={}){
+ if(!bundle||!bundle.global)return true;
+ if(!notificationPassesGlobalSettings(bundle.global,kind,text,extra))return false;
+ const communityId=String(extra.communityId||""),channelId=String(extra.channelId||"");
+ if(!communityId||!channelId||bundle.community===null)return true;
+ const settings=bundle.community||cleanCommunityNotificationSettings(DEFAULT_COMMUNITY_NOTIFICATION_SETTINGS);
+ const mode=settings.channelNotifications[channelId]||settings.notificationMode;
+ if(mode==="none")return false;
+ if(mode==="mentions")return kind==="mention"||kind==="reply";
+ return true;
+}
+const RECIPIENT_SETTINGS_BATCH_SIZE=200;
+async function loadRecipientNotificationSettings(env,recipientIds,communityId=null){
+ const ids=[...new Set((recipientIds||[]).map(value=>String(value||"").trim()).filter(Boolean))];
+ const defaults=()=>({
+  global:cleanNotificationSettings({},[]),
+  community:communityId?cleanCommunityNotificationSettings(DEFAULT_COMMUNITY_NOTIFICATION_SETTINGS):null
+ });
+ const settingsByUser=new Map(ids.map(userId=>[userId,defaults()]));
+ for(let offset=0;offset<ids.length;offset+=RECIPIENT_SETTINGS_BATCH_SIZE){
+  const batch=ids.slice(offset,offset+RECIPIENT_SETTINGS_BATCH_SIZE),marks=batch.map(()=>"?").join(",");
+  const globalRows=await all(stmt(env.DB_SOCIAL,
+   "SELECT user_id,preferences_json,muted_words_json FROM notification_preferences WHERE user_id IN ("+marks+")",
+   ...batch
+  ));
+  for(const row of globalRows){
+   let preferences={},mutedWords=[];
+   try{preferences=JSON.parse(row.preferences_json||"{}")}catch{}
+   try{mutedWords=JSON.parse(row.muted_words_json||"[]")}catch{}
+   const bundle=settingsByUser.get(String(row.user_id));
+   if(bundle)bundle.global=cleanNotificationSettings(preferences,mutedWords);
+  }
+  if(communityId){
+   try{
+    const communityRows=await all(stmt(env.DB_COMMUNITY,
+     "SELECT user_id,settings_json FROM community_notification_preferences WHERE community_id=? AND user_id IN ("+marks+")",
+     communityId,...batch
+    ));
+    for(const row of communityRows){
+     let value={};try{value=JSON.parse(row.settings_json||"{}")}catch{}
+     const bundle=settingsByUser.get(String(row.user_id));
+     if(bundle)bundle.community=cleanCommunityNotificationSettings(value);
+    }
+   }catch(error){
+    console.warn("[community-notifications] batched preference lookup failed; preserving delivery",String(error&&error.message||error).slice(0,160));
+    for(const userId of batch){const bundle=settingsByUser.get(userId);if(bundle)bundle.community=null;}
+   }
+  }
+ }
+ return settingsByUser;
+}
+async function loadMutedRecipientIds(db,table,scopeColumn,scopeId,recipientIds){
+ const ids=[...new Set((recipientIds||[]).map(value=>String(value||"").trim()).filter(Boolean))],muted=new Set();
+ for(let offset=0;offset<ids.length;offset+=RECIPIENT_SETTINGS_BATCH_SIZE){
+  const batch=ids.slice(offset,offset+RECIPIENT_SETTINGS_BATCH_SIZE),marks=batch.map(()=>"?").join(",");
+  const rows=await all(stmt(db,"SELECT user_id FROM "+table+" WHERE "+scopeColumn+"=? AND muted=1 AND user_id IN ("+marks+")",scopeId,...batch));
+  for(const row of rows)muted.add(String(row.user_id));
+ }
+ return muted;
 }
 
 const PUSH_ENCODER=new TextEncoder();
@@ -891,20 +960,24 @@ function safeHexEqual(left,right){
  let diff=0;for(let i=0;i<left.length;i++)diff|=left.charCodeAt(i)^right.charCodeAt(i);
  return diff===0;
 }
-async function notify(env,userId,actorId,kind,text,extra={},ctx=null,actorUser=null){
+async function notify(env,userId,actorId,kind,text,extra={},ctx=null,actorUser=null,options=null){
  if(!userId||!actorId||userId===actorId)return null;
  if(await blocked(env,actorId,userId))return null;
- if(!await notificationAllowed(env,userId,kind,text,extra))return null;
+ const settingsBundle=options&&options.settingsBundle||null;
+ const allowed=settingsBundle
+  ?notificationAllowedFromSettings(settingsBundle,kind,text,extra)
+  :await notificationAllowed(env,userId,kind,text,extra);
+ if(!allowed)return null;
  const notification={id:id(),user_id:userId,actor_id:actorId,kind,body:text,payload:JSON.stringify(extra),created_at:now()};
  await run(stmt(env.DB_SOCIAL,"INSERT INTO notifications(id,user_id,actor_id,kind,body,payload,created_at) VALUES(?,?,?,?,?,?,?)",notification.id,userId,actorId,kind,text,notification.payload,notification.created_at));
- await broadcast(env,userId,{type:"notification",notification:{id:notification.id,kind,text,ts:notification.created_at,...extra}});
+ const deliveryState=await broadcast(env,userId,{type:"notification",notification:{id:notification.id,kind,text,ts:notification.created_at,...extra}});
  const hasChatMessage=!!(actorUser&&actorUser._accessToken&&extra.conversationId&&extra.messageId);
  const pushTask=hasChatMessage
   ?pushSendViaSupabase(env,actorUser,{type:"sns_message",conversationId:String(extra.conversationId),conversationType:extra.group?"group":"dm",messageId:String(extra.messageId),allowedRecipientIds:[String(userId)]})
   :pushSendToUser(env,userId,{title:"KURO SNS",body:String(text||"新しい通知が届きました").slice(0,160),tag:"kuro-notification-"+notification.id,notificationId:notification.id});
  if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(pushTask);
  else await pushTask;
- return notification;
+ return options&&options.includeDeliveryState?{notification,deliveryState}:notification;
 }
 async function notifyMentions(env,actor,text,extra={},skipIds=[],allowIds=null,ctx=null){
  const value=String(text||"");
@@ -1927,12 +2000,18 @@ async function route(request,env,u,ctx){
    await run(stmt(env.DB_GROUP,"INSERT INTO group_messages(id,group_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",mid,x[1],u.id,messageText,JSON.stringify(media),b.replyTo?.id||null,JSON.stringify({replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}),ts));
    await run(stmt(env.DB_GROUP,"UPDATE group_conversations SET updated_at=? WHERE id=?",ts,x[1]));
    const recipients=await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND user_id<>? AND left_at IS NULL",x[1],u.id));
-   const notificationRecipientIds=[];
-   for(const recipient of recipients){
-    const mute=await first(stmt(env.DB_GROUP,"SELECT muted FROM group_member_settings WHERE group_id=? AND user_id=?",x[1],recipient.user_id));
-    if(Number(mute?.muted)!==1){notificationRecipientIds.push(String(recipient.user_id));await notify(env,recipient.user_id,u.id,"dm",u.name+"さんからグループメッセージが届きました",{conversationId:x[1],group:true,messageId:mid,handle:u.handle},ctx,u)}
-    await broadcast(env,recipient.user_id,{type:"message",conversationId:x[1],group:true,message:{id:mid,text:messageText,img:mediaUrl(media[0])||"",media,ts,...realtimeSenderFields(u),replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}});
-   }
+   const recipientIds=[...new Set(recipients.map(row=>String(row.user_id||"").trim()).filter(Boolean))];
+   const [notificationSettingsByUser,mutedRecipientIds]=await Promise.all([
+    loadRecipientNotificationSettings(env,recipientIds),
+    loadMutedRecipientIds(env.DB_GROUP,"group_member_settings","group_id",x[1],recipientIds)
+   ]);
+   const notificationRecipientIds=recipientIds.filter(userId=>!mutedRecipientIds.has(userId));
+   const messageEvent={type:"message",conversationId:x[1],group:true,message:{id:mid,text:messageText,img:mediaUrl(media[0])||"",media,ts,...realtimeSenderFields(u),replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}};
+   await broadcastToRecipients(env,recipientIds,messageEvent,REALTIME_FANOUT_CONCURRENCY,async recipientId=>{
+    if(mutedRecipientIds.has(recipientId))return "delivered";
+    const result=await notify(env,recipientId,u.id,"dm",u.name+"さんからグループメッセージが届きました",{conversationId:x[1],group:true,messageId:mid,handle:u.handle},ctx,u,{settingsBundle:notificationSettingsByUser.get(recipientId),includeDeliveryState:true});
+    return result?.deliveryState||"delivered";
+   });
    if(b.replyTo&&b.replyTo.id){
     const parent=await first(stmt(env.DB_GROUP,"SELECT sender_id,body FROM group_messages WHERE id=? AND group_id=? AND deleted_at IS NULL",String(b.replyTo.id),x[1]));
     if(parent&&notificationRecipientIds.includes(String(parent.sender_id)))await notify(env,parent.sender_id,u.id,"reply",u.name+"さんがあなたのメッセージに返信しました",{conversationId:x[1],group:true,messageId:mid,replyTo:String(b.replyTo.id),snippet:messageText.slice(0,180)},ctx,u);
@@ -2552,12 +2631,18 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   if(moderationFailure)return bad(moderationFailure.message,moderationFailure.status);
   await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_messages(id,channel_id,author_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",mid,channelId,u.id,messageText,JSON.stringify(media),replyId||null,JSON.stringify(payload),ts));
   const recipients=await all(stmt(env.DB_COMMUNITY,"SELECT m.user_id FROM community_members m JOIN community_channels c ON c.community_id=m.community_id WHERE c.id=? AND m.user_id<>?",channelId,u.id));
-  const notificationRecipientIds=[];
-  for(const recipient of recipients){
-   const channelSettings=await first(stmt(env.DB_COMMUNITY,"SELECT muted FROM community_channel_settings WHERE channel_id=? AND user_id=?",channelId,recipient.user_id));
-   if(Number(channelSettings?.muted)!==1){notificationRecipientIds.push(String(recipient.user_id));await notify(env,recipient.user_id,u.id,"community",u.name+"さんが #"+String(member.channel_name||"チャンネル")+" に投稿しました",{communityId:member.community_id,channelId,messageId:mid,handle:u.handle},ctx)}
-   await broadcast(env,recipient.user_id,{type:"community_message",channelId,message:{id:mid,text:messageText,img:media[0]?.url||media[0]||"",media,ts,...realtimeSenderFields(u),replyTo:replyInfo,forwardedFrom:payload.forwardedFrom,sticker:normalizeStoredSticker(payload.sticker)}});
-  }
+  const recipientIds=[...new Set(recipients.map(row=>String(row.user_id||"").trim()).filter(Boolean))];
+  const [notificationSettingsByUser,mutedRecipientIds]=await Promise.all([
+   loadRecipientNotificationSettings(env,recipientIds,member.community_id),
+   loadMutedRecipientIds(env.DB_COMMUNITY,"community_channel_settings","channel_id",channelId,recipientIds)
+  ]);
+  const notificationRecipientIds=recipientIds.filter(userId=>!mutedRecipientIds.has(userId));
+  const messageEvent={type:"community_message",channelId,message:{id:mid,text:messageText,img:media[0]?.url||media[0]||"",media,ts,...realtimeSenderFields(u),replyTo:replyInfo,forwardedFrom:payload.forwardedFrom,sticker:normalizeStoredSticker(payload.sticker)}};
+  await broadcastToRecipients(env,recipientIds,messageEvent,REALTIME_FANOUT_CONCURRENCY,async recipientId=>{
+   if(mutedRecipientIds.has(recipientId))return "delivered";
+   const result=await notify(env,recipientId,u.id,"community",u.name+"さんが #"+String(member.channel_name||"チャンネル")+" に投稿しました",{communityId:member.community_id,channelId,messageId:mid,handle:u.handle},ctx,null,{settingsBundle:notificationSettingsByUser.get(recipientId),includeDeliveryState:true});
+   return result?.deliveryState||"delivered";
+  });
   if(replyId){
    const parent=await first(stmt(env.DB_COMMUNITY,"SELECT author_id,body FROM community_messages WHERE id=? AND channel_id=? AND deleted_at IS NULL",replyId,channelId));
    if(parent&&notificationRecipientIds.includes(String(parent.author_id)))await notify(env,parent.author_id,u.id,"reply",u.name+"さんがあなたのメッセージに返信しました",{communityId:member.community_id,channelId,messageId:mid,replyTo:replyId,snippet:messageText.slice(0,180)},ctx);

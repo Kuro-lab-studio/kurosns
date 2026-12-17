@@ -476,6 +476,10 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape'&&activeChatC
 export function openChatMessageEditor(message){beginChatComposerEdit(message)}
 
 let chatMessageDisplayCount=100,chatMessageDisplayStart=0,chatMessageDisplayQuery='';
+window.addEventListener('kuro-sns-account-cache-clear',()=>{
+  chatMessageDisplayStart=0;chatMessageDisplayQuery='';chatPendingIncomingCount=0;
+  chatPinnedOwnerKey='';chatPinnedConversationIds=[];
+});
 function renderChatMessageWindow(body,messages,filtered,conversationId,query,unreadStartIndex){
   const draw=()=>{
     const maxStart=Math.max(0,filtered.length-chatMessageDisplayCount);

@@ -80,8 +80,10 @@ export function removeDeletedPostFromCaches(postId){
     }
     deletedIds.forEach(id=>postCache.delete(id));
   }
+  const prunedPosts=new WeakSet();
   const prunePostReferences=post=>{
-    if(!post||typeof post!=='object')return;
+    if(!post||typeof post!=='object'||prunedPosts.has(post))return;
+    prunedPosts.add(post);
     if(post.quotedPost&&deletedIds.has(String(post.quotedPost.id||''))){
       post.quotedPost=null;
       post.quoteUnavailable=true;

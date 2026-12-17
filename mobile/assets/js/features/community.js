@@ -378,7 +378,7 @@ export function msgEl(m,ch){
   if(m.mine&&m.delivery==='sending')nm.appendChild(h('small','msg-stamp-status','送信中…'));
   else if(m.mine&&m.delivery==='failed'){const retry=h('button','msg-stamp-status','送信失敗 · 再送信');retry.type='button';retry.onclick=event=>{event.stopPropagation();retryCommunityMessage(String(m.clientId||m.id))};nm.appendChild(retry)}
   if(m.mine&&m.delivery!=='sending'&&m.delivery!=='failed'&&Number(m.readTotal)>0){
-    const readers=Array.isArray(m.readBy)?m.readBy:[];
+    let readers=Array.isArray(m.readBy)?m.readBy:[];
     const status=h('button','msg-stamp-status','既読 '+Number(m.readCount||0)+'/'+Number(m.readTotal||0));status.type='button';
     status.title='既読ユーザー一覧を開く';
     status.onclick=async event=>{

@@ -1946,7 +1946,7 @@ test("story UI accepts the Worker items response and uses remote story reply and
 
 test("scheduled cleanup deletes expired stories and their D1 reactions",async()=>{
  const socialDb=new FakeD1({
-  allRows:sql=>sql.includes("SELECT id FROM stories WHERE expires_at<=?")?[{id:"expired-story-1"}]:[]
+  allRows:sql=>sql.includes("SELECT id FROM stories WHERE created_at<=?")?[{id:"expired-story-1"}]:[]
  });
  const likesDb=new FakeD1();
  await worker.scheduled({}, {DB_SOCIAL:socialDb,DB_LIKES:likesDb});
@@ -1968,14 +1968,17 @@ test("scheduled retention cleanup removes old DM, group and community messages w
  const dmSelection=dmDb.reads.find(call=>call.sql.includes("FROM direct_messages m"));
  const groupSelection=groupDb.reads.find(call=>call.sql.includes("FROM group_messages m"));
  const communitySelection=communityDb.reads.find(call=>call.sql.includes("FROM community_messages m"));
- assert.ok(dmSelection&&/NOT EXISTS/.test(dmSelection.sql)&&/direct_pins/.test(dmSelection.sql));
- assert.ok(groupSelection&&/NOT EXISTS/.test(groupSelection.sql)&&/group_pins/.test(groupSelection.sql));
- assert.ok(communitySelection&&/NOT EXISTS/.test(communitySelection.sql)&&/community_pins/.test(communitySelection.sql));
+ assert.ok(dmSelection&&!/NOT EXISTS/.test(dmSelection.sql)&&/m.created_at<\?/.test(dmSelection.sql));
+ assert.ok(groupSelection&&!/NOT EXISTS/.test(groupSelection.sql)&&/m.created_at<\?/.test(groupSelection.sql));
+ assert.ok(communitySelection&&!/NOT EXISTS/.test(communitySelection.sql)&&/m.created_at<\?/.test(communitySelection.sql));
  assert.ok(dmDb.calls.some(call=>call.sql.includes("DELETE FROM direct_read_receipts")));
+  assert.ok(dmDb.calls.some(call=>call.sql.includes("DELETE FROM direct_pins")));
  assert.ok(dmDb.calls.some(call=>call.sql.includes("DELETE FROM direct_reactions")));
  assert.ok(groupDb.calls.some(call=>call.sql.includes("DELETE FROM group_read_receipts")));
+  assert.ok(groupDb.calls.some(call=>call.sql.includes("DELETE FROM group_pins")));
  assert.ok(groupDb.calls.some(call=>call.sql.includes("DELETE FROM group_reactions")));
  assert.ok(communityDb.calls.some(call=>call.sql.includes("DELETE FROM community_message_reads")));
+  assert.ok(communityDb.calls.some(call=>call.sql.includes("DELETE FROM community_pins")));
  assert.ok(likesDb.calls.some(call=>call.sql.includes("DELETE FROM community_message_reactions")));
  assert.ok(dmDb.calls.some(call=>call.sql.includes("DELETE FROM direct_messages")));
  assert.ok(groupDb.calls.some(call=>call.sql.includes("DELETE FROM group_messages")));
@@ -2006,7 +2009,7 @@ test("scheduled post retention removes old threads and their related records",as
  assert.deepEqual(postDeletes.map(call=>call.args),[["old-reply"],["old-post"]]);
 });
 
-test("scheduled post retention preserves a thread if any reply is saved",async()=>{
+test("scheduled post retention deletes old threads even when replies are saved",async()=>{
  const postsDb=new FakeD1({
   allRows:sql=>{
    if(sql.includes("SELECT id FROM posts WHERE parent_id IS NULL"))return[{id:"saved-root"}];
@@ -2019,7 +2022,7 @@ test("scheduled post retention preserves a thread if any reply is saved",async()
  assert.equal(postsDb.calls.some(call=>call.sql.includes("DELETE FROM posts")),false);
 });
 
-test("POST /stories stores story body, media and an exact 24-hour expiration",async t=>{
+test("POST /stories stores story body, media and an exact 30-day expiration",async t=>{
  mockSupabaseProfiles(t);
  const socialDb=new FakeD1();
  const response=await worker.fetch(new Request("https://example.test/api/stories",{
@@ -2032,7 +2035,7 @@ test("POST /stories stores story body, media and an exact 24-hour expiration",as
  assert.equal(data.uid,USER_ID);
  assert.equal(data.text,"テストストーリー");
  assert.equal(data.img,"https://res.cloudinary.com/example/image/upload/story.png");
- assert.equal(data.expiresAt-data.ts,86400000);
+ assert.equal(data.expiresAt-data.ts,30*86400000);
  const insert=socialDb.calls.find(call=>call.sql.includes("INSERT INTO stories("));
  assert.ok(insert);
  assert.equal(insert.args[1],USER_ID);

@@ -15,6 +15,39 @@ function observeKuroPagination(button,root,edge,load){
 
 /* Chat list improvements: per-account pins, unread boundary, and new-message jump. */
 let chatPinnedOwnerKey='',chatPinnedConversationIds=[],chatPendingIncomingCount=0,chatConversationClickSuppressedUntil=0;
+let chatConversationFilter='all',chatConversationListCache=[],chatConversationOffline=false;
+const CHAT_CONVERSATION_FILTERS=[['all','すべて'],['unread','未読'],['direct','個人'],['group','グループ'],['pinned','固定']];
+function chatConversationMatchesQuery(item,query){
+  if(!query)return true;
+  return String(item&&item.name||'').toLowerCase().includes(query)||
+    String(item&&item.handle||'').toLowerCase().includes(query)||
+    String(item&&item.last||'').toLowerCase().includes(query);
+}
+function chatConversationFilterMatches(item,filter=chatConversationFilter){
+  if(filter==='unread')return Number(item&&item.unread)>0;
+  if(filter==='direct')return !item?.group;
+  if(filter==='group')return !!item?.group;
+  if(filter==='pinned')return isChatConversationPinned(item&&item.id);
+  return true;
+}
+function renderChatConversationFilters(list,query){
+  const host=$('#chat-list-filters');if(!host)return;
+  const matching=(Array.isArray(list)?list:[]).filter(item=>chatConversationMatchesQuery(item,query));
+  host.replaceChildren();
+  CHAT_CONVERSATION_FILTERS.forEach(([value,label])=>{
+    const count=value==='all'?matching.length:matching.filter(item=>chatConversationFilterMatches(item,value)).length;
+    const button=h('button','chat-list-filter',label+' '+count);button.type='button';
+    button.setAttribute('role','tab');button.setAttribute('aria-selected',String(chatConversationFilter===value));
+    button.tabIndex=chatConversationFilter===value?0:-1;
+    button.onclick=()=>{
+      chatConversationFilter=value;
+      const box=$('#convs'),scrollTop=box?box.scrollTop:0;
+      renderConversationList(chatConversationListCache,String($('#convq').value||'').trim().toLowerCase(),true,scrollTop);
+    };
+    host.appendChild(button);
+  });
+}
+
 function chatPinOwnerKey(){return String(ME&&(ME.id||ME.userId||ME.user_id||ME.handle)||'anonymous')}
 function getPinnedConversationIds(){const owner=chatPinOwnerKey();if(owner!==chatPinnedOwnerKey){chatPinnedOwnerKey=owner;try{const p=JSON.parse(localStorage.getItem('kuro-sns-chat-pins-v1:'+owner)||'[]');chatPinnedConversationIds=Array.isArray(p)?Array.from(new Set(p.map(String))).slice(0,10):[]}catch(_){chatPinnedConversationIds=[]}}return chatPinnedConversationIds}
 function isChatConversationPinned(id){return getPinnedConversationIds().includes(String(id))}
@@ -226,10 +259,8 @@ export async function loadConvs(options={}){
     const list=await API.convs();
     if(requestId!==conversationListRequestId||query!==$('#convq').value.trim().toLowerCase())return;
     if(!query){badgeConversationCache=list.map(item=>({...item}));badgeDataReady=true;updateLocalBadges()}
-    box.innerHTML='';
-    sortChatConversations(list.filter(c=>!query||String(c.name||'').toLowerCase().includes(query)||(c.handle||'').toLowerCase().includes(query)||(c.last||'').toLowerCase().includes(query))).forEach(c=>box.appendChild(buildChatConversationRow(c)));;
-    if(!box.children.length)box.appendChild(h('div','hint',list.length?'検索結果がありません':'トークはまだありません。右上の＋から始めましょう'));
-    if(preserveScroll)box.scrollTop=oldScrollTop;
+    chatConversationOffline=false;
+    renderConversationList(list,query,preserveScroll,oldScrollTop);
   }catch(error){if(requestId===conversationListRequestId){console.warn('会話一覧の読み込みに失敗しました',error);$('#convs').replaceChildren(h('div','hint','会話一覧を読み込めませんでした。再度お試しください'))}}
 }
 

@@ -1946,7 +1946,7 @@ test("story UI accepts the Worker items response and uses remote story reply and
 
 test("scheduled cleanup deletes expired stories and their D1 reactions",async()=>{
  const socialDb=new FakeD1({
-  allRows:sql=>sql.includes("SELECT id FROM stories WHERE created_at<=?")?[{id:"expired-story-1"}]:[]
+  allRows:sql=>sql.includes("FROM stories WHERE created_at<=?")?[{id:"expired-story-1"}]:[]
  });
  const likesDb=new FakeD1();
  await worker.scheduled({}, {DB_SOCIAL:socialDb,DB_LIKES:likesDb});

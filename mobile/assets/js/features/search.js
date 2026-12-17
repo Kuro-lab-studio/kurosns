@@ -176,12 +176,12 @@ async function openKuroSearchResult(item){
     }
     if(kuroSearchType==='communities'){
       if(!item.isMember){toast('このコミュニティは検索できますが、閲覧には参加が必要です。招待リンクから参加してください。');return}
-      go('community',true);await loadComms();C.cid=String(item.id);C.chid='';await loadChs();
+      go('community',true);await loadComms();$('#view-community').classList.remove('mobile-community-list-open');C.cid=String(item.id);C.chid='';await loadChs();
       return;
     }
     if(kuroSearchType==='messages'){
       if(item.kind==='community'){
-        go('community',true);await loadComms();C.cid=String(item.communityId);C.chid=String(item.channelId);
+        go('community',true);await loadComms();$('#view-community').classList.remove('mobile-community-list-open');$('#view-community').classList.add('mobile-channel-open');C.cid=String(item.communityId);C.chid=String(item.channelId);
         $('#cq').value=kuroSearchQuery;await loadChs();C.chid=String(item.channelId);await loadChMsgs();
         return;
       }

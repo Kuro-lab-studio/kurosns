@@ -1921,6 +1921,30 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
 
 <!-- KURO SNS Christmas theme copied from Kuro-lab-studio/Kyoyu. Remove this link to disable. -->
 <link rel="stylesheet" href="/christmas.css?v=20261216-light1">
+
+<style id="kuro-sns-mobile-usability-refresh">
+@media(max-width:760px){
+  body.kuro-mobile-app .mobile-home-headline{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-right:9px;min-height:42px}
+  body.kuro-mobile-app .mobile-home-headline h1{padding:13px 15px 0;margin:0;min-width:0}
+  body.kuro-mobile-app .mobile-home-actions{display:flex;align-items:center;gap:5px;margin-top:6px}
+  body.kuro-mobile-app .mobile-home-action{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:32px;padding:0 9px;border:1px solid var(--line);border-radius:18px;background:var(--bg);color:var(--accent);font:inherit;font-size:11px;font-weight:800;white-space:nowrap}
+  body.kuro-mobile-app .mobile-home-action svg{width:15px;height:15px}
+  body.kuro-mobile-app .chat-list-filters{gap:5px;padding:7px 9px}
+  body.kuro-mobile-app .chat-list-filter{min-height:30px;padding:0 10px;font-size:11px}
+  body.kuro-mobile-app #profile-settings-btn:not([hidden]){display:inline-flex}
+  body.kuro-mobile-app #view-community .community-mobile-stage-title{display:none;padding:16px 16px 9px;background:var(--card);font-size:17px;font-weight:900;border-bottom:1px solid var(--line)}
+  body.kuro-mobile-app #view-community.mobile-community-list-open .community-mobile-stage-title{display:block}
+  body.kuro-mobile-app #view-community.mobile-community-list-open>.rail{display:flex!important}
+  body.kuro-mobile-app #view-community.mobile-community-list-open>.chpanel,
+  body.kuro-mobile-app #view-community.mobile-community-list-open>.msgpane{display:none!important}
+  body.kuro-mobile-app #view-community:not(.mobile-community-list-open):not(.mobile-channel-open)>.rail{display:none!important}
+  body.kuro-mobile-app #view-community:not(.mobile-community-list-open):not(.mobile-channel-open)>.chpanel{display:flex!important}
+  body.kuro-mobile-app #view-community .community-mobile-list-back{display:none;align-items:center;justify-content:center;gap:4px;min-height:38px;padding:0 8px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--accent);font-size:11px;font-weight:800;white-space:nowrap}
+  body.kuro-mobile-app #view-community:not(.mobile-community-list-open):not(.mobile-channel-open) .community-mobile-list-back{display:inline-flex}
+  body.kuro-mobile-app #view-community .community-mobile-list-back svg{width:15px;height:15px}
+  body.kuro-mobile-app #view-community .chhead>div{min-width:0}
+}
+</style>
 </head>
 <body class="kuro-mobile-app">
 <a class="skip-link" href="#main-content">本文へ移動</a>
@@ -2055,20 +2079,17 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
 <nav class="nav" aria-label="メインメニュー">
   <div class="logo"><img class="logo-mark" src="/logo/kurolab_icon_toumei_160.png" alt="" width="160" height="160" decoding="async"><span>KURO SNS</span></div>
     <button type="button" class="navitem active" data-go="home" aria-label="ホーム" title="ホーム" aria-current="page"><svg class="i"><use href="#home"/></svg><span class="l">ホーム</span></button>
-   <button type="button" class="navitem" data-go="search" aria-label="検索" title="検索"><svg class="i"><use href="#search"/></svg><span class="l">検索</span></button>
   <button type="button" class="navitem" data-go="community" aria-label="コミュニティ" title="コミュニティ"><svg class="i"><use href="#hash"/></svg><span class="l">コミュニティ</span></button>
-  <button type="button" class="navitem" data-go="discover" aria-label="つながり" title="つながり"><svg class="i"><use href="#users"/></svg><span class="l">つながり</span></button>
   <button type="button" class="navitem" data-go="chat" aria-label="トーク" title="トーク"><svg class="i"><use href="#reply"/></svg><span class="l">トーク</span><span class="badge" id="navchat" style="display:none"></span></button>
   <button type="button" class="navitem" data-go="notif" aria-label="通知" title="通知"><svg class="i"><use href="#bell"/></svg><span class="l">通知</span><span class="badge" id="navnotif" style="display:none"></span></button>
   <button type="button" class="navitem" data-go="profile" aria-label="プロフィール" title="プロフィール"><svg class="i"><use href="#user"/></svg><span class="l">プロフィール</span></button>
-  <button type="button" class="navitem" id="setbtn" data-go="settings" aria-label="設定" title="設定"><svg class="i"><use href="#settings"/></svg><span class="l">設定</span></button>
   <button class="btn post-btn" data-go="home" data-focus="1"><span>投稿する</span></button>
   <button class="me" data-go="profile"><span id="navav"></span><div class="t"><b id="navname"></b><span id="navid"></span></div></button>
 </nav>
 <main class="main" id="main-content" tabindex="-1">
 <section class="view active" id="view-home">
   <div class="feedcol">
-    <div class="feedhead"><h1>ホーム</h1><div class="tabs" id="feedtabs"><button class="on">最新</button><button>人気</button><button>フォロー中</button><button>保存</button></div><div class="feed-displaybar"><span id="feed-mode-label">最新の投稿を表示中</span><select id="saved-collection-filter" aria-label="保存コレクションで絞り込み" hidden><option value="">すべての保存</option></select><button type="button" id="saved-collections-manage" hidden>コレクション管理</button><button type="button" id="feed-density" aria-pressed="false">表示: 標準</button></div></div>
+    <div class="feedhead"><div class="mobile-home-headline"><h1>ホーム</h1><div class="mobile-home-actions"><button type="button" class="mobile-home-action" id="mobile-search-open" aria-label="KURO SNS全体を検索"><svg class="i"><use href="#search"/></svg><span>検索</span></button><button type="button" class="mobile-home-action" data-go="discover" aria-label="つながりを見つける"><svg class="i"><use href="#users"/></svg><span>つながり</span></button></div></div><div class="tabs" id="feedtabs"><button class="on">最新</button><button>人気</button><button>フォロー中</button><button>保存</button></div><div class="feed-displaybar"><span id="feed-mode-label">最新の投稿を表示中</span><select id="saved-collection-filter" aria-label="保存コレクションで絞り込み" hidden><option value="">すべての保存</option></select><button type="button" id="saved-collections-manage" hidden>コレクション管理</button><button type="button" id="feed-density" aria-pressed="false">表示: 標準</button></div></div>
     <div class="stories" id="stories" aria-label="ストーリー一覧" tabindex="0"></div>
     <div class="feedscroll" id="feed">
       <div class="composer"><span id="myav"></span><div class="box">
@@ -2127,8 +2148,9 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
   </div>
 </section>
 <section class="view" id="view-community">
+  <div class="community-mobile-stage-title">コミュニティを選択</div>
   <aside class="rail" id="rail" aria-label="コミュニティ一覧"></aside>
-  <div class="chpanel"><div class="chhead"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><button class="row" id="cheadbtn" aria-label="コミュニティの設定" style="min-width:0"><span id="cname"></span><svg class="i" style="width:18px;height:18px;color:var(--muted)"><use href="#settings"/></svg></button><div style="display:flex;gap:4px"><button type="button" class="post-tool" id="comm-admin-features" hidden>管理</button><button type="button" class="post-tool" id="comm-events-shortcut">作成</button></div></div></div><div class="chlist" id="chlist"></div></div>
+  <div class="chpanel"><div class="chhead"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><button type="button" class="community-mobile-list-back" id="community-mobile-list-back" aria-label="コミュニティ一覧に戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg><span>戻る</span></button><button class="row" id="cheadbtn" aria-label="コミュニティの設定" style="min-width:0"><span id="cname"></span><svg class="i" style="width:18px;height:18px;color:var(--muted)"><use href="#settings"/></svg></button><div style="display:flex;gap:4px"><button type="button" class="post-tool" id="comm-admin-features" hidden>管理</button><button type="button" class="post-tool" id="comm-events-shortcut">作成</button></div></div></div><div class="chlist" id="chlist"></div></div>
   <div class="msgpane">
     <div class="msghead"><button type="button" class="community-mobile-back" id="community-mobile-back" aria-label="チャンネル一覧に戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg><span>戻る</span></button><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
       <label class="search sm"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">KURO SNS統合検索</span><input type="text" id="cq" placeholder="KURO SNS検索（メッセージ）"></label>
@@ -2142,6 +2164,7 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
   <div class="convlist">
     <div style="display:flex;align-items:center;justify-content:space-between;padding-right:12px"><h1>トーク</h1><div style="display:flex;gap:4px"><button type="button" class="chat-head-action" id="groupinvites" title="グループへの招待">招待</button><button class="iconbtn" id="newgroup" aria-label="グループチャットを作成" title="グループチャット"><svg class="i"><use href="#users"/></svg></button><button class="iconbtn" id="newconv" aria-label="新しいトーク" title="新しいトーク"><svg class="i"><use href="#plus"/></svg></button></div></div>
     <label class="search"><svg class="i" style="width:20px;height:20px"><use href="#search"/></svg><span class="sr">トーク一覧を絞り込む</span><input type="text" id="convq" placeholder="トーク一覧を絞り込む"></label>
+    <div class="chat-list-filters" id="chat-list-filters" role="tablist" aria-label="トークの絞り込み"></div>
     <div style="flex:1;min-height:0;overflow-y:auto" id="convs"></div>
   </div>
   <div class="chatpane">
@@ -2182,7 +2205,7 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
     <div class="banner"><i style="left:6%;top:30%;width:120px;height:120px;border-radius:50%;background:#FFD9A8"></i><i style="left:30%;top:-30px;width:200px;height:200px;border-radius:50%;background:#4B5BFF;opacity:.9"></i><i style="right:12%;top:36px;width:140px;height:140px;border-radius:24px;background:#FFC9D9"></i></div>
     <div class="pmain">
       <div class="pav" id="pavatar"></div>
-      <div class="pactions"><button class="btn" id="editbtn">プロフィールを編集</button><button class="btn ghost" id="logoutbtn">ログアウト</button><button class="btn" id="followbtn" style="display:none"></button><button class="btn ghost" id="dmbtn" style="display:none">メッセージ</button></div>
+      <div class="pactions"><button class="btn ghost" id="profile-settings-btn" data-go="settings" hidden>設定</button><button class="btn" id="editbtn">プロフィールを編集</button><button class="btn ghost" id="logoutbtn">ログアウト</button><button class="btn" id="followbtn" style="display:none"></button><button class="btn ghost" id="dmbtn" style="display:none">メッセージ</button></div>
       <div class="pname" id="pname"></div><div class="pid" id="pid"></div>
       <p id="pbio" style="white-space:pre-wrap"></p><div id="plink" style="margin-top:10px;font-size:13px;color:#44445C"></div>
       <div class="pstats" id="pstats"></div><div id="prelation" class="profile-relation-info"></div>
@@ -2328,7 +2351,7 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
   <button type="button" class="end" id="kuroCallMiniEnd">終了</button>
  </div>
 </div>
-<script src="./assets/js/kuro-sns-feature-loader.js?v=20261217-chat-perf2"></script>
+<script src="./assets/js/kuro-sns-feature-loader.js?v=20261218-ui1"></script>
 <script src="./assets/js/core.js?v=20261217-chat-perf2"></script>
 
 

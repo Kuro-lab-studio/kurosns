@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import worker, {RealtimeHub,stickerAssetGatewayUrl,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds} from "./kuro-sns-worker.js";
+import worker, {RealtimeHub,stickerAssetGatewayUrl,cloudinaryMediaFromUrl,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds} from "./kuro-sns-worker.js";
 const FRONTEND_FEATURES = ["home", "posts", "community", "settings", "chat", "notifications", "profile", "calls"];
 function readFrontendSource(relativeHtmlPath) {
   const html = fs.readFileSync(new URL(relativeHtmlPath, import.meta.url), "utf8");
@@ -2022,6 +2022,72 @@ test("scheduled post retention deletes old threads even when replies are saved",
  assert.ok(postsDb.calls.some(call=>call.sql.includes("DELETE FROM posts")));
 });
 
+
+test("Cloudinary media URL parsing preserves raw extensions and safely handles transformed URLs",()=>{
+ const raw=cloudinaryMediaFromUrl("https://res.cloudinary.com/obh7ipic/raw/upload/v1797648000/kurosns/user-media-30d/document.pdf","obh7ipic");
+ assert.deepEqual(raw,{publicId:"kurosns/user-media-30d/document.pdf",resourceType:"raw"});
+ const image=cloudinaryMediaFromUrl("https://res.cloudinary.com/obh7ipic/image/upload/c_fill,w_640/v1797648000/kurosns/user-media-30d/photo.png","obh7ipic");
+ assert.deepEqual(image,{publicId:"kurosns/user-media-30d/photo",resourceType:"image"});
+ const noVersionTransform=cloudinaryMediaFromUrl("https://res.cloudinary.com/obh7ipic/image/upload/c_fill,w_640/kurosns/user-media-30d/photo.png","obh7ipic");
+ assert.equal(noVersionTransform,null);
+ const sticker=cloudinaryMediaFromUrl("https://res.cloudinary.com/obh7ipic/image/upload/v1797648000/kurosns/stickers/pack/sticker.png","obh7ipic");
+ assert.equal(sticker,null);
+});
+
+test("scheduled Cloudinary cleanup deletes confirmed image, video and raw assets",async t=>{
+ const rows=[
+  {asset_key:"image:kurosns/user-media-30d/image",public_id:"kurosns/user-media-30d/image",resource_type:"image"},
+  {asset_key:"video:kurosns/user-media-30d/video",public_id:"kurosns/user-media-30d/video",resource_type:"video"},
+  {asset_key:"raw:kurosns/user-media-30d/document.pdf",public_id:"kurosns/user-media-30d/document.pdf",resource_type:"raw"}
+ ];
+ const socialDb=new FakeD1({
+  allRows:sql=>sql.includes("FROM kurosns_media_retention_queue")?rows:[],
+  firstValue:sql=>sql.includes("COUNT(*)")?{total:0}:null
+ });
+ const originalFetch=globalThis.fetch,calls=[];
+ globalThis.fetch=async(input,init={})=>{
+  const url=new URL(typeof input==="string"?input:input.url);
+  calls.push({url,init});
+  assert.equal(init.method,"DELETE");
+  assert.match(String(init.headers?.authorization||""),/^Basic /);
+  const body=new URLSearchParams(String(init.body||""));
+  assert.equal(body.get("invalidate"),"true");
+  const ids=body.getAll("public_ids[]");
+  assert.equal(ids.length,1);
+  return jsonResponse({deleted:Object.fromEntries(ids.map(id=>[id,"deleted"]))});
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ await worker.scheduled({},{
+  DB_SOCIAL:socialDb,
+  CLOUDINARY_CLOUD_NAME:"obh7ipic",
+  CLOUDINARY_API_KEY:"test-api-key",
+  CLOUDINARY_API_SECRET:"test-api-secret"
+ });
+ assert.deepEqual(calls.map(call=>call.url.pathname.split("/").slice(-2,-1)[0]).sort(),["image","raw","video"]);
+ assert.equal(socialDb.calls.filter(call=>call.sql.includes("DELETE FROM kurosns_media_retention_queue WHERE asset_key=?")).length,3);
+ assert.equal(socialDb.calls.some(call=>call.sql.includes("attempts=attempts+1")),false);
+});
+
+test("scheduled Cloudinary cleanup retains failed assets and records retry error",async t=>{
+ const asset={asset_key:"image:kurosns/user-media-30d/retry",public_id:"kurosns/user-media-30d/retry",resource_type:"image"};
+ const socialDb=new FakeD1({
+  allRows:sql=>sql.includes("FROM kurosns_media_retention_queue")?[asset]:[],
+  firstValue:sql=>sql.includes("COUNT(*)")?{total:1}:null
+ });
+ const originalFetch=globalThis.fetch;
+ globalThis.fetch=async()=>jsonResponse({error:{message:"Invalid API Key"}},401);
+ t.after(()=>{globalThis.fetch=originalFetch});
+ await worker.scheduled({},{
+  DB_SOCIAL:socialDb,
+  CLOUDINARY_CLOUD_NAME:"obh7ipic",
+  CLOUDINARY_API_KEY:"invalid-api-key",
+  CLOUDINARY_API_SECRET:"invalid-api-secret"
+ });
+ const retry=socialDb.calls.find(call=>call.sql.includes("attempts=attempts+1"));
+ assert.ok(retry);
+ assert.equal(retry.args[0],"Cloudinary Admin API HTTP 401: Invalid API Key");
+ assert.equal(socialDb.calls.some(call=>call.sql.includes("DELETE FROM kurosns_media_retention_queue WHERE asset_key=?")),false);
+});
 
 test("POST /uploads tags user media and queues the exact Cloudinary asset for 30-day deletion",async t=>{
  const originalFetch=globalThis.fetch;

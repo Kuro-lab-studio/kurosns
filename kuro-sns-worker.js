@@ -2643,7 +2643,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   const messageIds=page.map(row=>String(row.id)),authorIds=page.map(row=>String(row.author_id));
   const marks=messageIds.map(()=>"?").join(",");
   const ownMessageIds=page.filter(row=>String(row.author_id)===String(u.id)).map(row=>String(row.id));
-  const ownMarks=ownMessageIds.map(()=>" ?".trim()).join(",");
+  const ownMarks=ownMessageIds.map(()=>"?").join(",");
   const [memberCountRow,readCountRows,reactionRows]=await Promise.all([
    first(stmt(env.DB_COMMUNITY,"SELECT COUNT(*) AS count FROM community_members WHERE community_id=?",member.community_id)),
    ownMessageIds.length?all(stmt(env.DB_COMMUNITY,"SELECT message_id,COUNT(*) AS count FROM community_message_reads WHERE message_id IN ("+ownMarks+") AND user_id<>? GROUP BY message_id",...ownMessageIds,u.id)):[],

@@ -348,15 +348,15 @@ export function cloudinaryMediaFromUrl(value,cloudName){
  if(!cloud)return null;
  const prefix="/"+cloud+"/";
  if(!parsed.pathname.startsWith(prefix))return null;
- const match=parsed.pathname.slice(prefix.length).match(/^(image|video|raw)\\/upload\\/(.+)$/);
+ const match=parsed.pathname.slice(prefix.length).match(/^(image|video|raw)\/upload\/(.+)$/);
  if(!match)return null;
  const resourceType=match[1];
  let path=match[2];
- const versionMatch=path.match(/(?:^|\\/)v[0-9]+\\/(.+)$/);
+ const versionMatch=path.match(/(?:^|\/)v[0-9]+\/(.+)$/);
  if(versionMatch)path=versionMatch[1];
  else if(path.split("/").some((segment,index,segments)=>index<segments.length-1&&/^(?:a|ar|b|bo|c|co|dpr|e|fl|f|g|h|ki|l|o|q|r|so|sp|t|u|w|x|y|z)_[A-Za-z0-9]/.test(segment)))return null;
- path=path.replace(/^\\/+/, "");
- if(!path||path.includes("/../")||path.includes("\\\\"))return null;
+ path=path.replace(/^\/+/, "");
+ if(!path||path.includes("/../")||path.includes("\\"))return null;
  let publicId;
  try{publicId=decodeURIComponent(path)}catch{return null}
  if(resourceType!=="raw"){

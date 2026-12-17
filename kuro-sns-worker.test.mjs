@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import vm from "node:vm";
 import worker, {RealtimeHub,stickerAssetGatewayUrl,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds} from "./kuro-sns-worker.js";
 const FRONTEND_FEATURES = ["home", "posts", "community", "settings", "chat", "notifications", "profile", "calls"];
 function readFrontendSource(relativeHtmlPath) {
@@ -2683,4 +2684,73 @@ test("permanent realtime publish errors are not added to the retry queue",async(
  assert.equal(result.queuedRecipients,0);
  assert.equal(sendAttempts,1,"permanent 4xx responses should not be retried");
  assert.equal(queueWrites,0);
+});
+
+
+test("home post deletion prunes every feed cache and cached reply descendants without reloading",()=>{
+ const homeSource=fs.readFileSync(new URL("./assets/js/features/home.js",import.meta.url),"utf8");
+ const start=homeSource.indexOf("export function removeDeletedPostFromCaches(");
+ const end=homeSource.indexOf("export function renderCachedFeed(",start);
+ assert.ok(start>=0&&end>start,"deletion cache helper should be present");
+ const helperSource=homeSource.slice(start,end).replace("export function","function");
+ const root={id:"root-1",replies:3};
+ const reply={id:"reply-1",parent:"root-1",postId:"root-1"};
+ const nestedReply={id:"reply-2",parent:"reply-1",postId:"reply-1"};
+ const quoted={id:"quoted-1",quotedPost:{id:"root-1"}};
+ const feedCache=new Map([
+  ["recommended::",{items:[root,quoted]}],
+  ["following::",{items:[{id:"root-1"},{id:"following-2"}]}],
+  ["latest::",{items:[{id:"root-1"}]}],
+  ["popular::",{items:[{id:"popular-1"}]}],
+  ["saved::",{items:[{id:"root-1"}]}]
+ ]);
+ const postCache=new Map([
+  ["root-1",root],["reply-1",reply],["reply-2",nestedReply],["quoted-1",quoted]
+ ]);
+ const empty={style:{},textContent:""};
+ const context=vm.createContext({
+  window:{KuroPostCache:postCache},
+  feedViewCache:feedCache,
+  feedRequestId:10,
+  feed:{tab:"latest"},
+  feedEmptyMessage:()=>"投稿がありません。",
+  document:{querySelectorAll:()=>[]},
+  $:selector=>selector==="#posts"?{children:[{}]}:selector==="#empty"?empty:null
+ });
+ vm.runInContext(helperSource+"\nremoveDeletedPostFromCaches",context);
+ const remove=context.removeDeletedPostFromCaches;
+ const removed=remove("root-1");
+ assert.deepEqual([...removed].sort(),["reply-1","reply-2","root-1"]);
+ for(const entry of feedCache.values())assert.equal(entry.items.some(item=>["root-1","reply-1","reply-2"].includes(String(item.id))),false);
+ assert.equal(postCache.has("root-1"),false);
+ assert.equal(postCache.has("reply-1"),false);
+ assert.equal(postCache.has("reply-2"),false);
+ assert.equal(quoted.quotedPost,null);
+ assert.equal(quoted.quoteUnavailable,true);
+ assert.equal(context.feedRequestId,11,"in-flight feed requests must be invalidated");
+
+ const parent={id:"parent-1",replies:3};
+ const child={id:"child-1",parent:"parent-1"};
+ const grandchild={id:"grandchild-1",parent:"child-1"};
+ const secondCache=new Map([["feed",{items:[parent]}]]);
+ const secondPosts=new Map([["parent-1",parent],["child-1",child],["grandchild-1",grandchild]]);
+ const secondContext=vm.createContext({
+  window:{KuroPostCache:secondPosts},feedViewCache:secondCache,feedRequestId:1,feed:{tab:"latest"},
+  feedEmptyMessage:()=>"投稿がありません。",document:{querySelectorAll:()=>[]},
+  $:selector=>selector==="#posts"?{children:[{}]}:selector==="#empty"?{style:{},textContent:""}:null
+ });
+ vm.runInNewContext(helperSource+"\nremoveDeletedPostFromCaches",secondContext);
+ const removedReply=secondContext.removeDeletedPostFromCaches("child-1");
+ assert.deepEqual([...removedReply].sort(),["child-1","grandchild-1"]);
+ assert.equal(secondPosts.has("child-1"),false);
+ assert.equal(secondPosts.has("grandchild-1"),false);
+ assert.equal(parent.replies,2,"deleting a reply decrements its cached parent's reply count once");
+});
+
+test("home post delete handler updates caches instead of calling loadFeed after deletion",()=>{
+ const homeSource=fs.readFileSync(new URL("./assets/js/features/home.js",import.meta.url),"utf8");
+ const match=homeSource.match(/const del=h\('button','del','削除'\);[\s\S]*?tools\.appendChild\(del\);/);
+ assert.ok(match,"post delete handler should be present");
+ assert.match(match[0],/await API\.deletePost\(p\.id\);removeDeletedPostFromCaches\(p\.id\)/);
+ assert.doesNotMatch(match[0],/loadFeed\(/);
 });

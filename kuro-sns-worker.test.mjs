@@ -2870,8 +2870,8 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261217-chat-edit-composer1"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261217-chat-edit-composer1"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261217-chat-perf1"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261217-chat-perf1"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");
@@ -2944,4 +2944,47 @@ test("PWA service workers cache only the app shell and explicitly allowlisted st
  const mobileWorker=fs.readFileSync(new URL("./mobile/mobile-sw.js",import.meta.url),"utf8");
  assert.doesNotMatch(mobileWorker,/pathname\.startsWith\(APP_PATH\)/,"mobile cache must not capture every URL beneath /mobile/");
  assert.doesNotMatch(mobileWorker,/staticDependency/,"arbitrary CDN scripts, styles, and fonts must not be cached");
+});
+
+test("chat read receipts aggregate counts and load reader profiles only on demand",()=>{
+ const worker=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
+ assert.match(worker,/SELECT COUNT\(\*\) AS count FROM group_members WHERE group_id=\? AND left_at IS NULL/);
+ assert.match(worker,/SELECT rr\.message_id,COUNT\(\*\) AS count FROM group_read_receipts/);
+ assert.match(worker,/const ownMessageIds=!direct\?page\.filter\(row=>String\(row\.sender_id\)===String\(u\.id\)\)/);
+ assert.match(worker,/SELECT COUNT\(\*\) AS count FROM community_members WHERE community_id=\?/);
+ assert.match(worker,/SELECT message_id,COUNT\(\*\) AS count FROM community_message_reads/);
+ assert.match(worker,/\/conversations\/\(\[\^\/\]\+\)\/messages\/\(\[\^\/\]\+\)\/readers/);
+ assert.match(worker,/\/channels\/\(\[\^\/\]\+\)\/messages\/\(\[\^\/\]\+\)\/readers/);
+ assert.doesNotMatch(worker,/readTotalMembers|readByMap|readerProfiles=await getSupabaseProfiles/);
+ assert.match(worker,/自分が送信したメッセージの既読一覧だけ取得できます/);
+});
+
+test("chat and community history keep the rendered DOM window bounded",()=>{
+ for(const root of ["./assets/js","./mobile/assets/js"]){
+  const chat=fs.readFileSync(new URL(root+"/features/chat.js",import.meta.url),"utf8");
+  assert.match(chat,/chatMessageDisplayCount=100/);
+  assert.match(chat,/for\(let index=start;index<end;index\+\+\)/);
+  assert.match(chat,/さらに過去のメッセージを表示/);
+  const core=fs.readFileSync(new URL(root+"/core.js",import.meta.url),"utf8");
+  assert.match(core,/function renderCommunityMessageWindow\(/);
+  assert.match(core,/for\(let index=start;index<end;index\+\+\)/);
+  assert.match(core,/chatMessagesCache=\[\];chatMessageNext=null/);
+ }
+ const mobileCore=fs.readFileSync(new URL("./mobile/assets/js/core.js",import.meta.url),"utf8");
+ assert.match(mobileCore,/const MOBILE_CHAT_MAX_MESSAGES=600/);
+ assert.match(mobileCore,/records\.slice\(12\)/);
+});
+
+test("frontend caches use bounded LRU limits and cap retained feed pages",()=>{
+ for(const root of ["./assets/js","./mobile/assets/js"]){
+  const core=fs.readFileSync(new URL(root+"/core.js",import.meta.url),"utf8");
+  assert.match(core,/const feedViewCache=createBoundedLruMap\(12\)/);
+  assert.match(core,/const navigationLoads=createBoundedLruMap\(32\)/);
+  assert.match(core,/const communityMessageSeenIds=createBoundedLruMap\(160\)/);
+  assert.match(core,/function clearUserScopedRuntimeCaches\(\)/);
+  const home=fs.readFileSync(new URL(root+"/features/home.js",import.meta.url),"utf8");
+  assert.match(home,/slice\(0,200\)/);
+ }
+ const desktop=fs.readFileSync(new URL("./assets/js/core.js",import.meta.url),"utf8");
+ assert.match(desktop,/const channelMessagesCache=createBoundedLruMap\(6\)/);
 });

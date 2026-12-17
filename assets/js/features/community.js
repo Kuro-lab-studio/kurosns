@@ -459,19 +459,7 @@ export function communityMessageSignature(messages){
 }
 
 export function renderCommunityMessageList(messages,ch,previousLastReadAt,previousUnreadCount){
-  const box=$('#cmsgs');box.replaceChildren();
-  if(!messages.length)box.appendChild(h('div','community-empty','#'+ch.name+' の最初のメッセージを送ってみましょう。'));
-  if(communityMessageNext){
-    const older=h('button','community-history-more','過去のメッセージを読み込む');
-    older.type='button';older.onclick=()=>loadChMsgs({older:true,preserveScroll:true});box.appendChild(older);observeKuroPagination(older,box,'top',()=>older.click());
-  }
-  let unreadMarkerAdded=false;
-  messages.forEach(message=>{
-    if(!unreadMarkerAdded&&previousLastReadAt>0&&previousUnreadCount>0&&!message.mine&&Number(message.ts)>previousLastReadAt){
-      box.appendChild(h('div','unread-divider','未読メッセージ'));unreadMarkerAdded=true;
-    }
-    box.appendChild(msgEl(message,ch));
-  });
+  renderCommunityMessageWindow(messages,ch,previousLastReadAt,previousUnreadCount,$('#cmsgs'));
 }
 
 export async function loadChMsgs(options={}){
@@ -488,7 +476,7 @@ export async function loadChMsgs(options={}){
   let cachedSignature='';
   if(cachedPage&&!silent){
     /* [2026-12-15] 高速化: 前回表示を即出して、最新は裏で取得して差し替える */
-    communityMessagesCache=cachedPage.messages;communityMessageNext=cachedPage.next;communityMessageDisplayKey=cacheKey;
+    communityMessagesCache=cachedPage.messages;communityMessageNext=cachedPage.next;communityMessageDisplayKey=cacheKey;communityMessageDisplayStart=Math.max(0,communityMessagesCache.length-(Number(communityMessageDisplayCount)||100));
     cachedSignature=communityMessageSignature(cachedPage.messages);
     renderCommunityMessageList(cachedPage.messages,ch,previousLastReadAt,previousUnreadCount);bottom(box);
   }else if(!silent&&!olderPage)box.replaceChildren(h('div','hint','メッセージを読み込み中…'));
@@ -498,10 +486,12 @@ export async function loadChMsgs(options={}){
     if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId)||$('#cq').value.trim()!==searchQuery)return;
     const messageKey=String(communityId)+':'+String(channelId);
     const newChannel=communityMessageDisplayKey!==messageKey;
-    if(newChannel){communityMessagesCache=[];communityMessageNext=null;communityMessageDisplayKey=messageKey}
+    if(newChannel){communityMessagesCache=[];communityMessageNext=null;communityMessageDisplayKey=messageKey;communityMessageDisplayStart=0}
     const merged=new Map(communityMessagesCache.map(message=>[String(message.id),message]));
     pageItems.forEach(message=>merged.set(String(message.id),message));
     communityMessagesCache=[...merged.values()].sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
+    if(newChannel||(!olderPage&&!silent&&wasAtBottom))communityMessageDisplayStart=Math.max(0,communityMessagesCache.length-(Number(communityMessageDisplayCount)||100));
+    else if(olderPage)communityMessageDisplayStart=Math.max(0,communityMessageDisplayStart-pageItems.length);
     if(olderPage||newChannel||!communityMessageNext)communityMessageNext=response&&response.next||null;
     channelMessagesCache.set(messageKey,{messages:communityMessagesCache,next:communityMessageNext}); /* [2026-12-15] 次回切替用に保存 */
     const messages=communityMessagesCache;

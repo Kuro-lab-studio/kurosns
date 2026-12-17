@@ -98,8 +98,8 @@ export function renderRail(){
     if(c.iconImage){b.textContent='';const img=h('img');img.src=c.iconImage;img.alt='';img.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';b.appendChild(img)}
     if(c.unread&&!active)b.appendChild(h('span','badge',c.unread>99?'99+':c.unread));
     b.onclick=()=>{
-      const communityView=$('#view-community');communityView.classList.remove('mobile-channel-open');$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false');
-      if(String(C.cid)===String(c.id))return;
+      const communityView=$('#view-community');communityView.classList.remove('mobile-channel-open','mobile-community-list-open');$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false');
+      if(String(C.cid)===String(c.id)){renderRail();return;}
       communityListRequestId++;C.cid=c.id;C.chid=null;$('#cq').value='';renderRail();
       loadChs().catch(error=>toast(error.message||'コミュニティを開けませんでした'));
     };

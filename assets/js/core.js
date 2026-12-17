@@ -1226,6 +1226,7 @@ function runNavigationLoad(name,key,force){
     return Promise.resolve();
   }
   const loaders={
+    search:loadSearch,
     home:()=>{const jobs=[loadFeed(),loadStories()];
       /* [2026-12-15] 高速化: スマホでは非表示の右カラム（トレンド/おすすめ）を取得しない。
          おすすめ分析は最大22回のAPIを呼ぶため、表示される画面幅の時だけ後回しで読む */

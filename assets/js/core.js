@@ -3449,6 +3449,9 @@ function clearUserScopedRuntimeCaches(){
   feedViewCache.clear();navigationLoads.clear();feedFollowingIds.clear();
   if(typeof channelMessagesCache!=='undefined')channelMessagesCache.clear();
   communityMessageSeenIds.clear();communityMessagesCache=[];communityMessageNext=null;communityMessageDisplayKey='';communityMessageDisplayStart=0;
+  communityRoleCache.clear();communityRoleSyncAt.clear();
+  chatMessagesCache=[];chatMessageNext=null;lastChatMessageKey='';lastChatMessageSignature='';
+  ephemeralChatReplies.clear();pendingChatSends.clear();conv=null;chatReplyTarget=null;
   window.dispatchEvent(new Event('kuro-sns-account-cache-clear'));
 }
 function enter(){

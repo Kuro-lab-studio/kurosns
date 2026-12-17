@@ -512,6 +512,52 @@ test("GET /conversations/:id/messages supports after cursors for incremental syn
  assert.match(messageSql,/ORDER BY m\.created_at ASC,m\.id ASC/);
 });
 
+test("GET /communities/:id/channels batches membership, settings, and unread counts into one SQL query",async t=>{
+ mockSupabaseProfiles(t);
+ const channelRows=Array.from({length:20},(_,index)=>({
+  is_member:1,id:"channel-"+index,name:"チャンネル"+index,topic:"topic "+index,
+  unread:index===0?5:index,last_read_at:1000+index,muted:index%3===0?1:0
+ }));
+ let capturedQuery=null;
+ const communityDb=new FakeD1({allRows:(sql,args)=>{capturedQuery={sql,args};return channelRows}});
+ const queryLog=[],prepare=communityDb.prepare.bind(communityDb);
+ communityDb.prepare=sql=>{queryLog.push(sql);return prepare(sql)};
+ const response=await worker.fetch(new Request("https://example.test/api/communities/community-1/channels",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.length,20);
+ assert.deepEqual(data[0],{id:"channel-0",name:"チャンネル0",topic:"topic 0",unread:5,lastReadAt:1000,muted:true});
+ assert.deepEqual(data[1],{id:"channel-1",name:"チャンネル1",topic:"topic 1",unread:1,lastReadAt:1001,muted:false});
+ assert.equal(queryLog.length,1,"channel count must not increase SQL query count");
+ assert.match(capturedQuery.sql,/WITH scoped_channels AS/);
+ assert.match(capturedQuery.sql,/LEFT JOIN community_channel_settings/);
+ assert.match(capturedQuery.sql,/COUNT\(\*\) AS unread/);
+ assert.match(capturedQuery.sql,/GROUP BY m\.channel_id/);
+ assert.match(capturedQuery.sql,/m\.created_at>COALESCE\(message_setting\.last_read_at,0\)/);
+ assert.deepEqual(capturedQuery.args,["community-1",USER_ID,USER_ID,"community-1",USER_ID,USER_ID]);
+});
+
+test("GET /communities/:id/channels still checks membership when a community has no channels",async t=>{
+ mockSupabaseProfiles(t);
+ const communityDb=new FakeD1({allRows:()=>[{is_member:1,id:null,name:null,topic:null,unread:0,last_read_at:0,muted:0}]});
+ const response=await worker.fetch(new Request("https://example.test/api/communities/community-empty/channels",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb});
+ assert.equal(response.status,200);
+ assert.deepEqual(await response.json(),[]);
+});
+
+test("GET /communities/:id/channels rejects a non-member using the batched membership result",async t=>{
+ mockSupabaseProfiles(t);
+ const communityDb=new FakeD1({allRows:()=>[{is_member:0,id:"channel-1",name:"秘密",topic:"",unread:0,last_read_at:0,muted:0}]});
+ const response=await worker.fetch(new Request("https://example.test/api/communities/community-1/channels",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb});
+ assert.equal(response.status,403);
+});
+
 test("GET /channels/:id/messages supports after cursors for incremental sync",async t=>{
  mockSupabaseProfiles(t);
  let messageSql="";

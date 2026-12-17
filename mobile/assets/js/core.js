@@ -1197,7 +1197,13 @@ async function writeMobileChatCache(kind,scopeId,items,next){
   return new Promise(resolve=>{
     try{
       const transaction=database.transaction(MOBILE_CHAT_DB_STORE,'readwrite');
-      transaction.objectStore(MOBILE_CHAT_DB_STORE).put(record);
+      const store=transaction.objectStore(MOBILE_CHAT_DB_STORE);
+      store.put(record);
+      const allRequest=store.getAll();
+      allRequest.onsuccess=()=>{
+        const records=(Array.isArray(allRequest.result)?allRequest.result:[]).sort((a,b)=>(Number(b.savedAt)||0)-(Number(a.savedAt)||0));
+        records.slice(12).forEach(item=>{if(item&&item.key)store.delete(item.key)});
+      };
       transaction.oncomplete=()=>resolve(true);
       transaction.onerror=()=>resolve(false);
       transaction.onabort=()=>resolve(false);

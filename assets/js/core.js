@@ -2542,7 +2542,7 @@ function renderCommunityMessageWindow(messages,ch,previousLastReadAt=0,previousU
         else loadChMsgs({older:true,preserveScroll:true});
       };
       box.appendChild(older);
-      if(start===0&&communityMessageNext)observeKuroPagination(older,box,'top',()=>older.click());
+
     }
     let unreadMarkerAdded=false;
     for(let index=start;index<end;index++){

@@ -1211,13 +1211,8 @@ async function writeMobileChatCache(kind,scopeId,items,next){
   });
 }
 function renderCachedCommunityMessages(messages,next,box){
-  box.replaceChildren();
-  if(!messages.length)box.appendChild(h('div','community-empty','メッセージはまだありません'));
-  if(next){
-    const older=h('button','community-history-more','過去のメッセージを読み込む');
-    older.type='button';older.onclick=()=>loadChMsgs({older:true,preserveScroll:true});box.appendChild(older);
-  }
   communityMessageDisplayStart=Math.max(0,messages.length-(Number(communityMessageDisplayCount)||100));
+  communityMessageNext=next==null?null:next;
   renderCommunityMessageWindow(messages,C.chs.find(item=>String(item.id)===String(C.chid)),0,0,box);
   bottom(box);
 }
@@ -2598,7 +2593,7 @@ function renderCommunityMessageWindow(messages,ch,previousLastReadAt=0,previousU
         else loadChMsgs({older:true,preserveScroll:true});
       };
       box.appendChild(older);
-      if(start===0&&communityMessageNext)observeKuroPagination(older,box,'top',()=>older.click());
+
     }
     let unreadMarkerAdded=false;
     for(let index=start;index<end;index++){

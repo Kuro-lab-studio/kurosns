@@ -2754,3 +2754,70 @@ test("home post delete handler updates caches instead of calling loadFeed after 
  assert.match(match[0],/await API\.deletePost\(p\.id\);removeDeletedPostFromCaches\(p\.id\)/);
  assert.doesNotMatch(match[0],/loadFeed\(/);
 });
+
+test("realtime reconnect catch-up is limited to three pages and resumes the persisted cursor on desktop and mobile",async()=>{
+ for(const assetRoot of ["./assets/js","./mobile/assets/js"]){
+  const core=fs.readFileSync(new URL(assetRoot+"/core.js",import.meta.url),"utf8");
+  const start=core.indexOf("function cursorTime(value){");
+  const end=core.indexOf("async function syncActiveData(options={}){",start);
+  assert.ok(start>=0&&end>start,"realtime catch-up helpers must be present in "+assetRoot);
+  const source=core.slice(start,end);
+  assert.match(source,/const REALTIME_CATCHUP_MAX_PAGES = 3/);
+  for(const type of ["feed","chat","community","notifications"]){
+   assert.ok(source.includes("type:'"+type+"'"),assetRoot+" should retain a cursor for "+type);
+  }
+  assert.doesNotMatch(source,/page<20/,"reconnect recovery must not retain the old twenty-page loop");
+
+  const storage=new Map();
+  const localStorage={
+   getItem:key=>storage.has(key)?storage.get(key):null,
+   setItem:(key,value)=>storage.set(key,String(value)),
+   removeItem:key=>storage.delete(key)
+  };
+  const responses=[
+   {items:[{id:"post-1"}],next:{after:"101",afterId:"post-1"}},
+   {items:[{id:"post-2"}],next:{after:"102",afterId:"post-2"}},
+   {items:[{id:"post-3"}],next:{after:"103",afterId:"post-3"}},
+   {items:[{id:"post-4"}],next:{after:"104",afterId:"post-4"}},
+   {items:[{id:"post-5"}],next:null}
+  ];
+  const calls=[],inserted=[];
+  const makeContext=()=>{
+   const context=vm.createContext({
+    window:{localStorage},
+    ME:{id:USER_ID},
+    REMOTE:true,
+    feed:{tab:"latest",q:"",tag:""},
+    feedViewCache:new Map([["latest::",{items:[{id:"seed",ts:"100"}]}]]),
+    feedCacheKey:()=>"latest::",
+    $:selector=>selector==="#view-home"?{classList:{contains:()=>true}}:null,
+    API:{feed:async options=>{
+     calls.push({...options});
+     const response=responses.shift();
+     if(!response)throw new Error("Unexpected extra page request");
+     return response;
+    }},
+    insertRealtimePost:post=>inserted.push(post),
+    loadFeed:async()=>{throw new Error("Catch-up should continue from the stored cursor, not reload the feed")}
+   });
+   vm.runInContext(source+"\\nthis.syncFeedForTest=syncNewFeedPosts;",context);
+   return context;
+  };
+
+  const first=makeContext();
+  await first.syncFeedForTest();
+  assert.equal(calls.length,3,assetRoot+" should stop the first recovery batch after three pages");
+  assert.equal(inserted.length,3);
+  assert.equal(storage.size,1,"the next-page cursor must be persisted after the initial batch");
+  const saved=JSON.parse([...storage.values()][0]);
+  assert.equal(saved.cursor.after,"103");
+  assert.equal(saved.cursor.afterId,"post-3");
+
+  const afterReload=makeContext();
+  await afterReload.syncFeedForTest();
+  assert.equal(calls.length,5,"the next recovery should fetch only the remaining two pages");
+  assert.equal(inserted.length,5);
+  assert.deepEqual(calls.map(call=>call.after),["100","101","102","103","104"]);
+  assert.equal(storage.size,0,"the persisted cursor must be cleared only after the backlog is fully recovered");
+ }
+});

@@ -490,6 +490,7 @@ export async function loadProfile(options={}){
   // Only linked-account rows explicitly marked public are displayed. RLS also enforces this at the database layer.
   loadPublicExternalAccounts(u.id,requestId,pl);
   $('#editbtn').style.display=$('#logoutbtn').style.display=u.isMe?'':'none';
+  const profileSettingsButton=$('#profile-settings-btn');if(profileSettingsButton)profileSettingsButton.hidden=!u.isMe;
   const fb=$('#followbtn');fb.style.display=$('#dmbtn').style.display=u.isMe?'none':'';fb.textContent=u.isFollowing?'フォロー中':'フォローする';fb.className='btn'+(u.isFollowing?' ghost':'');
   fb.setAttribute('aria-pressed',String(!!u.isFollowing));
   fb.onclick=async()=>{fb.disabled=true;try{await followAndPush(u.handle,!u.isFollowing,u.id);await loadProfile();await loadDiscover();await loadUsers();await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{fb.disabled=false}};

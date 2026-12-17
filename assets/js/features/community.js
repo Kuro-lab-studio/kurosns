@@ -552,7 +552,11 @@ export function renderCommunityMessageUpdate(communityId,channelId,oldId,message
   const channel=C.chs.find(item=>String(item.id)===String(channelId));if(!channel)return;
   const box=$('#cmsgs'),old=box.querySelector('[data-community-message-id="'+CSS.escape(String(oldId))+'"]');
   if(old)old.replaceWith(msgEl(message,channel));
-  else box.appendChild(msgEl(message,channel));
+  else{
+    const index=communityMessagesCache.findIndex(item=>String(item.id)===String(message.id));
+    const start=Math.max(0,Number(communityMessageDisplayStart)||0),limit=Math.max(20,Number(communityMessageDisplayCount)||100);
+    if(index>=start&&index<start+limit)renderCommunityMessageWindow(communityMessagesCache,channel,Number(channel.lastReadAt)||0,Number(channel.unread)||0,box);
+  }
 }
 
 export async function sendPendingCommunityMessage(clientId){

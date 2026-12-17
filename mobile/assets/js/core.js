@@ -1880,14 +1880,27 @@ function updateConversationPreview(conversationId,message,incrementUnread=false)
   }
   const node=Array.from($('#convs').querySelectorAll('[data-conversation-id]')).find(el=>el.dataset.conversationId===key);
   if(node){
-    const preview=node.querySelector('.t span');if(preview)preview.textContent=((itemData&&itemData.unread)?'● ':'')+conversationMessagePreview(message);
+    const preview=node.querySelector('.conv-preview')||node.querySelector('.t span');
+    if(preview){preview.textContent=conversationMessagePreview(message);preview.classList.toggle('is-unread',!!(itemData&&Number(itemData.unread)>0))}
     const stamp=node.querySelector('.r');
     if(stamp){
-      stamp.textContent=tm(message.ts);
+      const time=stamp.querySelector('.conv-time');
+      if(time)time.textContent=listTime(message.ts||Date.now());
+      else stamp.textContent=tm(message.ts||Date.now());
+      stamp.querySelectorAll('.badge').forEach(badge=>badge.remove());
       const unread=Number(itemData&&itemData.unread||0);
       if(unread)stamp.appendChild(h('span','badge',unread>99?'99+':unread));
     }
-    if(!$('#convq').value.trim()&&node.parentElement)node.parentElement.insertBefore(node,node.parentElement.firstChild);
+    if(!$('#convq').value.trim()&&node.parentElement){
+      const rows=Array.from(node.parentElement.querySelectorAll('[data-conversation-id]'));
+      if(node.classList.contains('pinned')){
+        const firstPinned=rows.find(el=>el!==node&&el.classList.contains('pinned'));
+        node.parentElement.insertBefore(node,firstPinned||node.parentElement.firstChild);
+      }else{
+        const firstRegular=rows.find(el=>el!==node&&!el.classList.contains('pinned'));
+        node.parentElement.insertBefore(node,firstRegular||null);
+      }
+    }
   }
   if(badgeDataReady)updateLocalBadges();
   else if(incrementUnread&&!active){const current=Number($('#navchat').textContent)||0;setBadge('#navchat',current+1)}
@@ -1916,6 +1929,7 @@ function appendRealtimeChatMessage(event){
   }
   if(!body.querySelector('[data-message-id]'))body.replaceChildren();
   const oldHeight=body.scrollHeight,oldTop=body.scrollTop,wasAtBottom=oldHeight-oldTop-body.clientHeight<90;
+   if(!isMine&&!isSystem&&typeof window.KuroSNSChatNewMessageArrived==='function')window.KuroSNSChatNewMessageArrived(conversationId,1,wasAtBottom);
   body.appendChild(renderChatMessageNode(m,conversationId,$('#msgsearch').value.trim()));
   if(String(lastChatMessageKey)===conversationId){
     const index=chatMessagesCache.findIndex(item=>String(item.id)===String(m.id));

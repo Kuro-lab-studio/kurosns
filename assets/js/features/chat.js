@@ -12,6 +12,25 @@ function observeKuroPagination(button,root,edge,load){
   button.addEventListener('click',()=>observer.disconnect(),{once:true});
 }
 
+
+/* Chat list improvements: per-account pins, unread boundary, and new-message jump. */
+let chatPinnedOwnerKey='',chatPinnedConversationIds=[],chatPendingIncomingCount=0,chatConversationClickSuppressedUntil=0;
+function chatPinOwnerKey(){return String(ME&&(ME.id||ME.userId||ME.user_id||ME.handle)||'anonymous')}
+function getPinnedConversationIds(){const owner=chatPinOwnerKey();if(owner!==chatPinnedOwnerKey){chatPinnedOwnerKey=owner;try{const p=JSON.parse(localStorage.getItem('kuro-sns-chat-pins-v1:'+owner)||'[]');chatPinnedConversationIds=Array.isArray(p)?Array.from(new Set(p.map(String))).slice(0,10):[]}catch(_){chatPinnedConversationIds=[]}}return chatPinnedConversationIds}
+function isChatConversationPinned(id){return getPinnedConversationIds().includes(String(id))}
+function sortChatConversations(list){const pins=getPinnedConversationIds();return(Array.isArray(list)?list:[]).map((item,index)=>({item,index,pinned:pins.includes(String(item.id))})).sort((a,b)=>(Number(b.pinned)-Number(a.pinned))||((Number(b.item.ts)||Date.parse(b.item.ts)||0)-(Number(a.item.ts)||Date.parse(a.item.ts)||0))||a.index-b.index).map(x=>x.item)}
+function formatChatConversationTime(value){if(value===undefined||value===null||value==='')return'';const n=Number(value),d=new Date(Number.isFinite(n)&&n>0?(n<1e12?n*1000:n):value);if(Number.isNaN(d.getTime()))return'';const now=new Date(),day=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime(),diff=Math.round((day(now)-day(d))/86400000);if(diff<=0)return d.toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});if(diff===1)return'昨日';return(d.getFullYear()!==now.getFullYear()?d.getFullYear()+'/':'')+(d.getMonth()+1)+'/'+d.getDate()}
+function ensureChatConversationStyles(){if(document.getElementById('kuro-chat-list-polish-styles'))return;const st=document.createElement('style');st.id='kuro-chat-list-polish-styles';st.textContent='.conv{min-height:76px}.conv.pinned{background:color-mix(in srgb,var(--accent-soft) 48%,transparent)}.conv .t{min-width:0}.conv .conv-preview{display:block;margin-top:3px;max-width:100%;font-size:12px!important;font-weight:400!important;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}.conv .conv-preview.is-unread{color:var(--ink);font-weight:700!important}.conv .r{min-width:42px;flex:0 0 auto}.conv .conv-time{white-space:nowrap}.conv .conv-pin{font-size:11px;color:var(--accent)}.chat-conversation-menu{position:fixed;z-index:10050;min-width:190px;padding:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 36px #0002}.chat-conversation-menu[hidden]{display:none}.chat-conversation-menu button{display:flex;width:100%;align-items:center;min-height:42px;padding:8px 12px;border:0;border-radius:8px;background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:left;cursor:pointer}.chatpane.chatpane-jump-host{position:relative}#chat-jump-latest{position:absolute;z-index:15;right:20px;bottom:88px;display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 15px;border:1px solid var(--line);border-radius:22px;background:var(--card);color:var(--ink);font:inherit;font-size:12px;font-weight:800;box-shadow:0 5px 20px #0002;cursor:pointer}#chat-jump-latest[hidden]{display:none}@media(max-width:760px){#chat-jump-latest{right:12px;bottom:82px;min-height:38px;padding:0 12px}}';document.head.appendChild(st)}
+function closeChatConversationMenu(){const m=document.getElementById('kuro-chat-conversation-menu');if(!m)return;if(m._dismiss){document.removeEventListener('pointerdown',m._dismiss);document.removeEventListener('keydown',m._keyDismiss);m._dismiss=null;m._keyDismiss=null}m.hidden=true;m.replaceChildren()}
+function openChatConversationMenu(c,row){ensureChatConversationStyles();let m=document.getElementById('kuro-chat-conversation-menu');if(!m){m=document.createElement('div');m.id='kuro-chat-conversation-menu';m.className='chat-conversation-menu';m.hidden=true;document.body.appendChild(m)}closeChatConversationMenu();const pinned=isChatConversationPinned(c.id),action=document.createElement('button');action.type='button';action.textContent=pinned?'📌 固定を解除':'📌 上部に固定';action.onclick=async()=>{const id=String(c.id),ids=getPinnedConversationIds().slice();if(pinned)chatPinnedConversationIds=ids.filter(x=>x!==id);else{if(ids.length>=10){toast('トークの固定は最大10件です');closeChatConversationMenu();return}chatPinnedConversationIds=[id,...ids.filter(x=>x!==id)]}try{localStorage.setItem('kuro-sns-chat-pins-v1:'+chatPinOwnerKey(),JSON.stringify(chatPinnedConversationIds))}catch(_){toast('この端末に固定設定を保存できませんでした');closeChatConversationMenu();return}closeChatConversationMenu();await loadConvs({preserveScroll:true});toast(pinned?'トークの固定を解除しました':'トークを上部に固定しました')};m.appendChild(action);const r=row.getBoundingClientRect();m.hidden=false;m.style.left=Math.max(8,Math.min(innerWidth-218,r.left))+'px';m.style.top=Math.max(8,Math.min(innerHeight-58,r.bottom-4))+'px';m._dismiss=e=>{if(!m.contains(e.target))closeChatConversationMenu()};m._keyDismiss=e=>{if(e.key==='Escape')closeChatConversationMenu()};document.addEventListener('pointerdown',m._dismiss);document.addEventListener('keydown',m._keyDismiss)}
+function buildChatConversationRow(c){ensureChatConversationStyles();const pinned=isChatConversationPinned(c.id),unread=Math.max(0,Number(c.unread)||0),name=String(c.name||'ユーザー'),b=h('button','conv'+(conv&&String(conv.id)===String(c.id)?' sel':'')+(pinned?' pinned':''));b.dataset.conversationId=String(c.id);const t=h('div','t'),r=h('div','r'),title=h('b');title.textContent=name;if(c.group)title.appendChild(h('small','conv-muted',' · グループ'));if(c.muted)title.appendChild(h('small','conv-muted',' · ミュート中'));const preview=h('span','conv-preview',String(c.last||'メッセージはまだありません'));preview.classList.toggle('is-unread',unread>0);if(unread)preview.setAttribute('aria-label','未読 '+unread+' 件: '+String(c.last||''));t.append(title,preview);r.appendChild(h('span','conv-time',formatChatConversationTime(c.ts)));if(pinned)r.appendChild(h('span','conv-pin','📌'));if(unread)r.appendChild(h('span','badge',unread>99?'99+':unread));b.append(av(name,48,c.avatar),t,r);b.setAttribute('aria-label',name+(pinned?'、上部に固定':'')+(unread?'、未読 '+unread+' 件':'')+(c.group?'、グループチャット':''));b.title='長押しまたは右クリックで固定設定';b.onclick=()=>{if(Date.now()<chatConversationClickSuppressedUntil){chatConversationClickSuppressedUntil=0;return}selectConv(c)};b.addEventListener('contextmenu',e=>{e.preventDefault();openChatConversationMenu(c,b)});b.addEventListener('keydown',e=>{if((e.shiftKey&&e.key==='F10')||e.key==='ContextMenu'){e.preventDefault();openChatConversationMenu(c,b)}});let timer=0;b.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')return;clearTimeout(timer);timer=setTimeout(()=>{chatConversationClickSuppressedUntil=Date.now()+1000;openChatConversationMenu(c,b)},520)},{passive:true});['pointerup','pointerleave','pointercancel'].forEach(type=>b.addEventListener(type,()=>clearTimeout(timer),{passive:true}));return b}
+function findChatUnreadStartIndex(messages,lastReadAt,unreadCount){const incoming=[];(Array.isArray(messages)?messages:[]).forEach((m,i)=>{if(!m||m.mine)return;const raw=m.ts||m.created_at||m.createdAt||0,n=Number(raw),time=Number.isFinite(n)&&n>0?(n<1e12?n*1000:n):(Date.parse(raw)||0);incoming.push({index:i,time})});if(!incoming.length)return-1;const n=Number(lastReadAt),readTime=Number.isFinite(n)&&n>0?(n<1e12?n*1000:n):(Date.parse(lastReadAt)||0);if(readTime){const hit=incoming.find(x=>x.time>readTime);if(hit)return hit.index}const count=Math.min(incoming.length,Math.max(0,Number(unreadCount)||0));return count?incoming[incoming.length-count].index:-1}
+function ensureChatJumpButton(){const body=$('#chatbody');if(!body||!body.parentElement)return null;const pane=body.parentElement;pane.classList.add('chatpane-jump-host');let b=document.getElementById('chat-jump-latest');if(!b){b=h('button','','↓ 新着メッセージ');b.id='chat-jump-latest';b.type='button';b.hidden=true;pane.appendChild(b);b.onclick=()=>{chatPendingIncomingCount=0;syncChatJumpButton();bottom(body)}}else if(b.parentElement!==pane)pane.appendChild(b);if(!body._kuroChatJumpScrollBound){body._kuroChatJumpScrollBound=true;body.addEventListener('scroll',()=>{if(body.scrollHeight-body.scrollTop-body.clientHeight<72){chatPendingIncomingCount=0;syncChatJumpButton()}},{passive:true})}return b}
+function syncChatJumpButton(){const b=ensureChatJumpButton();if(!b)return;b.hidden=chatPendingIncomingCount<=0;b.textContent='↓ 新着メッセージ'+(chatPendingIncomingCount>0?' '+chatPendingIncomingCount+'件':'')}
+function clearChatPendingNewMessages(){chatPendingIncomingCount=0;syncChatJumpButton()}
+function addChatPendingNewMessages(count,atBottom){if(atBottom)chatPendingIncomingCount=0;else chatPendingIncomingCount=Math.min(999,chatPendingIncomingCount+Math.max(0,Number(count)||0));syncChatJumpButton()}
+window.KuroSNSChatNewMessageArrived=(id,count,atBottom)=>{if(conv&&String(conv.id)===String(id))addChatPendingNewMessages(count,!!atBottom)};
+
 export function clearChatReply(){
   chatReplyTarget=null;
   $('#chatreplypreview').hidden=true;
@@ -49,7 +68,7 @@ export function setChatSelectionControls(active){
 
 export function clearSelectedConversation(){
   finishChatComposerEdit(false);if(typeof window.KuroSNSCancelCommunityComposerEdit==='function')window.KuroSNSCancelCommunityComposerEdit(false);
-  conv=null;$('#chatcallaudio').hidden=true;$('#chatcallchoices').hidden=true;$('#chatcallaudio').setAttribute('aria-expanded','false');clearChatReply();setChatSelectionControls(false);
+  conv=null;clearChatPendingNewMessages();$('#chatcallaudio').hidden=true;$('#chatcallchoices').hidden=true;$('#chatcallaudio').setAttribute('aria-expanded','false');clearChatReply();setChatSelectionControls(false);
   $('#chname').textContent='トークを選んでください';$('#chav').replaceChildren();$('#chstatus').textContent='';
   $('#chatbody').replaceChildren(chatEmptyState('トークを選んでください','左側の一覧から会話を選ぶと、ここにメッセージが表示されます。'));
 }
@@ -161,8 +180,8 @@ export function updateConversationUnreadState(conversationId,unread=0){
   if(cached)cached.unread=count;
   const node=Array.from($('#convs').querySelectorAll('[data-conversation-id]')).find(item=>item.dataset.conversationId===key);
   if(node){
-    const preview=node.querySelector('.t span');
-    if(preview)preview.textContent=(count?'● ':'')+String(preview.textContent||'').replace(/^●\s*/,'');
+    const preview=node.querySelector('.conv-preview')||node.querySelector('.t span');
+    if(preview)preview.classList.toggle('is-unread',count>0);
     const stamp=node.querySelector('.r'),badge=stamp&&stamp.querySelector('.badge');
     if(badge)badge.remove();
     if(count&&stamp)stamp.appendChild(h('span','badge',count>99?'99+':count));
@@ -175,6 +194,7 @@ export async function selectConv(c){
   if(activeChatComposerEdit&&String(activeChatComposerEdit.conversationId)!==String(c&&c.id))finishChatComposerEdit(false);
   if(typeof window.KuroSNSCancelCommunityComposerEdit==='function')window.KuroSNSCancelCommunityComposerEdit(false);
   conv=c;
+  clearChatPendingNewMessages();
   closeChatSettingsMenu();
   $('#chatsettings').hidden=false;
   clearChatReply();
@@ -207,19 +227,7 @@ export async function loadConvs(options={}){
     if(requestId!==conversationListRequestId||query!==$('#convq').value.trim().toLowerCase())return;
     if(!query){badgeConversationCache=list.map(item=>({...item}));badgeDataReady=true;updateLocalBadges()}
     box.innerHTML='';
-    list.filter(c=>!query||c.name.toLowerCase().includes(query)||(c.handle||'').toLowerCase().includes(query)||(c.last||'').toLowerCase().includes(query)).forEach(c=>{
-    const b=h('button','conv'+(conv&&conv.id===c.id?' sel':''));b.dataset.conversationId=String(c.id);
-    const t=h('div','t'),r=h('div','r',c.ts?listTime(c.ts):'');
-    const title=h('b');title.textContent=c.name;
-    if(c.group)title.appendChild(h('small','conv-muted',' · グループ'));
-    if(c.muted)title.appendChild(h('small','conv-muted',' · ミュート中'));
-    const preview=h('span');preview.append(document.createTextNode((c.unread?'● ':'')+(c.last||'メッセージはまだありません')));if(c.unread)preview.setAttribute('aria-label','未読 '+c.unread+' 件: '+(c.last||''));
-    t.append(title,preview);
-    if(c.unread)r.appendChild(h('span','badge',c.unread>99?'99+':c.unread));
-    b.append(av(c.name,48,c.avatar),t,r);
-    b.setAttribute('aria-label',c.name+(c.unread?'、未読 '+c.unread+' 件':'')+(c.group?'、グループチャット':''));b.onclick=()=>selectConv(c);
-    box.appendChild(b);
-  });
+    sortChatConversations(list.filter(c=>!query||String(c.name||'').toLowerCase().includes(query)||(c.handle||'').toLowerCase().includes(query)||(c.last||'').toLowerCase().includes(query))).forEach(c=>box.appendChild(buildChatConversationRow(c)));;
     if(!box.children.length)box.appendChild(h('div','hint',list.length?'検索結果がありません':'トークはまだありません。右上の＋から始めましょう'));
     if(preserveScroll)box.scrollTop=oldScrollTop;
   }catch(error){if(requestId===conversationListRequestId){console.warn('会話一覧の読み込みに失敗しました',error);$('#convs').replaceChildren(h('div','hint','会話一覧を読み込めませんでした。再度お試しください'))}}
@@ -587,6 +595,7 @@ export async function loadMsgs(options={}){
   if(olderPage)chatOlderBusy=false;
   const pageItems=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
   const chatMessageKey=String(selectedConversationId),newConversation=chatMessageKey!==lastChatMessageKey;
+  const previouslyKnownMessageIds=new Set(newConversation?[]:chatMessagesCache.map(message=>String(message.id)));
   if(newConversation){chatMessagesCache=[];chatMessageNext=null}
   const currentUserIds=new Set([ME&&ME.id,ME&&ME.userId,ME&&ME.user_id,ME&&ME.authUserId,ME&&ME.auth_user_id]
     .filter(value=>value!==undefined&&value!==null&&String(value).trim()!=='')
@@ -601,11 +610,13 @@ export async function loadMsgs(options={}){
   if(activeQuery)chatMessageNext=null;
   else if(olderPage||newConversation||!chatMessageNext)chatMessageNext=response&&response.next||null;
   const messages=chatMessagesCache;
+  const newlyReceivedCount=!olderPage&&silent&&!newConversation?messages.filter(message=>!message.mine&&!previouslyKnownMessageIds.has(String(message.id))).length:0;
   const chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.groupInvite&&[message.groupInvite.id,message.groupInvite.status,message.groupInvite.groupId],message.groupInviteResponse&&[message.groupInviteResponse.id,message.groupInviteResponse.status,message.groupInviteResponse.action],message.read,message.readAt||message.read_at||null,Number(message.readCount)||0,Number(message.readTotal)||0,(Array.isArray(message.readBy)?message.readBy:[]).map(person=>[person.id,person.readAt,person.name,person.handle,person.avatar]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),message.avatar||message.avatar_url||'']));
   if(silent&&chatMessageKey===lastChatMessageKey&&chatSignature===lastChatMessageSignature){
     await markChatNotificationsRead({kind:conv&&conv.group?'group':'direct',id:String(selectedConversationId)});
     return;
   }
+  if(newlyReceivedCount&&!wasAtBottom)addChatPendingNewMessages(newlyReceivedCount,false);
   // [2026-12-15] lastReadAt未取得(0)でも受信メッセージがあれば既読を付ける
   const hasUnreadIncoming=!olderPage&&(unreadCountAtOpen>0||(
     pageItems.some(message=>{
@@ -635,8 +646,11 @@ export async function loadMsgs(options={}){
   else if(!filtered.length)body.appendChild(chatEmptyState('まだメッセージがありません','下の入力欄から最初のメッセージを送って会話を始めましょう。'));
   const visibleMessages=filtered;
   if(chatMessageNext){const older=h('button','community-history-more','過去のメッセージを読み込む');older.type='button';older.onclick=()=>loadMsgs({older:true,preserveScroll:true});body.appendChild(older);observeKuroPagination(older,body,'top',()=>older.click())}
+  const unreadStartIndex=query?-1:findChatUnreadStartIndex(messages,lastReadAt,unreadCountAtOpen);
   let unreadMarkerAdded=false;
   visibleMessages.forEach(m=>{
+    const messageIndex=messages.findIndex(item=>String(item.id)===String(m.id));
+    if(!unreadMarkerAdded&&messageIndex===unreadStartIndex){body.appendChild(h('div','unread-divider','未読メッセージ'));unreadMarkerAdded=true}
     const extra=ephemeralChatReplies.get(String(m.id));
     if(extra&&!m.replyTo)m.replyTo=extra;
     body.appendChild(renderChatMessageNode(m,selectedConversationId,query));
@@ -644,6 +658,7 @@ export async function loadMsgs(options={}){
   if(preserveScroll)body.scrollTop=Math.max(0,oldTop+(body.scrollHeight-oldHeight));
   else if(silent&&!wasAtBottom)body.scrollTop=Math.min(oldTop,Math.max(0,body.scrollHeight-body.clientHeight));
   else if(!query)bottom(body);else body.scrollTop=0;
+  syncChatJumpButton();
 }
 
 export function createClientMessageId(){

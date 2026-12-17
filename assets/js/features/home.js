@@ -56,6 +56,79 @@ export function feedCacheKey(tab=feed.tab,query=feed.q,tag=feed.tag,collectionId
   return [tab||'recommended',query||'',tag||'',collectionId||''].join('::');
 }
 
+export function removeDeletedPostFromCaches(postId){
+  const rootId=String(postId||'').trim();
+  if(!rootId)return new Set();
+  const deletedIds=new Set([rootId]),removedChildrenByParent=new Map();
+  const postCache=window.KuroPostCache;
+  const parentIdOf=post=>String(post&&(post.parentId??post.parent_id??post.parent??post.postId)||'').trim();
+  // Reply posts loaded in a thread are cached separately. Collect every cached
+  // descendant before deleting entries so nested replies cannot survive.
+  if(postCache&&typeof postCache.forEach==='function'){
+    let expanded=true;
+    while(expanded){
+      expanded=false;
+      postCache.forEach((post,key)=>{
+        if(!post||deletedIds.has(String(post.id??key)))return;
+        const parentId=parentIdOf(post);
+        if(!parentId||!deletedIds.has(parentId))return;
+        const childId=String(post.id??key);
+        deletedIds.add(childId);
+        removedChildrenByParent.set(parentId,(removedChildrenByParent.get(parentId)||0)+1);
+        expanded=true;
+      });
+    }
+    deletedIds.forEach(id=>postCache.delete(id));
+  }
+  const prunePostReferences=post=>{
+    if(!post||typeof post!=='object')return;
+    if(post.quotedPost&&deletedIds.has(String(post.quotedPost.id||''))){
+      post.quotedPost=null;
+      post.quoteUnavailable=true;
+    }
+    if(Array.isArray(post.replies)){
+      post.replies=post.replies.filter(reply=>reply&&!deletedIds.has(String(reply.id||'')));
+      post.replies.forEach(prunePostReferences);
+    }
+    const decrement=removedChildrenByParent.get(String(post.id||''))||0;
+    if(decrement){
+      for(const key of ['replies','replyCount','reply_count']){
+        if(typeof post[key]==='number')post[key]=Math.max(0,post[key]-decrement);
+      }
+    }
+  };
+  // Every feed variant (recommended, following, latest, popular and saved,
+  // including query/tag/collection variants) must lose the deleted records.
+  if(typeof feedViewCache!=='undefined'&&feedViewCache&&typeof feedViewCache.forEach==='function'){
+    feedViewCache.forEach(entry=>{
+      if(!entry||!Array.isArray(entry.items))return;
+      entry.items=entry.items.filter(item=>item&&!deletedIds.has(String(item.id||'')));
+      entry.items.forEach(prunePostReferences);
+    });
+  }
+  // Keep the bounded post/thread cache in sync with feed caches.
+  if(postCache&&typeof postCache.forEach==='function')postCache.forEach(prunePostReferences);
+  // Remove already-rendered root posts and reply branches without reloading the feed.
+  document.querySelectorAll('#posts .post[data-post-id],#view-thread .post[data-post-id]').forEach(article=>{
+    if(!deletedIds.has(String(article.dataset.postId||'')))return;
+    const branch=article.closest('.reply-branch');
+    if(branch)branch.remove();else article.remove();
+  });
+  document.querySelectorAll('.inline-thread,#rlist').forEach(panel=>{
+    if(!Array.isArray(panel._replies))return;
+    panel._replies=panel._replies.filter(reply=>reply&&!deletedIds.has(String(reply.id||'')));
+    panel._replies.forEach(prunePostReferences);
+  });
+  // Ignore any feed request that started before deletion and could reinsert it.
+  feedRequestId++;
+  const box=$('#posts'),empty=$('#empty');
+  if(box&&empty&&!box.children.length){
+    empty.textContent=feedEmptyMessage(feed.tab);
+    empty.style.display='block';
+  }
+  return deletedIds;
+}
+
 export function renderCachedFeed(cache,tab){
   const box=$('#posts'),more=$('#more'),empty=$('#empty');
   box.replaceChildren();
@@ -469,7 +542,7 @@ export function postEl(p,full){
       tools.appendChild(pin);
       const edit=h('button','post-tool','編集');edit.type='button';edit.onclick=()=>openPostEditor(p);tools.appendChild(edit);
     }
-    const del=h('button','del','削除');del.type='button';del.onclick=async e=>{e.stopPropagation();if(!await ask('この投稿を削除しますか?',false))return;await API.deletePost(p.id);toast('削除しました');if(full)go(lastView,true);else{a.remove();loadFeed()}};
+    const del=h('button','del','削除');del.type='button';del.onclick=async e=>{e.stopPropagation();if(!await ask('この投稿を削除しますか?',false))return;await API.deletePost(p.id);removeDeletedPostFromCaches(p.id);toast('削除しました');if(full)go(lastView,true)};
     tools.appendChild(del);
   }else{
     const menu=h('button','post-menu-btn','⋯');menu.type='button';menu.setAttribute('aria-label','投稿メニュー');menu.onclick=e=>{e.stopPropagation();openPostSafetyMenu(p)};tools.appendChild(menu);

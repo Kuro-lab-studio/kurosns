@@ -1090,16 +1090,19 @@ test("GET /conversations/:id/messages returns typed media attachments",async t=>
 });
 
 
-test("GET /conversations/:id/messages includes group read-member names and counts",async t=>{
+test("GET /conversations/:id/messages returns group read counts without reader profiles",async t=>{
  mockSupabaseProfiles(t);
  const groupDb=new FakeD1({
-  firstValue:sql=>sql.includes("SELECT 1 FROM group_members")?{ok:1}:null,
+  firstValue:sql=>{
+   if(sql.includes("SELECT 1 FROM group_members"))return {ok:1};
+   if(sql.includes("SELECT COUNT(*) AS count FROM group_members"))return {count:2};
+   return null;
+  },
   allRows:sql=>{
    if(sql.includes("FROM group_messages m"))return [{
-    id:"message-read-1",group_id:"group-1",sender_id:PEER_ID,body:"既読確認",media_json:"[]",payload:"{}",created_at:123,edited_at:null,read_at:123,pinned:0
+    id:"message-read-1",group_id:"group-1",sender_id:USER_ID,body:"既読確認",media_json:"[]",payload:"{}",created_at:123,edited_at:null,read_at:123,pinned:0
    }];
-   if(sql.includes("SELECT user_id FROM group_members"))return [{user_id:USER_ID},{user_id:PEER_ID}];
-   if(sql.includes("SELECT rr.message_id,rr.user_id,rr.read_at"))return [{message_id:"message-read-1",user_id:USER_ID,read_at:123}];
+   if(sql.includes("SELECT rr.message_id,COUNT(*) AS count FROM group_read_receipts"))return [{message_id:"message-read-1",count:1}];
    return [];
   }
  });
@@ -1110,8 +1113,50 @@ test("GET /conversations/:id/messages includes group read-member names and count
  const item=(await response.json()).items[0];
  assert.equal(item.readCount,1);
  assert.equal(item.readTotal,1);
- assert.equal(item.readBy[0].id,USER_ID);
- assert.equal(item.readBy[0].name,"テストユーザー");
+ assert.deepEqual(item.readBy,[]);
+});
+
+test("GET /conversations/:id/messages/:messageId/readers loads names only when the sender opens the list",async t=>{
+ mockSupabaseProfiles(t);
+ const groupDb=new FakeD1({
+  firstValue:sql=>{
+   if(sql.includes("SELECT 1 FROM group_members"))return {ok:1};
+   if(sql.includes("SELECT id,sender_id FROM group_messages"))return {id:"message-read-1",sender_id:USER_ID};
+   return null;
+  },
+  allRows:sql=>sql.includes("SELECT rr.user_id,rr.read_at FROM group_read_receipts")?
+   [{user_id:PEER_ID,read_at:123}]:[]
+ });
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/group-1/messages/message-read-1/readers",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:new FakeD1(),DB_GROUP:groupDb});
+ assert.equal(response.status,200);
+ const readers=(await response.json()).items;
+ assert.equal(readers.length,1);
+ assert.equal(readers[0].id,PEER_ID);
+ assert.ok(readers[0].name);
+});
+
+test("GET /channels/:id/messages/:messageId/readers loads community reader profiles on demand",async t=>{
+ mockSupabaseProfiles(t);
+ const communityDb=new FakeD1({
+  firstValue:sql=>{
+   if(sql.includes("SELECT community_id FROM community_channels"))return {community_id:"community-1"};
+   if(sql.includes("SELECT 1 FROM community_members"))return {ok:1};
+   if(sql.includes("SELECT id,author_id FROM community_messages"))return {id:"community-message-1",author_id:USER_ID};
+   return null;
+  },
+  allRows:sql=>sql.includes("SELECT r.user_id,r.read_at FROM community_message_reads")?
+   [{user_id:PEER_ID,read_at:456}]:[]
+ });
+ const response=await worker.fetch(new Request("https://example.test/api/channels/channel-1/messages/community-message-1/readers",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb});
+ assert.equal(response.status,200);
+ const readers=(await response.json()).items;
+ assert.equal(readers.length,1);
+ assert.equal(readers[0].id,PEER_ID);
+ assert.ok(readers[0].name);
 });
 
 function makeAuthGateEnv(){

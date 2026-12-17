@@ -2800,7 +2800,7 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
     insertRealtimePost:post=>inserted.push(post),
     loadFeed:async()=>{throw new Error("Catch-up should continue from the stored cursor, not reload the feed")}
    });
-   vm.runInContext(source+"\\nthis.syncFeedForTest=syncNewFeedPosts;",context);
+   vm.runInContext(source+"\nthis.syncFeedForTest=syncNewFeedPosts;",context);
    return context;
   };
 

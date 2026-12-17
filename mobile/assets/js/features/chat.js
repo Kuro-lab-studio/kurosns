@@ -566,7 +566,7 @@ export async function loadMsgs(options={}){
   void writeMobileChatCache('conversation',selectedConversationId,messages,chatMessageNext);
   const newlyReceivedCount=!olderPage&&silent&&!newConversation?messages.filter(message=>!message.mine&&!previouslyKnownMessageIds.has(String(message.id))).length:0;
   const chatSignature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.groupInvite&&[message.groupInvite.id,message.groupInvite.status,message.groupInvite.groupId],message.groupInviteResponse&&[message.groupInviteResponse.id,message.groupInviteResponse.status,message.groupInviteResponse.action],message.read,message.readAt||message.read_at||null,Number(message.readCount)||0,Number(message.readTotal)||0,(Array.isArray(message.readBy)?message.readBy:[]).map(person=>[person.id,person.readAt,person.name,person.handle,person.avatar]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),message.avatar||message.avatar_url||'']));
-  if(silent&&chatMessageKey===lastChatMessageKey&&chatSignature===lastChatMessageSignature){
+  if(silent&&!options.jumpLatest&&chatMessageKey===lastChatMessageKey&&chatSignature===lastChatMessageSignature){
     await markChatNotificationsRead({kind:conv&&conv.group?'group':'direct',id:String(selectedConversationId)});
     return;
   }

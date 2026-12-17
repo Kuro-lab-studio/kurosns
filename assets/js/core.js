@@ -1343,77 +1343,134 @@ function latestEventCursor(items){
   });
   return latest?{after:latest.after,afterId:latest.afterId}:null;
 }
+const REALTIME_CATCHUP_MAX_PAGES = 3;
+const realtimeCatchupCursorCache = new Map();
+function realtimeCatchupCursorIdentity(type,key){
+  const scope=String(ME&&ME.id||'')+'\\u0000'+String(type||'')+'\\u0000'+String(key||'');
+  let hash=2166136261;
+  for(let i=0;i<scope.length;i++){hash^=scope.charCodeAt(i);hash=Math.imul(hash,16777619);}
+  return {scope,storageKey:'kuro:realtime-catchup:v1:'+(hash>>>0).toString(36)};
+}
+function getRealtimeCatchupCursor(type,key){
+  const identity=realtimeCatchupCursorIdentity(type,key);
+  if(realtimeCatchupCursorCache.has(identity.scope))return realtimeCatchupCursorCache.get(identity.scope);
+  try{
+    const stored=JSON.parse(window.localStorage.getItem(identity.storageKey)||'null');
+    if(stored&&stored.scope===identity.scope&&stored.cursor&&typeof stored.cursor==='object'){
+      realtimeCatchupCursorCache.set(identity.scope,stored.cursor);
+      return stored.cursor;
+    }
+  }catch(_){}
+  return null;
+}
+function saveRealtimeCatchupCursor(type,key,cursor){
+  const identity=realtimeCatchupCursorIdentity(type,key);
+  if(cursor&&typeof cursor==='object'){
+    const saved={...cursor};
+    realtimeCatchupCursorCache.set(identity.scope,saved);
+    while(realtimeCatchupCursorCache.size>64)realtimeCatchupCursorCache.delete(realtimeCatchupCursorCache.keys().next().value);
+    try{window.localStorage.setItem(identity.storageKey,JSON.stringify({scope:identity.scope,cursor:saved}));}catch(_){}
+    return saved;
+  }
+  realtimeCatchupCursorCache.delete(identity.scope);
+  try{window.localStorage.removeItem(identity.storageKey);}catch(_){}
+  return null;
+}
+async function runRealtimeCatchupBatch({type,key,cursor,fetchPage,consumePage}){
+  let nextCursor=cursor&&typeof cursor==='object'?cursor:null;
+  let pages=0;
+  while(nextCursor&&pages<REALTIME_CATCHUP_MAX_PAGES){
+    const pageCursor=nextCursor;
+    saveRealtimeCatchupCursor(type,key,pageCursor);
+    const response=await fetchPage(pageCursor);
+    const accepted=await consumePage(response);
+    if(accepted===false){
+      saveRealtimeCatchupCursor(type,key,pageCursor);
+      return {pages,nextCursor:pageCursor,hasMore:true,stopped:true};
+    }
+    pages++;
+    const next=response&&!Array.isArray(response)?response.next:null;
+    nextCursor=next&&typeof next==='object'?next:null;
+    saveRealtimeCatchupCursor(type,key,nextCursor);
+  }
+  return {pages,nextCursor,hasMore:!!nextCursor};
+}
 async function syncNewFeedPosts(){
   if(!REMOTE||!$('#view-home').classList.contains('active'))return false;
-  const tab=String(feed.tab||'latest');
+  const tab=String(feed.tab||'latest'),query=String(feed.q||'');
   if(!['latest','following'].includes(tab)||feed.tag)return false;
-  const key=feedCacheKey(tab,feed.q,'','');
+  const key=feedCacheKey(tab,query,'','');
   const cached=feedViewCache.get(key);
-  const cursor=latestEventCursor(cached&&Array.isArray(cached.items)?cached.items:[]);
+  const cursor=getRealtimeCatchupCursor('feed',key)||latestEventCursor(cached&&Array.isArray(cached.items)?cached.items:[]);
   if(!cursor){
     await loadFeed(true,{forceFetch:true,preserveScroll:true,silent:true});
     return true;
   }
-  let nextCursor=cursor;
-  for(let page=0;page<20;page++){
-    const response=await API.feed({q:feed.q,tab,after:nextCursor.after,afterId:nextCursor.afterId,limit:50});
-    const incoming=Array.isArray(response&&response.items)?response.items:[];
-    incoming.forEach(insertRealtimePost);
-    const next=response&&response.next;
-    if(!next)break;
-    nextCursor=next;
-  }
+  await runRealtimeCatchupBatch({
+    type:'feed',key,cursor,
+    fetchPage:pageCursor=>API.feed({q:query,tab,after:pageCursor.after,afterId:pageCursor.afterId,limit:50}),
+    consumePage:response=>{
+      if(!$('#view-home').classList.contains('active')||String(feed.tab||'latest')!==tab||String(feed.q||'')!==query)return false;
+      const incoming=Array.isArray(response&&response.items)?response.items:[];
+      incoming.forEach(insertRealtimePost);
+      return true;
+    }
+  });
   return true;
 }
 async function syncNewChatMessages(){
   const conversationId=conv&&String(conv.id||'');
   if(!REMOTE||!conversationId||!$('#view-chat').classList.contains('active')||!$('#view-chat').classList.contains('convopen')||$('#msgsearch').value.trim())return false;
-  let cursor=String(lastChatMessageKey||'')===conversationId?latestEventCursor(chatMessagesCache):null;
+  const group=!!conv.group;
+  const cursor=getRealtimeCatchupCursor('chat',conversationId)||(String(lastChatMessageKey||'')===conversationId?latestEventCursor(chatMessagesCache):null);
   if(!cursor){await loadMsgs({silent:true,preserveScroll:true});return true}
-  for(let page=0;page<20;page++){
-    const response=await API.messagesAfter(conversationId,cursor);
-    if(!conv||String(conv.id)!==conversationId||!$('#view-chat').classList.contains('active'))return false;
-    const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
-    items.forEach(message=>appendRealtimeChatMessage({type:'message',conversationId,group:!!conv.group,message}));
-    const next=response&&response.next;
-    if(!next)break;
-    cursor=next;
-  }
-  scheduleChatReadStateRefresh(conversationId); /* [2026-12-15] 再接続時の差分取得後に既読表示も追いつかせる */
+  const batch=await runRealtimeCatchupBatch({
+    type:'chat',key:conversationId,cursor,
+    fetchPage:pageCursor=>API.messagesAfter(conversationId,pageCursor),
+    consumePage:response=>{
+      if(!conv||String(conv.id)!==conversationId||!$('#view-chat').classList.contains('active'))return false;
+      const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+      items.forEach(message=>appendRealtimeChatMessage({type:'message',conversationId,group,message}));
+      return true;
+    }
+  });
+  if(batch.pages)scheduleChatReadStateRefresh(conversationId); /* [2026-12-15] 再接続時の差分取得後に既読表示も追いつかせる */
   return true;
 }
 async function syncNewCommunityMessages(){
   const communityId=String(C.cid||''),channelId=String(C.chid||'');
   if(!REMOTE||!communityId||!channelId||!$('#view-community').classList.contains('active')||$('#cq').value.trim())return false;
   const key=communityId+':'+channelId;
-  let cursor=communityMessageDisplayKey===key?latestEventCursor(communityMessagesCache):null;
+  const cursor=getRealtimeCatchupCursor('community',key)||(communityMessageDisplayKey===key?latestEventCursor(communityMessagesCache):null);
   if(!cursor){await loadChMsgs({silent:true});return true}
-  for(let page=0;page<20;page++){
-    const response=await API.chMessagesAfter(channelId,cursor);
-    if(String(C.cid)!==communityId||String(C.chid)!==channelId)return false;
-    const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
-    items.forEach(message=>appendRealtimeCommunityMessage({type:'community_message',channelId,message}));
-    const next=response&&response.next;
-    if(!next)break;
-    cursor=next;
-  }
+  await runRealtimeCatchupBatch({
+    type:'community',key,cursor,
+    fetchPage:pageCursor=>API.chMessagesAfter(channelId,pageCursor),
+    consumePage:response=>{
+      if(String(C.cid)!==communityId||String(C.chid)!==channelId||!$('#view-community').classList.contains('active'))return false;
+      const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+      items.forEach(message=>appendRealtimeCommunityMessage({type:'community_message',channelId,message}));
+      return true;
+    }
+  });
   return true;
 }
 async function syncNewNotifications(){
   if(!REMOTE)return false;
   if(!badgeDataReady){await badges(true);return true}
-  const cursor=latestEventCursor(badgeNotificationCache)||{after:"0",afterId:""};
-  let nextCursor=cursor;
-  for(let page=0;page<20;page++){
-    const response=await API.notifsAfter(nextCursor);
-    const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
-    items.forEach(appendRealtimeNotification);
-    const next=response&&response.next;
-    if(!next)break;
-    nextCursor=next;
-  }
+  const cursor=getRealtimeCatchupCursor('notifications','all')||latestEventCursor(badgeNotificationCache)||{after:"0",afterId:""};
+  await runRealtimeCatchupBatch({
+    type:'notifications',key:'all',cursor,
+    fetchPage:pageCursor=>API.notifsAfter(pageCursor),
+    consumePage:response=>{
+      const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+      items.forEach(appendRealtimeNotification);
+      return true;
+    }
+  });
   return true;
 }
+
 async function syncActiveData(options={}){
   if(!REMOTE||!ME||document.visibilityState==='hidden'||navigator.onLine===false||liveSyncBusy)return false;
   if(String(options.reason||'')!=='realtime-connected')return false;

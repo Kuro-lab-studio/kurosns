@@ -1765,6 +1765,14 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
 </style>
 <!-- KURO SNS Christmas theme copied from Kuro-lab-studio/Kyoyu. Remove this link to disable. -->
 <link rel="stylesheet" href="/christmas.css?v=20261216-light1">
+
+<style id="kuro-sns-chat-filter-styles">
+.chat-list-filters{display:flex;gap:6px;align-items:center;padding:8px 12px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;border-bottom:1px solid var(--line);background:var(--card)}
+.chat-list-filters::-webkit-scrollbar{display:none}
+.chat-list-filter{flex:0 0 auto;min-height:32px;padding:0 12px;border:1px solid var(--line);border-radius:18px;background:var(--bg);color:var(--muted);font:inherit;font-size:12px;font-weight:700;white-space:nowrap}
+.chat-list-filter[aria-selected="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.chat-list-filter:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
 </head>
 <body>
 <a class="skip-link" href="#main-content">本文へ移動</a>
@@ -1984,6 +1992,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
   <div class="convlist">
     <div style="display:flex;align-items:center;justify-content:space-between;padding-right:12px"><h1>トーク</h1><div style="display:flex;gap:4px"><button type="button" class="chat-head-action" id="groupinvites" title="グループへの招待">招待</button><button class="iconbtn" id="newgroup" aria-label="グループチャットを作成" title="グループチャット"><svg class="i"><use href="#users"/></svg></button><button class="iconbtn" id="newconv" aria-label="新しいトーク" title="新しいトーク"><svg class="i"><use href="#plus"/></svg></button></div></div>
     <label class="search"><svg class="i" style="width:20px;height:20px"><use href="#search"/></svg><span class="sr">トーク一覧を絞り込む</span><input type="text" id="convq" placeholder="トーク一覧を絞り込む"></label>
+    <div class="chat-list-filters" id="chat-list-filters" role="tablist" aria-label="トークの絞り込み"></div>
     <div style="flex:1;min-height:0;overflow-y:auto" id="convs"></div>
   </div>
   <div class="chatpane">
@@ -2184,7 +2193,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
   <button type="button" class="end" id="kuroCallMiniEnd">終了</button>
  </div>
 </div>
-<script src="/assets/js/kuro-sns-feature-loader.js?v=20261217-chat-perf2"></script>
+<script src="/assets/js/kuro-sns-feature-loader.js?v=20261218-ui1"></script>
 <script src="/assets/js/core.js?v=20261217-chat-perf2"></script>
 
 

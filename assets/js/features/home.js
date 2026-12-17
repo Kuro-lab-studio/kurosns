@@ -65,6 +65,14 @@ export function removeDeletedPostFromCaches(postId){
   // Reply posts loaded in a thread are cached separately. Collect every cached
   // descendant before deleting entries so nested replies cannot survive.
   if(postCache&&typeof postCache.forEach==='function'){
+    // The requested post may itself be a reply. Record its parent so that the
+    // cached parent's reply counter is decremented exactly once.
+    postCache.forEach((post,key)=>{
+      if(post&&String(post.id??key)===rootId){
+        const parentId=parentIdOf(post);
+        if(parentId)removedChildrenByParent.set(parentId,(removedChildrenByParent.get(parentId)||0)+1);
+      }
+    });
     let expanded=true;
     while(expanded){
       expanded=false;

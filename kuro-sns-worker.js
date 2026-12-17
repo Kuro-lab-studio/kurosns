@@ -2414,16 +2414,46 @@ async function route(request,env,u,ctx){
  }
  x=p.match(/^\/communities\/([^/]+)\/channels$/);
  if(x&&m==="GET"){
-  const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",x[1],u.id));
+  // Resolve membership, channel preferences, and unread counts in one indexed query.
+  // The seed row preserves the membership check even when the community has no channels.
+  const rows=await all(stmt(env.DB_COMMUNITY,`
+   WITH scoped_channels AS (
+    SELECT id,name,topic,position
+    FROM community_channels
+    WHERE community_id=?
+   ),
+   unread_counts AS (
+    SELECT m.channel_id,COUNT(*) AS unread
+    FROM community_messages m
+    INNER JOIN scoped_channels c ON c.id=m.channel_id
+    LEFT JOIN community_channel_settings message_setting
+     ON message_setting.channel_id=m.channel_id AND message_setting.user_id=?
+    WHERE m.author_id<>?
+      AND m.deleted_at IS NULL
+      AND m.created_at>COALESCE(message_setting.last_read_at,0)
+    GROUP BY m.channel_id
+   )
+   SELECT
+    EXISTS(SELECT 1 FROM community_members WHERE community_id=? AND user_id=?) AS is_member,
+    c.id,c.name,c.topic,
+    COALESCE(channel_setting.muted,0) AS muted,
+    COALESCE(channel_setting.last_read_at,0) AS last_read_at,
+    COALESCE(unread_counts.unread,0) AS unread
+   FROM (SELECT 1) AS seed
+   LEFT JOIN scoped_channels c ON 1=1
+   LEFT JOIN community_channel_settings channel_setting
+    ON channel_setting.channel_id=c.id AND channel_setting.user_id=?
+   LEFT JOIN unread_counts ON unread_counts.channel_id=c.id
+   ORDER BY c.position
+  `,x[1],u.id,u.id,x[1],u.id,u.id));
+  const member=Number(rows[0]?.is_member||0)===1;
   if(!member&&!isSuperAdmin(u))return bad("コミュニティに参加していません",403); // [2026-12-15] スーパー管理者は未参加でも閲覧可
-  const rows=await all(stmt(env.DB_COMMUNITY,"SELECT * FROM community_channels WHERE community_id=? ORDER BY position",x[1]));
-  const items=[];
-  for(const channel of rows){
-   const setting=await first(stmt(env.DB_COMMUNITY,"SELECT muted,last_read_at FROM community_channel_settings WHERE channel_id=? AND user_id=?",channel.id,u.id));
-   const unread=await first(stmt(env.DB_COMMUNITY,"SELECT COUNT(*) AS count FROM community_messages WHERE channel_id=? AND author_id<>? AND deleted_at IS NULL AND created_at>?",channel.id,u.id,Number(setting?.last_read_at||0)));
-   items.push({id:channel.id,name:channel.name,topic:channel.topic,unread:Number(unread?.count||0),lastReadAt:Number(setting?.last_read_at||0),muted:Number(setting?.muted)===1});
-  }
-  return json(items);
+  return json(rows.filter(channel=>channel.id).map(channel=>({
+   id:channel.id,name:channel.name,topic:channel.topic,
+   unread:Number(channel.unread||0),
+   lastReadAt:Number(channel.last_read_at||0),
+   muted:Number(channel.muted)===1
+  })));
  }
  if(x&&m==="POST"){
   const b=await body(request),member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role,r.permissions_json FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",x[1],u.id));

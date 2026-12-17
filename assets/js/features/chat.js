@@ -47,6 +47,28 @@ function renderChatConversationFilters(list,query){
     host.appendChild(button);
   });
 }
+function renderConversationList(list,query,preserveScroll,oldScrollTop){
+  const box=$('#convs'),source=Array.isArray(list)?list:[];
+  chatConversationListCache=source.slice();
+  const normalizedQuery=String(query||'').trim().toLowerCase();
+  const visible=source.filter(item=>chatConversationMatchesQuery(item,normalizedQuery))
+    .filter(item=>chatConversationFilterMatches(item));
+  box.replaceChildren();
+  sortChatConversations(visible).forEach(item=>box.appendChild(buildChatConversationRow(item)));
+  renderChatConversationFilters(source,normalizedQuery);
+  if(chatConversationOffline)box.appendChild(h('div','hint','オフライン表示：保存済みの会話一覧です'));
+  if(!visible.length){
+    const message=normalizedQuery?'検索結果がありません':
+      chatConversationFilter==='unread'?'未読のトークはありません':
+      chatConversationFilter==='direct'?'個人トークはありません':
+      chatConversationFilter==='group'?'グループトークはありません':
+      chatConversationFilter==='pinned'?'固定したトークはありません':
+      source.length?'トークがありません':'トークはまだありません。右上の＋から始めましょう';
+    box.appendChild(h('div','hint',message));
+  }
+  if(preserveScroll)box.scrollTop=oldScrollTop;
+}
+
 
 function chatPinOwnerKey(){return String(ME&&(ME.id||ME.userId||ME.user_id||ME.handle)||'anonymous')}
 function getPinnedConversationIds(){const owner=chatPinOwnerKey();if(owner!==chatPinnedOwnerKey){chatPinnedOwnerKey=owner;try{const p=JSON.parse(localStorage.getItem('kuro-sns-chat-pins-v1:'+owner)||'[]');chatPinnedConversationIds=Array.isArray(p)?Array.from(new Set(p.map(String))).slice(0,10):[]}catch(_){chatPinnedConversationIds=[]}}return chatPinnedConversationIds}

@@ -1348,7 +1348,13 @@ function syncNavigation(n){
 }
 function go(n,force=false){
   const startedAt=performance.now(),target=$('#view-'+n);if(!target)return false;
-  if(n==='community'){$('#view-community').classList.remove('mobile-channel-open');$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false')}
+  if(n==='community'){
+    const communityView=$('#view-community');
+    communityView.classList.remove('mobile-channel-open');
+    if(window.matchMedia&&window.matchMedia('(max-width:760px)').matches)communityView.classList.add('mobile-community-list-open');
+    else communityView.classList.remove('mobile-community-list-open');
+    $('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false');
+  }
   const cur=$('.view.active'),key=navigationRouteKey(n);
   if(cur&&cur.id==='view-profile-edit'&&cur.id!=='view-'+n&&!force&&profileEditHasChanges()){
     if(profileEditLeavePending)return false;
@@ -1376,6 +1382,8 @@ function go(n,force=false){
   return true;
 }
 document.addEventListener('click',e=>{const t=e.target.closest('[data-go]');if(!t)return;if(t.dataset.go==='profile')viewHandle=null;go(t.dataset.go);if(t.dataset.focus)setTimeout(()=>$('#composer').focus(),0)});
+const mobileSearchOpen=$('#mobile-search-open');
+if(mobileSearchOpen)mobileSearchOpen.onclick=()=>openKuroSearch();
 let badgePromise=null,badgeUpdatedAt=0,badgeNotificationCache=[],badgeConversationCache=[],badgeDataReady=false;
 function updateLocalBadges(){
   if(!badgeDataReady)return;
@@ -2557,6 +2565,7 @@ $('#mq').addEventListener('input',e=>{C.mq=e.target.value.trim();renderMembers()
 $('#mtoggle').setAttribute('aria-expanded','false');
 $('#mtoggle').onclick=()=>{const open=!$('#members').classList.contains('show');$('#members').classList.toggle('show',open);$('#mtoggle').setAttribute('aria-expanded',String(open))};
 $('#community-mobile-back').onclick=()=>{$('#view-community').classList.remove('mobile-channel-open');$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false')};
+$('#community-mobile-list-back').onclick=()=>{$('#view-community').classList.remove('mobile-channel-open');$('#view-community').classList.add('mobile-community-list-open');$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false')};
 $('#community-members-close').onclick=()=>{$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false')};
 
 let communityReplyTarget=null;

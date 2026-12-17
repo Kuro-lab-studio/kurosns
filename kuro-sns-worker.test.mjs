@@ -2821,3 +2821,81 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
   assert.equal(storage.size,0,"the persisted cursor must be cleared only after the backlog is fully recovered");
  }
 });
+
+test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
+ const fixtures=[
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261217-chat-edit-composer1"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261217-chat-edit-composer1"}
+ ];
+ for(const fixture of fixtures){
+  const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");
+  const listeners=new Map(),stores=new Map([ [fixture.prefix+"old",new Map()],["unrelated-cache",new Map()] ]);
+  const origin="https://kurosns.example";
+  const absolute=value=>new URL(typeof value==="string"?value:value.url,origin).href;
+  const caches={
+   async open(name){
+    if(!stores.has(name))stores.set(name,new Map());
+    const entries=stores.get(name);
+    return{
+     async match(request){return entries.get(absolute(request))||null},
+     async put(request,response){entries.set(absolute(request),response.clone())}
+    };
+   },
+   async keys(){return [...stores.keys()]},
+   async delete(name){return stores.delete(name)}
+  };
+  let offline=false,skipWaiting=0,claimed=0;
+  const fakeFetch=async input=>{
+   const url=absolute(input),pathname=new URL(url).pathname;
+   if(offline&&pathname===fixture.appPath)throw new Error("offline");
+   return new Response("cached:"+url,{status:200,headers:{"Content-Type":pathname.endsWith(".js")?"text/javascript":"text/html"}});
+  };
+  const self={
+   location:{origin},
+   addEventListener(type,listener){listeners.set(type,listener)},
+   async skipWaiting(){skipWaiting++},
+   clients:{async claim(){claimed++}}
+  };
+  vm.runInNewContext(source,{self,caches,fetch:fakeFetch,Request,Response,URL,Headers,console});
+  let installPromise;
+  listeners.get("install")({waitUntil(promise){installPromise=promise}});
+  await installPromise;
+  const cacheName=[...stores.keys()].find(name=>name.startsWith(fixture.prefix)&&name!==fixture.prefix+"old");
+  assert.ok(cacheName,fixture.script+" should create a versioned cache");
+  const entries=stores.get(cacheName);
+  assert.ok(entries.has(origin+fixture.appPath),"the HTML shell must be cached");
+  assert.ok(entries.has(origin+fixture.staticPath),"startup JavaScript must be cached");
+  assert.equal([...entries.keys()].some(key=>new URL(key).pathname.startsWith("/api/")),false,"API responses must never be precached");
+  assert.equal([...entries.keys()].some(key=>new URL(key).pathname.includes("/uploads/")),false,"user-uploaded media must not be precached");
+  assert.equal(skipWaiting,1);
+
+  let activatePromise;
+  listeners.get("activate")({waitUntil(promise){activatePromise=promise}});
+  await activatePromise;
+  assert.equal(stores.has(fixture.prefix+"old"),false,"old versions of this app cache must be deleted");
+  assert.equal(stores.has("unrelated-cache"),true,"other applications' caches must be preserved");
+  assert.equal(claimed,1);
+
+  let intercepted=false;
+  listeners.get("fetch")({request:new Request(origin+"/api/posts"),respondWith(){intercepted=true}});
+  assert.equal(intercepted,false,"personal API data must bypass the service worker cache");
+  listeners.get("fetch")({request:new Request(origin+"/uploads/private-photo.jpg"),respondWith(){intercepted=true}});
+  assert.equal(intercepted,false,"uploaded images must bypass the service worker cache");
+  listeners.get("fetch")({request:new Request(origin+fixture.staticPath),respondWith(){intercepted=true}});
+  assert.equal(intercepted,true,"allowlisted app assets must use the static cache");
+
+  offline=true;
+  let navigationPromise;
+  listeners.get("fetch")({
+   request:{method:"GET",url:origin+fixture.appPath,mode:"navigate",headers:new Headers()},
+   respondWith(promise){navigationPromise=promise}
+  });
+  const fallback=await navigationPromise;
+  assert.equal(await fallback.text(),"cached:"+origin+fixture.appPath,"offline navigation must fall back to the cached app shell");
+ }
+ const desktopCore=fs.readFileSync(new URL("./assets/js/core.js",import.meta.url),"utf8");
+ assert.match(desktopCore,/navigator\.serviceWorker\.register\(["']\/sw\.js["']/,"desktop PWA caching must register without enabling push notifications");
+ const mobileWorker=fs.readFileSync(new URL("./mobile/mobile-sw.js",import.meta.url),"utf8");
+ assert.doesNotMatch(mobileWorker,/pathname\.startsWith\(APP_PATH\)/,"mobile cache must not capture every URL beneath /mobile/");
+ assert.doesNotMatch(mobileWorker,/staticDependency/,"arbitrary CDN scripts, styles, and fonts must not be cached");
+});

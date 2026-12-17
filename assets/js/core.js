@@ -1179,7 +1179,7 @@ const pickAvatarUpload=async()=>{const f=await pick();return f?(typeof API.uploa
 /* [2026-12-15] 高速化: 画面切替のたびに全再取得しない。リアルタイム更新がある前提で画面ごとに保持期間を延ばす */
 const NAVIGATION_CACHE_MS=1800;
 const NAVIGATION_CACHE_MS_BY_VIEW={home:20000,chat:10000,community:20000,notif:10000,discover:60000,profile:20000,settings:20000,thread:5000};
-const navigationLoads=new Map();
+const navigationLoads=createBoundedLruMap(32);
 let activeNavigationKey='';
 const KURO_PERF_LIMIT=80;
 const kuroPerfSamples=[];
@@ -1523,7 +1523,7 @@ function insertRealtimePost(post){
   if(cached&&!cached.items.some(item=>String(item.id)===String(post.id))){
     cached.items.unshift(post);
     if(cached.cursor!==null&&cached.cursor!==undefined&&Number.isFinite(Number(cached.cursor)))cached.cursor=String(Number(cached.cursor)+1);
-    cached.items=sortFeedItems(cached.items,feed.tab);
+    cached.items=sortFeedItems(cached.items,feed.tab).slice(0,200);
     feedViewCache.set(cacheKey,cached);
     if($('#view-home').classList.contains('active')&&feedCacheKey()===cacheKey)feed.cursor=cached.cursor;
   }
@@ -2292,7 +2292,22 @@ $('#more').onclick=()=>loadFeed(false);
 /* KURO SNS lazy feature: home.feedPostEngagement */
 /* KURO SNS lazy feature: home.sortFeedItems */
 /* KURO SNS lazy feature: home.feedEmptyMessage */
-const feedViewCache=new Map();
+function createBoundedLruMap(maxEntries){
+  const limit=Math.max(1,Number(maxEntries)||1),cache=new Map();
+  cache.get=function(key){
+    if(!Map.prototype.has.call(this,key))return undefined;
+    const value=Map.prototype.get.call(this,key);
+    Map.prototype.delete.call(this,key);Map.prototype.set.call(this,key,value);
+    return value;
+  };
+  cache.set=function(key,value){
+    Map.prototype.delete.call(this,key);Map.prototype.set.call(this,key,value);
+    while(this.size>limit){const oldest=this.keys().next().value;Map.prototype.delete.call(this,oldest)}
+    return this;
+  };
+  return cache;
+}
+const feedViewCache=createBoundedLruMap(12);
 let feedFollowingIds=new Set();
 /* KURO SNS lazy feature: home.feedCacheKey */
 /* KURO SNS lazy feature: home.renderCachedFeed */
@@ -2454,7 +2469,7 @@ const isAdmin=c=>!!c&&((typeof ME!=='undefined'&&ME&&ME.superAdmin)||c.role==='o
 const canManageCommunity=c=>!!c&&((typeof ME!=='undefined'&&ME&&ME.superAdmin)||c.role==='owner'||c.role==='admin'); // [2026-12-15] スーパー管理者は全コミュニティを管理可
 const canAccessCommunitySettings=c=>!!c&&(canManageCommunity(c)||['manageChannels','manageMembers','manageInvites','moderateMessages'].some(permission=>hasCommunityPermission(c,permission)));
 const RL={owner:'オーナー',admin:'管理者',moderator:'モデレーター',member:'メンバー'},RK={owner:4,admin:3,moderator:2,member:1};
-const communityRoleCache=new Map(),communityRoleSyncAt=new Map();
+const communityRoleCache=createBoundedLruMap(500),communityRoleSyncAt=createBoundedLruMap(500);
 const COMMUNITY_ROLE_FALLBACK_COLORS={owner:'#d97706',admin:'#dc2626',moderator:'#2563eb'};
 /* KURO SNS lazy feature: community.resolveCommunityRole */
 /* KURO SNS lazy feature: community.communityRoleBadgeData */
@@ -2485,9 +2500,9 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape')closeCommuni
 /* KURO SNS lazy feature: community.appendCommunityPoll */
 /* KURO SNS lazy feature: community.appendCommunityEvent */
 /* KURO SNS lazy feature: community.msgEl */
-const communityMessageSeenIds=new Map();
-let communityMessageDisplayCount=100,communityMessageDisplayKey='',communityLastMessageKey='',communityLastMessageSignature='',communityMessagesCache=[],communityMessageNext=null,communityOlderBusy=false;
-const channelMessagesCache=new Map(); /* [2026-12-15] チャンネル別メッセージキャッシュ（切替時に即表示） */
+const communityMessageSeenIds=createBoundedLruMap(160);
+let communityMessageDisplayCount=100,communityMessageDisplayStart=0,communityMessageDisplayKey='',communityLastMessageKey='',communityLastMessageSignature='',communityMessagesCache=[],communityMessageNext=null,communityOlderBusy=false;
+const channelMessagesCache=createBoundedLruMap(6); /* [2026-12-15] チャンネル別メッセージキャッシュ（切替時に即表示） */
 /* KURO SNS lazy feature: community.communityMessageMentionsMe */
 /* KURO SNS lazy feature: community.notifyCommunityMessageUpdates */
 
@@ -3306,7 +3321,7 @@ $('#esave-top').onclick=saveProfileEdit;
 sub('#eform',saveProfileEdit);
 window.addEventListener('beforeunload',event=>{if(profileEditHasChanges()){event.preventDefault();event.returnValue=''}});
 
-$('#logoutbtn').onclick=async()=>{stopEvents();await API.logout();ME=null;$('#compose-fab').hidden=true;closeComposerModal();showAuthMode('login');$('#login').hidden=false};
+$('#logoutbtn').onclick=async()=>{stopEvents();await API.logout();clearUserScopedRuntimeCaches();userScopedCacheOwnerId='';ME=null;$('#compose-fab').hidden=true;closeComposerModal();showAuthMode('login');$('#login').hidden=false};
 
 /* ---------- ログイン / 新規登録 / OAuth / 起動 ---------- */
 let authMode='login';
@@ -3370,7 +3385,17 @@ if(oauthLoginRoot){
   }
 }
 
+let userScopedCacheOwnerId='';
+function clearUserScopedRuntimeCaches(){
+  feedViewCache.clear();navigationLoads.clear();feedFollowingIds.clear();
+  if(typeof channelMessagesCache!=='undefined')channelMessagesCache.clear();
+  communityMessageSeenIds.clear();communityMessagesCache=[];communityMessageNext=null;communityMessageDisplayKey='';communityMessageDisplayStart=0;
+  window.dispatchEvent(new Event('kuro-sns-account-cache-clear'));
+}
 function enter(){
+  const nextOwner=String(ME&&ME.id||'');
+  if(userScopedCacheOwnerId&&nextOwner&&userScopedCacheOwnerId!==nextOwner)clearUserScopedRuntimeCaches();
+  userScopedCacheOwnerId=nextOwner;
   eventsManuallyStopped=false;
   eventsRetryDelay=1000;
   $('#login').hidden=true;

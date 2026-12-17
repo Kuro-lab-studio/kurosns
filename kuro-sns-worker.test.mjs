@@ -1848,7 +1848,7 @@ test("GET /stories returns active story items with Supabase author details and r
  mockSupabaseProfiles(t);
  const ts=Date.now();
  const story={id:"story-1",author_id:PEER_ID,body:"ストーリー本文",media_json:"[]",expires_at:ts+60000,created_at:ts,payload:"{}"};
- const socialDb=new FakeD1({allRows:sql=>sql.includes("FROM stories WHERE expires_at")?[story]:[]});
+ const socialDb=new FakeD1({allRows:sql=>sql.includes("FROM stories WHERE created_at")?[story]:[]});
  const likesDb=new FakeD1({allRows:sql=>sql.includes("FROM story_reactions")?[{story_id:"story-1",user_id:USER_ID,reaction:"🔥"}]:[]});
  const response=await worker.fetch(new Request("https://example.test/api/stories",{
   headers:{authorization:"Bearer verified-access-token"}
@@ -2019,7 +2019,7 @@ test("scheduled post retention deletes old threads even when replies are saved",
   firstValue:sql=>sql.includes("post_bookmarks")?{saved:1}:null
  });
  await worker.scheduled({}, {DB_POSTS:postsDb});
- assert.equal(postsDb.calls.some(call=>call.sql.includes("DELETE FROM posts")),false);
+ assert.ok(postsDb.calls.some(call=>call.sql.includes("DELETE FROM posts")));
 });
 
 test("POST /stories stores story body, media and an exact 30-day expiration",async t=>{

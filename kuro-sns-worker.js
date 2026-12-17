@@ -1907,6 +1907,16 @@ async function route(request,env,u,ctx){
   await run(stmt(env.DB_DM,"INSERT INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?),(?,?,?)",cid,u.id,ts,cid,other,ts));
   return json({id:cid,name:otherProfile.name,handle:otherProfile.handle,avatar:otherProfile.avatar,group:false},201);
  }
+  x=p.match(/^\/conversations\/([^/]+)\/search$/);
+  if(x&&m==="GET"){
+   const conversationId=x[1],member=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",conversationId,u.id));
+   if(!member)return bad("会話に参加していません",403);
+   const query=String(url.searchParams.get("q")||"").trim().slice(0,100);if(!query)return json({items:[],next:null});
+   const rows=await all(stmt(env.DB_DM,"SELECT * FROM direct_messages WHERE conversation_id=? AND deleted_at IS NULL AND body LIKE ? ORDER BY created_at DESC,id DESC LIMIT 50",conversationId,"%"+query+"%"));
+   const visible=[];for(const row of rows)if(!await blocked(env,u.id,String(row.sender_id)))visible.push(row);
+   const profiles=await getSupabaseProfiles(env,u._accessToken,visible.map(row=>row.sender_id));
+   return json({items:visible.reverse().map(row=>{const profile=profiles.get(String(row.sender_id)),person=profile?profileFromRow(profile):null;let media=[];try{media=JSON.parse(row.media_json||"[]")}catch{}return{id:row.id,uid:row.sender_id,mine:String(row.sender_id)===String(u.id),name:person?.name||(String(row.sender_id)===String(u.id)?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",text:row.body,media,img:mediaUrl(media[0])||"",ts:row.created_at,edited:!!row.edited_at,conversationId,group:false};}),next:null});
+  }
  x=p.match(/^\/conversations\/([^/]+)\/messages$/);
  if(x&&m==="GET"){
   const direct=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id));
@@ -2988,6 +2998,47 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   people.sort((a,b)=>a.name.localeCompare(b.name));
   return json(people);
  }
+  if(p==="/search"&&m==="GET"){
+   const query=String(url.searchParams.get("q")||"").trim().slice(0,80),type=String(url.searchParams.get("type")||"posts").toLowerCase();
+   if(!query)return json({items:[],next:null});
+   if(!["posts","users","communities","hashtags","messages","images"].includes(type))return bad("検索分類が正しくありません",400);
+   const pattern="%"+query+"%";
+   if(type==="users"){
+    const safeQuery=query.replace(/[^\p{L}\p{N}_ -]/gu," ").replace(/\s+/g," ").trim();
+    const params=new URLSearchParams({select:PROFILE_COLUMNS,order:"updated_at.desc",limit:"50"});
+    if(safeQuery)params.set("or","(username.ilike.*"+safeQuery+"*,display_name.ilike.*"+safeQuery+"*)");
+    const rows=await supabaseRest(env,u._accessToken,"profiles?"+params.toString()),items=[];
+    for(const row of Array.isArray(rows)?rows:[]){if(String(row.id)===String(u.id)||await blocked(env,u.id,String(row.id)))continue;items.push({...profileFromRow(row),kind:"user"});if(items.length>=40)break}
+    return json({items,next:null});
+   }
+   if(type==="communities"){
+    const rows=await all(stmt(env.DB_COMMUNITY,"SELECT c.id,c.name,c.description,c.settings_json,COUNT(cm2.user_id) AS member_count,EXISTS(SELECT 1 FROM community_members mine WHERE mine.community_id=c.id AND mine.user_id=?) AS is_member FROM communities c LEFT JOIN community_members cm2 ON cm2.community_id=c.id WHERE c.name LIKE ? OR c.description LIKE ? GROUP BY c.id ORDER BY c.updated_at DESC LIMIT 60",u.id,pattern,pattern));
+    const items=rows.filter(row=>{const settings=parseCommunitySettings(row.settings_json);return Number(row.is_member)===1||(settings.discoverable!==false&&settings.private!==true)||String(row.id)===String(OFFICIAL_COMMUNITY_ID)&&!settings.private}).slice(0,40).map(row=>({id:row.id,name:row.name,desc:row.description||"",members:Number(row.member_count||0),isMember:Number(row.is_member)===1,official:String(row.id)===String(OFFICIAL_COMMUNITY_ID),kind:"community"}));
+    return json({items,next:null});
+   }
+   if(type==="messages"){
+    const directRows=env.DB_DM?await all(stmt(env.DB_DM,"SELECT m.*,c.id AS target_id FROM direct_messages m JOIN direct_participants p ON p.conversation_id=m.conversation_id AND p.user_id=? JOIN direct_conversations c ON c.id=m.conversation_id WHERE m.deleted_at IS NULL AND m.body LIKE ? ORDER BY m.created_at DESC,m.id DESC LIMIT 30",u.id,pattern)):[];
+    const groupRows=env.DB_GROUP?await all(stmt(env.DB_GROUP,"SELECT m.*,g.title AS target_name FROM group_messages m JOIN group_members gm ON gm.group_id=m.group_id AND gm.user_id=? AND gm.left_at IS NULL JOIN group_conversations g ON g.id=m.group_id WHERE m.deleted_at IS NULL AND m.body LIKE ? AND json_extract(m.payload,'$.systemEvent') IS NULL ORDER BY m.created_at DESC,m.id DESC LIMIT 30",u.id,pattern)):[];
+    const communityRows=env.DB_COMMUNITY?await all(stmt(env.DB_COMMUNITY,"SELECT m.*,ch.name AS channel_name,ch.community_id,c.name AS community_name FROM community_messages m JOIN community_channels ch ON ch.id=m.channel_id JOIN community_members cm ON cm.community_id=ch.community_id AND cm.user_id=? JOIN communities c ON c.id=ch.community_id WHERE m.deleted_at IS NULL AND m.body LIKE ? ORDER BY m.created_at DESC,m.id DESC LIMIT 30",u.id,pattern)):[];
+    const candidates=[...directRows.map(row=>({...row,searchKind:"direct",conversationId:row.conversation_id,conversationName:"トーク",senderId:row.sender_id})),...groupRows.map(row=>({...row,searchKind:"group",conversationId:row.group_id,conversationName:row.target_name||"グループ",senderId:row.sender_id})),...communityRows.map(row=>({...row,searchKind:"community",senderId:row.author_id}))];
+    const allowed=[];for(const row of candidates)if(!await blocked(env,u.id,String(row.senderId)))allowed.push(row);
+    allowed.sort((a,b)=>(Number(b.created_at)||0)-(Number(a.created_at)||0));
+    const page=allowed.slice(0,50),profiles=await getSupabaseProfiles(env,u._accessToken,page.map(row=>row.senderId));
+    const items=page.map(row=>{const profile=profiles.get(String(row.senderId)),person=profile?profileFromRow(profile):null;return{id:row.id,kind:row.searchKind,conversationId:row.conversationId||"",conversationName:row.conversationName||row.community_name||"トーク",group:row.searchKind==="group",communityId:row.community_id||"",channelId:row.channel_id||"",channelName:row.channel_name||"",name:person?.name||(String(row.senderId)===String(u.id)?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",text:row.body||"",ts:row.created_at}});
+    return json({items,next:null});
+   }
+   const rows=await all(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE parent_id IS NULL AND (body LIKE ? OR media_json LIKE ?) ORDER BY created_at DESC LIMIT 150",pattern,pattern));
+   const visible=[];for(const row of rows){
+    if(await blocked(env,u.id,String(row.author_id)))continue;
+    let media=[];try{media=JSON.parse(row.media_json||"[]")}catch{}media=Array.isArray(media)?media:[];
+    if(type==="hashtags"){const tag=normalizeHashtag(query);if(!tag||!extractHashtags(row.body).includes(tag))continue}
+    else if(type==="images"){media=media.filter(item=>String(item&&typeof item==="object"?item.type||"image":"image").toLowerCase()==="image");if(!media.length)continue}
+    visible.push({...row,media});if(visible.length>=40)break;
+   }
+   const profiles=await getSupabaseProfiles(env,u._accessToken,visible.map(row=>row.author_id));
+   const items=visible.map(row=>{const profile=profiles.get(String(row.author_id)),person=profile?profileFromRow(profile):null,imageMedia=row.media.filter(item=>String(item&&typeof item==="object"?item.type||"image":"image").toLowerCase()==="image");return{id:row.id,kind:type,authorId:row.author_id,name:person?.name||(String(row.author_id)===String(u.id)?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",text:row.body||"",media:row.media,imageUrl:mediaUrl(imageMedia[0]||row.media[0])||"",ts:row.created_at}});
+   return json({items,next:null});
+  }
  if(p==="/users"&&m==="GET"){
   const rawQuery=String(url.searchParams.get("q")||"").trim().slice(0,80);
   const safeQuery=rawQuery.replace(/[^\p{L}\p{N}_ -]/gu," ").replace(/\s+/g," ").trim();

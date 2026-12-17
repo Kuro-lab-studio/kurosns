@@ -501,7 +501,7 @@ export async function loadMsgs(options={}){
       if(restoredFromDevice)renderCachedDirectMessages(chatMessagesCache,chatMessageNext,body,selectedConversationId);
     }
   }
-  try{response=activeQuery&&REMOTE&&conv&&conv.group&&typeof API.searchGroupMessages==='function'?await API.searchGroupMessages(selectedConversationId,activeQuery):await API.messages(selectedConversationId,olderPage?chatMessageNext:null)}
+  try{response=activeQuery&&REMOTE&&conv&&typeof API.searchConversationMessages==='function'?await API.searchConversationMessages(selectedConversationId,activeQuery,!!conv.group):await API.messages(selectedConversationId,olderPage?chatMessageNext:null)}
   catch(error){
     if(requestId===chatMessageLoadId){console.warn('メッセージの読み込みに失敗しました',error);if(!silent&&!olderPage&&!restoredFromDevice){body.replaceChildren(h('div','hint','メッセージを読み込めませんでした。再度お試しください'));toast(error.message||'メッセージを読み込めませんでした')}}
     if(olderPage)chatOlderBusy=false;

@@ -2715,7 +2715,17 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_polls(id,community_id,channel_id,created_by,question,options_json,allow_multiple,ends_at,created_at) VALUES(?,?,?,?,?,?,?,?,?)",pollId,x[1],channelId,u.id,question,JSON.stringify(options),b.allowMultiple?1:0,endsAt,ts));
   await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_messages(id,channel_id,author_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,channelId,u.id,"【投票】"+question,"[]",null,JSON.stringify({pollId}),ts));
   const recipients=await all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=? AND user_id<>?",x[1],u.id));
-  for(const recipient of recipients){const setting=await first(stmt(env.DB_COMMUNITY,"SELECT muted FROM community_channel_settings WHERE channel_id=? AND user_id=?",channelId,recipient.user_id));if(Number(setting?.muted)!==1)await notify(env,recipient.user_id,u.id,"community","新しい投票が作成されました",{communityId:x[1],channelId,messageId,pollId},ctx);await broadcast(env,recipient.user_id,{type:"community_message",channelId,message:{id:messageId,text:"【投票】"+question,ts,...realtimeSenderFields(u),pollId}})}
+  const recipientIds=[...new Set(recipients.map(row=>String(row.user_id||"").trim()).filter(Boolean))];
+  const [notificationSettingsByUser,mutedRecipientIds]=await Promise.all([
+   loadRecipientNotificationSettings(env,recipientIds,x[1]),
+   loadMutedRecipientIds(env.DB_COMMUNITY,"community_channel_settings","channel_id",channelId,recipientIds)
+  ]);
+  const messageEvent={type:"community_message",channelId,message:{id:messageId,text:"【投票】"+question,ts,...realtimeSenderFields(u),pollId}};
+  await broadcastToRecipients(env,recipientIds,messageEvent,REALTIME_FANOUT_CONCURRENCY,async recipientId=>{
+   if(mutedRecipientIds.has(recipientId))return "delivered";
+   const result=await notify(env,recipientId,u.id,"community","新しい投票が作成されました",{communityId:x[1],channelId,messageId,pollId},ctx,null,{settingsBundle:notificationSettingsByUser.get(recipientId),includeDeliveryState:true});
+   return result?.deliveryState||"delivered";
+  });
   return json({id:pollId,messageId,question,options,allowMultiple:!!b.allowMultiple,endsAt},201);
  }
  x=p.match(/^\/community-polls\/([^/]+)\/votes$/);
@@ -2745,7 +2755,17 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_events(id,community_id,channel_id,created_by,title,description,location,starts_at,ends_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",eventId,x[1],channelId,u.id,title,description,location,startsAt,endsAt,ts));
   await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_messages(id,channel_id,author_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,channelId,u.id,"【イベント】"+title,"[]",null,JSON.stringify({eventId}),ts));
   const recipients=await all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=? AND user_id<>?",x[1],u.id));
-  for(const recipient of recipients){const setting=await first(stmt(env.DB_COMMUNITY,"SELECT muted FROM community_channel_settings WHERE channel_id=? AND user_id=?",channelId,recipient.user_id));if(Number(setting?.muted)!==1)await notify(env,recipient.user_id,u.id,"community","新しいイベントが告知されました",{communityId:x[1],channelId,messageId,eventId},ctx);await broadcast(env,recipient.user_id,{type:"community_message",channelId,message:{id:messageId,text:"【イベント】"+title,ts,...realtimeSenderFields(u),eventId}})}
+  const recipientIds=[...new Set(recipients.map(row=>String(row.user_id||"").trim()).filter(Boolean))];
+  const [notificationSettingsByUser,mutedRecipientIds]=await Promise.all([
+   loadRecipientNotificationSettings(env,recipientIds,x[1]),
+   loadMutedRecipientIds(env.DB_COMMUNITY,"community_channel_settings","channel_id",channelId,recipientIds)
+  ]);
+  const messageEvent={type:"community_message",channelId,message:{id:messageId,text:"【イベント】"+title,ts,...realtimeSenderFields(u),eventId}};
+  await broadcastToRecipients(env,recipientIds,messageEvent,REALTIME_FANOUT_CONCURRENCY,async recipientId=>{
+   if(mutedRecipientIds.has(recipientId))return "delivered";
+   const result=await notify(env,recipientId,u.id,"community","新しいイベントが告知されました",{communityId:x[1],channelId,messageId,eventId},ctx,null,{settingsBundle:notificationSettingsByUser.get(recipientId),includeDeliveryState:true});
+   return result?.deliveryState||"delivered";
+  });
   return json({id:eventId,messageId,title,description,location,startsAt,endsAt},201);
  }
  x=p.match(/^\/community-events\/([^/]+)\/rsvp$/);

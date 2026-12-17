@@ -1797,15 +1797,35 @@ function renderChatMessageNode(m,conversationId,query=''){
       const read=m.readAt||m.read_at||m.status==='read';
       if(conv&&conv.group&&Number(m.readTotal)>0){
         const status=h('button','msg-stamp-status',(m.edited?'編集済み · ':'')+'既読 '+Number(m.readCount||0)+'/'+Number(m.readTotal||0));
-        const readers=Array.isArray(m.readBy)?m.readBy:[];
-        status.title=readers.map(person=>person.name||'ユーザー').join('、')||'まだ既読メンバーはいません';
+        status.title='既読メンバー一覧を開く';
         status.type='button';
-        status.onclick=()=>dlg('既読メンバー',(box,close)=>{
-          const count=h('p','hint',readers.length+' / '+Number(m.readTotal||0)+'人が既読'),list=h('div','group-settings-members');
-          readers.forEach(person=>{const item=h('div','group-settings-member'),identity=h('div','group-settings-identity');item.appendChild(av(person.name||'ユーザー',38,person.avatar||''));identity.append(h('b',null,person.name||'ユーザー'));if(person.handle)identity.appendChild(h('small',null,'@'+person.handle));item.appendChild(identity);list.appendChild(item)});
-          if(!readers.length)list.appendChild(h('div','hint','まだ既読メンバーはいません'));
-          box.append(count,list,row(bx('閉じる','ghost',close)));
-        },true);
+        status.onclick=async()=>{
+          let count,list;
+          dlg('既読メンバー',(box,close)=>{
+            count=h('p','hint','既読メンバーを読み込み中…');
+            list=h('div','group-settings-members');list.appendChild(h('div','hint','読み込み中…'));
+            box.append(count,list,row(bx('閉じる','ghost',close)));
+          },true);
+          try{
+            const response=REMOTE&&typeof API.groupReadUsers==='function'?await API.groupReadUsers(conversationId,m.id):{items:Array.isArray(m.readBy)?m.readBy:[]};
+            const readers=Array.isArray(response&&response.items)?response.items:[];
+            m.readBy=readers;m.readCount=readers.length;
+            count.textContent=readers.length+' / '+Number(m.readTotal||0)+'人が既読';
+            list.replaceChildren();
+            status.title=readers.map(person=>person.name||'ユーザー').join('、')||'まだ既読メンバーはいません';
+            readers.forEach(person=>{
+              const item=h('div','group-settings-member'),identity=h('div','group-settings-identity');
+              item.appendChild(av(person.name||'ユーザー',38,person.avatar||''));
+              identity.append(h('b',null,person.name||'ユーザー'));
+              if(person.handle)identity.appendChild(h('small',null,'@'+person.handle));
+              item.appendChild(identity);list.appendChild(item);
+            });
+            if(!readers.length)list.appendChild(h('div','hint','まだ既読メンバーはいません'));
+          }catch(error){
+            count.textContent='既読メンバーを取得できませんでした';
+            list.replaceChildren(h('div','hint',error.message||'読み込みに失敗しました'));
+          }
+        };
         stamp.appendChild(status);
       }else{ /* [2026-12-15] 編集済みでも既読を表示する */ if(m.edited)stamp.appendChild(h('small','msg-stamp-status','編集済み'));if(read)stamp.appendChild(h('small','msg-stamp-status','既読')) }
     }

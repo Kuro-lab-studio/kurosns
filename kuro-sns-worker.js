@@ -3032,6 +3032,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    const pattern="%"+query+"%";
    if(type==="users"){
     const safeQuery=query.replace(/[^\p{L}\p{N}_ -]/gu," ").replace(/\s+/g," ").trim();
+    if(!safeQuery)return json({items:[],next:null});
     const params=new URLSearchParams({select:PROFILE_COLUMNS,order:"updated_at.desc",limit:"50"});
     if(safeQuery)params.set("or","(username.ilike.*"+safeQuery+"*,display_name.ilike.*"+safeQuery+"*)");
     const rows=await supabaseRest(env,u._accessToken,"profiles?"+params.toString()),items=[];

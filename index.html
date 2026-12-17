@@ -2117,9 +2117,15 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
 </main><header class="mobile-topbar" aria-label="KURO SNS">
   <button type="button" class="mobile-topbar-logo" data-go="home" aria-label="ホームへ"><img src="/logo/kurolab_icon_toumei_160.png" alt="" width="32" height="32" decoding="async"><span>KURO SNS</span></button>
   <div class="mobile-topbar-actions">
-    <button type="button" class="mobile-topbar-btn" data-go="notif" aria-label="通知"><svg class="i"><use href="#bell"/></svg></button>
-    <button type="button" class="mobile-topbar-btn" data-go="chat" aria-label="トーク"><svg class="i"><use href="#send"/></svg></button>
-    <button type="button" class="mobile-topbar-btn" data-go="settings" aria-label="設定"><svg class="i"><use href="#settings"/></svg></button>
+    <div class="mobile-account-wrap">
+      <button type="button" class="mobile-topbar-btn mobile-account-btn" id="mobile-account-toggle" aria-label="アカウントメニュー" aria-haspopup="menu" aria-expanded="false" aria-controls="mobile-account-menu">
+        <span class="mobile-account-avatar" id="mobile-account-avatar"><svg class="i" aria-hidden="true"><use href="#user"/></svg></span>
+      </button>
+      <div class="mobile-account-menu" id="mobile-account-menu" role="menu" aria-label="アカウントメニュー" hidden>
+        <button type="button" role="menuitem" data-go="profile"><svg class="i" aria-hidden="true"><use href="#user"/></svg><span>プロフィール</span></button>
+        <button type="button" role="menuitem" data-go="settings"><svg class="i" aria-hidden="true"><use href="#settings"/></svg><span>設定</span></button>
+      </div>
+    </div>
   </div>
 </header></div>
 
@@ -2229,18 +2235,36 @@ html.dark .story-progress i.current{background:#fff}
   .mobile-topbar-btn:active{background:var(--bg)}
   .mobile-topbar-btn svg.i{width:25px;height:25px}
 
-  /* bottom tab bar (settings lives in the top bar on mobile) */
-  .nav{height:calc(56px + env(safe-area-inset-bottom));padding:0 2px env(safe-area-inset-bottom);z-index:40}
-  .navitem[data-go="settings"]{display:none}
-  .navitem{height:56px;border-radius:0}
-  .navitem svg.i{width:26px;height:26px}
-  .navitem.active{background:transparent;color:var(--ink)}
+  /* five primary tabs: Home / Connections / Community / Chat / Notifications */
+  .nav{height:calc(66px + env(safe-area-inset-bottom));padding:0 3px env(safe-area-inset-bottom);z-index:40}
+  .navitem[data-go="profile"],.navitem[data-go="settings"]{display:none!important}
+  .navitem[data-go="home"]{order:1}
+  .navitem[data-go="discover"]{order:2}
+  .navitem[data-go="community"]{order:3}
+  .navitem[data-go="chat"]{order:4}
+  .navitem[data-go="notif"]{order:5}
+  .navitem{height:64px;max-width:none;border-radius:0;flex-direction:column;gap:3px;padding:3px 0 2px}
+  .navitem span.l{display:block!important;max-width:100%;font-size:clamp(10px,2.8vw,11px);font-weight:600;line-height:1.15;letter-spacing:-.03em;white-space:nowrap}
+  .navitem svg.i{width:23px;height:23px}
+  .navitem.active{background:transparent;color:var(--accent)}
   .navitem.active svg.i{stroke-width:2.6}
-  .navitem .badge{top:6px;right:calc(50% - 24px)}
+  .navitem .badge{top:2px;right:calc(50% - 20px)}
 
-  /* compose FAB sits above the tab bar */
-  .compose-fab{right:16px;bottom:calc(56px + env(safe-area-inset-bottom) + 16px);width:56px;height:56px}
-  #toast{bottom:calc(56px + env(safe-area-inset-bottom) + 18px);max-width:calc(100vw - 32px)}
+  /* account menu from the avatar; profile and settings are grouped here */
+  .mobile-account-wrap{position:relative}
+  .mobile-account-btn{width:42px;height:42px;padding:3px}
+  .mobile-account-avatar{display:grid;width:35px;height:35px;place-items:center;overflow:hidden;border:1px solid var(--line);border-radius:50%;background:var(--accent-soft);color:var(--accent)}
+  .mobile-account-avatar>.avatar{width:35px!important;height:35px!important;max-width:none!important;font-size:14px!important}
+  .mobile-account-avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%}
+  .mobile-account-menu[hidden]{display:none!important}
+  .mobile-account-menu{position:absolute;top:calc(100% + 7px);right:0;z-index:300;display:flex;min-width:184px;flex-direction:column;gap:3px;padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--card);box-shadow:0 12px 34px rgba(20,20,43,.2)}
+  .mobile-account-menu button{display:flex;min-height:44px;align-items:center;gap:10px;padding:0 12px;border:0;border-radius:10px;background:transparent;color:var(--ink);font:inherit;font-size:14px;font-weight:700;text-align:left}
+  .mobile-account-menu button:active,.mobile-account-menu button:hover{background:var(--bg)}
+  .mobile-account-menu button svg.i{width:19px;height:19px;color:var(--muted)}
+
+  /* compose FAB sits above the taller tab bar */
+  .compose-fab{right:16px;bottom:calc(66px + env(safe-area-inset-bottom) + 16px);width:56px;height:56px}
+  #toast{bottom:calc(66px + env(safe-area-inset-bottom) + 18px);max-width:calc(100vw - 32px)}
 
   /* feed */
   .feedcol{max-width:none;width:100%}
@@ -2629,6 +2653,60 @@ html.dark .story-progress i.current{background:#fff}
       drawerMembers(body,Array.isArray(C.mem)?C.mem:[],m=>openMember(m));
     });
   };
+})();
+</script>
+
+<script id="kuroMobileAccountMenu">
+/* Mobile-only account menu. Keep its avatar in sync with the existing signed-in nav avatar. */
+(function(){
+  const toggle=document.getElementById('mobile-account-toggle');
+  const menu=document.getElementById('mobile-account-menu');
+  const target=document.getElementById('mobile-account-avatar');
+  const source=document.getElementById('navav');
+  if(!toggle||!menu)return;
+  const syncAvatar=()=>{
+    if(!target||!source)return;
+    const children=Array.from(source.childNodes).map(node=>{
+      const clone=node.cloneNode(true);
+      if(clone.nodeType===1){
+        clone.removeAttribute('id');
+        clone.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
+      }
+      return clone;
+    });
+    if(children.length)target.replaceChildren(...children);
+  };
+  syncAvatar();
+  if(source&&typeof MutationObserver!=='undefined'){
+    new MutationObserver(syncAvatar).observe(source,{childList:true,subtree:true,attributes:true});
+  }
+  const close=()=>{
+    menu.hidden=true;
+    toggle.setAttribute('aria-expanded','false');
+  };
+  toggle.addEventListener('click',event=>{
+    event.preventDefault();
+    event.stopPropagation();
+    const open=menu.hidden;
+    menu.hidden=!open;
+    toggle.setAttribute('aria-expanded',String(open));
+    if(open){
+      const first=menu.querySelector('button');
+      if(first)first.focus();
+    }
+  });
+  menu.addEventListener('click',event=>{
+    if(event.target.closest('[data-go]'))close();
+  });
+  document.addEventListener('click',event=>{
+    if(!menu.hidden&&!menu.contains(event.target)&&!toggle.contains(event.target))close();
+  });
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&!menu.hidden){
+      close();
+      toggle.focus();
+    }
+  });
 })();
 </script>
 </body>

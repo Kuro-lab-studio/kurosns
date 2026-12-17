@@ -1281,7 +1281,7 @@ function runNavigationLoad(name,key,force){
     return Promise.resolve();
   }
   const loaders={
-    home:()=>Promise.all([loadFeed(),loadUsers(),loadTrends(),loadStories()]),
+    home:()=>Promise.all([loadFeed(),loadStories(),...($('#sugg')?.getClientRects().length?[loadUsers()]:[]),...($('#trends')?.getClientRects().length?[loadTrends()]:[])]),
     community:loadComms,discover:loadDiscover,chat:loadConvs,notif:loadNotifs,
     profile:loadProfile,thread:loadThread,settings:loadSettingsPage
   };
@@ -2294,11 +2294,11 @@ pb.onclick=async()=>{
     ta.value='';setImg('');clearVideoAttachment(false);renderComposerVideoPreview();toast('投稿しました');closeComposerModal();
     if(created&&created.id)insertRealtimePost(created);else await loadFeed();
     $('#feed').scrollTop=0;
-    loadTrends().catch(error=>console.warn('トレンド更新に失敗しました',error));
+    if($('#trends')?.getClientRects().length)loadTrends().catch(error=>console.warn('トレンド更新に失敗しました',error));
   }catch(error){toast(error.message||'投稿できませんでした。入力内容は保持されています')}
   finally{ta.disabled=false;$('#imgbtn').disabled=false;$('#videobtn').disabled=false;pb.removeAttribute('aria-busy');pb.textContent='投稿';upd()}
 };
-let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{const value=e.target.value.trim(),tag=value.startsWith('#')?normalizeSearchTag(value):'';feed.tag=tag;feed.q=tag?'':value;loadFeed();loadUsers()},250)});
+let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{const value=e.target.value.trim(),tag=value.startsWith('#')?normalizeSearchTag(value):'';feed.tag=tag;feed.q=tag?'':value;loadFeed();if($('#sugg')?.getClientRects().length)loadUsers()},250)});
 $('#advanced-search').onclick=()=>openFeatureModal('search');
 $('#more').onclick=()=>loadFeed(false);
 /* KURO SNS lazy feature: home.feedPostTimestamp */

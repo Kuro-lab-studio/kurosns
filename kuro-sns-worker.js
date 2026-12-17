@@ -1917,6 +1917,19 @@ async function route(request,env,u,ctx){
    const profiles=await getSupabaseProfiles(env,u._accessToken,visible.map(row=>row.sender_id));
    return json({items:visible.reverse().map(row=>{const profile=profiles.get(String(row.sender_id)),person=profile?profileFromRow(profile):null;let media=[];try{media=JSON.parse(row.media_json||"[]")}catch{}return{id:row.id,uid:row.sender_id,mine:String(row.sender_id)===String(u.id),name:person?.name||(String(row.sender_id)===String(u.id)?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",text:row.body,media,img:mediaUrl(media[0])||"",ts:row.created_at,edited:!!row.edited_at,conversationId,group:false};}),next:null});
   }
+ x=p.match(/^\/conversations\/([^/]+)\/messages\/([^/]+)\/readers$/);
+ if(x&&m==="GET"){
+  const direct=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id));
+  if(direct)return bad("個別チャットの既読一覧には対応していません",400);
+  const group=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id));
+  if(!group)return bad("会話に参加していません",403);
+  const message=await first(stmt(env.DB_GROUP,"SELECT id,sender_id FROM group_messages WHERE id=? AND group_id=? AND deleted_at IS NULL",x[2],x[1]));
+  if(!message)return bad("メッセージが見つかりません",404);
+  if(String(message.sender_id)!==String(u.id))return bad("自分が送信したメッセージの既読一覧だけ取得できます",403);
+  const receipts=await all(stmt(env.DB_GROUP,"SELECT rr.user_id,rr.read_at FROM group_read_receipts rr JOIN group_members gm ON gm.group_id=? AND gm.user_id=rr.user_id AND gm.left_at IS NULL WHERE rr.message_id=? AND rr.user_id<>? ORDER BY rr.read_at DESC",x[1],x[2],u.id));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,receipts.map(row=>row.user_id));
+  return json({items:receipts.map(row=>{const profile=profiles.get(String(row.user_id)),person=profile?profileFromRow(profile):null;return{id:row.user_id,name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||"",readAt:row.read_at};})});
+ }
  x=p.match(/^\/conversations\/([^/]+)\/messages$/);
  if(x&&m==="GET"){
   const direct=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id));
@@ -1941,17 +1954,16 @@ async function route(request,env,u,ctx){
   const next=hasMore&&last?(after?{after:last.created_at,afterId:last.id}:before?{before:last.created_at,beforeId:last.id}:null):null;
   if(!after)page.reverse();
   const profiles=await getSupabaseProfiles(env,u._accessToken,page.map(row=>row.sender_id));
-  let readByMap=new Map(),readTotalMembers=[];
+  let readCounts=new Map(),groupMemberCount=0;
+  const ownMessageIds=!direct?page.filter(row=>String(row.sender_id)===String(u.id)).map(row=>String(row.id)):[];
   if(!direct&&page.length){
-   readTotalMembers=await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND left_at IS NULL",x[1]));
-   const marks=page.map(()=>"?").join(",");
-   const receipts=await all(stmt(env.DB_GROUP,"SELECT rr.message_id,rr.user_id,rr.read_at FROM group_read_receipts rr JOIN group_members gm ON gm.group_id=? AND gm.user_id=rr.user_id AND gm.left_at IS NULL WHERE rr.message_id IN ("+marks+")",x[1],...page.map(row=>row.id)));
-   const readerProfiles=await getSupabaseProfiles(env,u._accessToken,receipts.map(row=>row.user_id));
-   for(const receipt of receipts){
-    const profile=readerProfiles.get(String(receipt.user_id)),person=profile?profileFromRow(profile):null;
-    if(!readByMap.has(String(receipt.message_id)))readByMap.set(String(receipt.message_id),[]);
-    readByMap.get(String(receipt.message_id)).push({id:receipt.user_id,name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||"",readAt:receipt.read_at});
-   }
+   const countMarks=ownMessageIds.map(()=>"?").join(",");
+   const [memberCountRow,countRows]=await Promise.all([
+    first(stmt(env.DB_GROUP,"SELECT COUNT(*) AS count FROM group_members WHERE group_id=? AND left_at IS NULL",x[1])),
+    ownMessageIds.length?all(stmt(env.DB_GROUP,"SELECT rr.message_id,COUNT(*) AS count FROM group_read_receipts rr JOIN group_members gm ON gm.group_id=? AND gm.user_id=rr.user_id AND gm.left_at IS NULL WHERE rr.message_id IN ("+countMarks+") AND rr.user_id<>? GROUP BY rr.message_id",x[1],...ownMessageIds,u.id)):[]
+   ]);
+   groupMemberCount=Number(memberCountRow?.count||0);
+   for(const row of countRows)readCounts.set(String(row.message_id),Number(row.count||0));
   }
   const inviteIds=[...new Set(page.flatMap(row=>{try{const inviteId=JSON.parse(row.payload||"{}").groupInvite?.id;return inviteId?[String(inviteId)]:[]}catch{return[]}}))];
   const inviteStatuses=new Map();
@@ -1973,9 +1985,9 @@ async function route(request,env,u,ctx){
    if(extras.groupInvite&&inviteStatuses.has(String(extras.groupInvite.id)))extras.groupInvite={...extras.groupInvite,status:inviteStatuses.get(String(extras.groupInvite.id))};
    if(extras.communityInvite&&communityInviteStatuses.has(String(extras.communityInvite.id)))extras.communityInvite={...extras.communityInvite,status:communityInviteStatuses.get(String(extras.communityInvite.id))};
    const profileRow=profiles.get(String(row.sender_id)),person=profileRow?profileFromRow(profileRow):null;
-   const readBy=readByMap.get(String(row.id))||[];
-   const readTotal=direct?0:Math.max(0,readTotalMembers.filter(member=>String(member.user_id)!==String(row.sender_id)).length);
-   const media=JSON.parse(row.media_json||"[]");return{...extras,id:row.id,uid:row.sender_id,mine:row.sender_id===u.id,name:person?.name||(row.sender_id===u.id?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,media,img:mediaUrl(media[0])||"",ts:row.created_at,edited:!!row.edited_at,readAt:row.read_at||null,readBy,readCount:readBy.length,readTotal,pinned:!!row.pinned,replyTo:row.reply_to||extras.replyTo||null};
+   const mine=String(row.sender_id)===String(u.id),readCount=!direct&&mine?Number(readCounts.get(String(row.id))||0):0;
+   const readTotal=!direct&&mine?Math.max(0,groupMemberCount-1):0;
+   const media=JSON.parse(row.media_json||"[]");return{...extras,id:row.id,uid:row.sender_id,mine,name:person?.name||(mine?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,media,img:mediaUrl(media[0])||"",ts:row.created_at,edited:!!row.edited_at,readAt:row.read_at||null,readBy:[],readCount,readTotal,pinned:!!row.pinned,replyTo:row.reply_to||extras.replyTo||null};
   });
   return json({items,next});
  }
@@ -2601,7 +2613,20 @@ async function route(request,env,u,ctx){
   await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_pins WHERE channel_id=? AND message_id=?",x[1],x[2]));
   return json({ok:true});
  }
-x=p.match(/^\/channels\/([^/]+)\/messages$/);
+x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
+ if(x&&m==="GET"){
+  const channel=await first(stmt(env.DB_COMMUNITY,"SELECT community_id FROM community_channels WHERE id=?",x[1]));
+  if(!channel)return bad("チャンネルが見つかりません",404);
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",channel.community_id,u.id));
+  if(!member&&!isSuperAdmin(u))return bad("チャンネルに参加していません",403);
+  const message=await first(stmt(env.DB_COMMUNITY,"SELECT id,author_id FROM community_messages WHERE id=? AND channel_id=? AND deleted_at IS NULL",x[2],x[1]));
+  if(!message)return bad("メッセージが見つかりません",404);
+  if(String(message.author_id)!==String(u.id))return bad("自分が送信したメッセージの既読一覧だけ取得できます",403);
+  const readers=await all(stmt(env.DB_COMMUNITY,"SELECT r.user_id,r.read_at FROM community_message_reads r JOIN community_members m ON m.community_id=? AND m.user_id=r.user_id WHERE r.message_id=? AND r.user_id<>? ORDER BY r.read_at DESC",channel.community_id,x[2],u.id));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,readers.map(row=>row.user_id));
+  return json({items:readers.map(row=>{const profile=profiles.get(String(row.user_id)),person=profile?profileFromRow(profile):null;return{id:row.user_id,name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||"",readAt:row.read_at};})});
+ }
+ x=p.match(/^\/channels\/([^/]+)\/messages$/);
  if(x&&m==="GET"){
   const channelId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT cc.community_id,cr.permissions_json,cm.user_id AS member_user_id FROM community_channels cc LEFT JOIN community_members cm ON cm.community_id=cc.community_id AND cm.user_id=? LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cc.id=?",u.id,channelId));
   if(!member||(!member.member_user_id&&!isSuperAdmin(u)))return bad("チャンネルに参加していません",403); // スーパー管理者は未参加でも閲覧可。コミュニティIDはチャンネルから取得する。
@@ -2617,21 +2642,23 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
   if(!after)page.reverse();
   const messageIds=page.map(row=>String(row.id)),authorIds=page.map(row=>String(row.author_id));
   const marks=messageIds.map(()=>"?").join(",");
-  const [members,readRows,reactionRows]=await Promise.all([
-   all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=?",member.community_id)),
-   messageIds.length?all(stmt(env.DB_COMMUNITY,"SELECT message_id,user_id,read_at FROM community_message_reads WHERE message_id IN ("+marks+")",...messageIds)):[],
+  const ownMessageIds=page.filter(row=>String(row.author_id)===String(u.id)).map(row=>String(row.id));
+  const ownMarks=ownMessageIds.map(()=>" ?".trim()).join(",");
+  const [memberCountRow,readCountRows,reactionRows]=await Promise.all([
+   first(stmt(env.DB_COMMUNITY,"SELECT COUNT(*) AS count FROM community_members WHERE community_id=?",member.community_id)),
+   ownMessageIds.length?all(stmt(env.DB_COMMUNITY,"SELECT message_id,COUNT(*) AS count FROM community_message_reads WHERE message_id IN ("+ownMarks+") AND user_id<>? GROUP BY message_id",...ownMessageIds,u.id)):[],
    messageIds.length&&env.DB_LIKES?all(stmt(env.DB_LIKES,"SELECT message_id,user_id,reaction FROM community_message_reactions WHERE message_id IN ("+marks+")",...messageIds)):[]
   ]);
-  const readerIds=readRows.map(row=>String(row.user_id)),profiles=await getSupabaseProfiles(env,u._accessToken,[...new Set([...authorIds,...readerIds])]);
-  const readBy=new Map(),reactions=new Map();
-  for(const read of readRows){const key=String(read.message_id);if(!readBy.has(key))readBy.set(key,[]);const profile=profiles.get(String(read.user_id)),person=profile?profileFromRow(profile):null;readBy.get(key).push({id:read.user_id,name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||"",readAt:read.read_at});}
+  const memberCount=Number(memberCountRow?.count||0),readCounts=new Map(readCountRows.map(row=>[String(row.message_id),Number(row.count||0)]));
+  const profiles=await getSupabaseProfiles(env,u._accessToken,authorIds);
+  const reactions=new Map();
   for(const reaction of reactionRows){const key=String(reaction.message_id),emoji=String(reaction.reaction||"❤️");if(!reactions.has(key))reactions.set(key,{});if(!Array.isArray(reactions.get(key)[emoji]))reactions.get(key)[emoji]=[];reactions.get(key)[emoji].push(String(reaction.user_id));}
   const items=page.map(row=>{
    const profile=profiles.get(String(row.author_id)),person=profile?profileFromRow(profile):null;let extras={},media=[];
    try{extras=JSON.parse(row.payload||"{}")}catch{}try{media=JSON.parse(row.media_json||"[]")}catch{}
    if(extras.sticker)extras.sticker=normalizeStoredSticker(extras.sticker);
-   const readers=readBy.get(String(row.id))||[];
-   return{...extras,id:row.id,uid:row.author_id,name:person?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,img:media[0]?.url||media[0]||"",media,ts:row.created_at,mine:row.author_id===u.id,edited:!!row.edited_at,replyTo:extras.replyTo||row.reply_to||null,pinned:!!row.pinned,reactions:reactions.get(String(row.id))||{},readBy:readers,readCount:readers.length,readTotal:Math.max(0,members.length-(row.author_id===u.id?1:0))};
+   const mine=String(row.author_id)===String(u.id),readCount=mine?Number(readCounts.get(String(row.id))||0):0;
+   return{...extras,id:row.id,uid:row.author_id,name:person?.name||(mine?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,img:media[0]?.url||media[0]||"",media,ts:row.created_at,mine,edited:!!row.edited_at,replyTo:extras.replyTo||row.reply_to||null,pinned:!!row.pinned,reactions:reactions.get(String(row.id))||{},readBy:[],readCount,readTotal:mine?Math.max(0,memberCount-1):0};
   });
   // 投票・イベントIDをページ単位で集約し、N+1クエリを固定数のバッチ取得へ置き換える。
   const pollIds=[...new Set(items.map(item=>String(item.pollId||"").trim()).filter(Boolean))];

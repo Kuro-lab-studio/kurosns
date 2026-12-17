@@ -138,12 +138,12 @@ test("PATCH /me writes profile fields into Supabase public.profiles",async t=>{
 
 
 class FakeD1 {
- constructor({allRows,firstValue}={}){this.calls=[];this.allRows=allRows;this.firstValue=firstValue;}
+ constructor({allRows,firstValue}={}){this.calls=[];this.reads=[];this.allRows=allRows;this.firstValue=firstValue;}
  prepare(sql){
   const owner=this;
   return {bind(...args){return{
    run:async()=>{owner.calls.push({sql,args});return{success:true};},
-   all:async()=>({results:typeof owner.allRows==="function"?(owner.allRows(sql,args)||[]):(owner.allRows||[])}),
+   all:async()=>{owner.reads.push({sql,args});return{results:typeof owner.allRows==="function"?(owner.allRows(sql,args)||[]):(owner.allRows||[])};},
    first:async()=>typeof owner.firstValue==="function"?owner.firstValue(sql,args):(owner.firstValue??null)
   }}};
  }
@@ -1965,9 +1965,9 @@ test("scheduled retention cleanup removes old DM, group and community messages w
  await worker.scheduled({},{
   DB_DM:dmDb,DB_GROUP:groupDb,DB_COMMUNITY:communityDb,DB_LIKES:likesDb
  });
- const dmSelection=dmDb.calls.find(call=>call.sql.includes("FROM direct_messages m"));
- const groupSelection=groupDb.calls.find(call=>call.sql.includes("FROM group_messages m"));
- const communitySelection=communityDb.calls.find(call=>call.sql.includes("FROM community_messages m"));
+ const dmSelection=dmDb.reads.find(call=>call.sql.includes("FROM direct_messages m"));
+ const groupSelection=groupDb.reads.find(call=>call.sql.includes("FROM group_messages m"));
+ const communitySelection=communityDb.reads.find(call=>call.sql.includes("FROM community_messages m"));
  assert.ok(dmSelection&&/NOT EXISTS/.test(dmSelection.sql)&&/direct_pins/.test(dmSelection.sql));
  assert.ok(groupSelection&&/NOT EXISTS/.test(groupSelection.sql)&&/group_pins/.test(groupSelection.sql));
  assert.ok(communitySelection&&/NOT EXISTS/.test(communitySelection.sql)&&/community_pins/.test(communitySelection.sql));
@@ -1988,7 +1988,7 @@ test("scheduled post retention removes old threads and their related records",as
   if(sql.includes("WITH RECURSIVE post_tree"))return[{id:"old-post",depth:0},{id:"old-reply",depth:1}];
   return[];
  }});
- const commentsDb=new FakeD1({allRows:sql=>sql.includes("SELECT id FROM comments")?[{id:"old-comment"}]:[]});
+ const commentsDb=new FakeD1({allRows:sql=>sql.includes("FROM comments WHERE post_id")?[{id:"old-comment",created_at:0}]:[]});
  const likesDb=new FakeD1();
  const socialDb=new FakeD1({allRows:sql=>sql.includes("SELECT id FROM polls")?[{id:"old-poll"}]:[]});
  await worker.scheduled({},{

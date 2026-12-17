@@ -2998,8 +2998,76 @@ test("chat read receipts aggregate counts and load reader profiles only on deman
  assert.match(worker,/const ownMessageIds=!direct\?page\.filter\(row=>String\(row\.sender_id\)===String\(u\.id\)\)/);
  assert.match(worker,/SELECT COUNT\(\*\) AS count FROM community_members WHERE community_id=\?/);
  assert.match(worker,/SELECT message_id,COUNT\(\*\) AS count FROM community_message_reads/);
- assert.match(worker,/\/conversations\/\(\[\^\/\]\+\)\/messages\/\(\[\^\/\]\+\)\/readers/);
- assert.match(worker,/\/channels\/\(\[\^\/\]\+\)\/messages\/\(\[\^\/\]\+\)\/readers/);
+ assert.ok(worker.includes('^\\/conversations\\/([^/]+)\\/messages\\/([^/]+)\\/readers
+ assert.doesNotMatch(worker,/readTotalMembers|readByMap|readerProfiles=await getSupabaseProfiles/);
+ assert.match(worker,/自分が送信したメッセージの既読一覧だけ取得できます/);
+});
+
+test("chat and community history keep the rendered DOM window bounded",()=>{
+ for(const root of ["./assets/js","./mobile/assets/js"]){
+  const chat=fs.readFileSync(new URL(root+"/features/chat.js",import.meta.url),"utf8");
+  assert.match(chat,/chatMessageDisplayCount=100/);
+  assert.match(chat,/for\(let index=start;index<end;index\+\+\)/);
+  assert.match(chat,/さらに過去のメッセージを表示/);
+  const core=fs.readFileSync(new URL(root+"/core.js",import.meta.url),"utf8");
+  assert.match(core,/function renderCommunityMessageWindow\(/);
+  assert.match(core,/for\(let index=start;index<end;index\+\+\)/);
+  assert.match(core,/chatMessagesCache=\[\];chatMessageNext=null/);
+ }
+ const mobileCore=fs.readFileSync(new URL("./mobile/assets/js/core.js",import.meta.url),"utf8");
+ assert.match(mobileCore,/const MOBILE_CHAT_MAX_MESSAGES=600/);
+ assert.match(mobileCore,/records\.slice\(12\)/);
+});
+
+test("frontend caches use bounded LRU limits and cap retained feed pages",()=>{
+ for(const root of ["./assets/js","./mobile/assets/js"]){
+  const core=fs.readFileSync(new URL(root+"/core.js",import.meta.url),"utf8");
+  assert.match(core,/const feedViewCache=createBoundedLruMap\(12\)/);
+  assert.match(core,/const navigationLoads=createBoundedLruMap\(32\)/);
+  assert.match(core,/const communityMessageSeenIds=createBoundedLruMap\(160\)/);
+  assert.match(core,/function clearUserScopedRuntimeCaches\(\)/);
+  const home=fs.readFileSync(new URL(root+"/features/home.js",import.meta.url),"utf8");
+  assert.match(home,/slice\(0,200\)/);
+ }
+ const desktop=fs.readFileSync(new URL("./assets/js/core.js",import.meta.url),"utf8");
+ assert.match(desktop,/const channelMessagesCache=createBoundedLruMap\(6\)/);
+});
+));
+ assert.ok(worker.includes('^\\/channels\\/([^/]+)\\/messages\\/([^/]+)\\/readers
+ assert.doesNotMatch(worker,/readTotalMembers|readByMap|readerProfiles=await getSupabaseProfiles/);
+ assert.match(worker,/自分が送信したメッセージの既読一覧だけ取得できます/);
+});
+
+test("chat and community history keep the rendered DOM window bounded",()=>{
+ for(const root of ["./assets/js","./mobile/assets/js"]){
+  const chat=fs.readFileSync(new URL(root+"/features/chat.js",import.meta.url),"utf8");
+  assert.match(chat,/chatMessageDisplayCount=100/);
+  assert.match(chat,/for\(let index=start;index<end;index\+\+\)/);
+  assert.match(chat,/さらに過去のメッセージを表示/);
+  const core=fs.readFileSync(new URL(root+"/core.js",import.meta.url),"utf8");
+  assert.match(core,/function renderCommunityMessageWindow\(/);
+  assert.match(core,/for\(let index=start;index<end;index\+\+\)/);
+  assert.match(core,/chatMessagesCache=\[\];chatMessageNext=null/);
+ }
+ const mobileCore=fs.readFileSync(new URL("./mobile/assets/js/core.js",import.meta.url),"utf8");
+ assert.match(mobileCore,/const MOBILE_CHAT_MAX_MESSAGES=600/);
+ assert.match(mobileCore,/records\.slice\(12\)/);
+});
+
+test("frontend caches use bounded LRU limits and cap retained feed pages",()=>{
+ for(const root of ["./assets/js","./mobile/assets/js"]){
+  const core=fs.readFileSync(new URL(root+"/core.js",import.meta.url),"utf8");
+  assert.match(core,/const feedViewCache=createBoundedLruMap\(12\)/);
+  assert.match(core,/const navigationLoads=createBoundedLruMap\(32\)/);
+  assert.match(core,/const communityMessageSeenIds=createBoundedLruMap\(160\)/);
+  assert.match(core,/function clearUserScopedRuntimeCaches\(\)/);
+  const home=fs.readFileSync(new URL(root+"/features/home.js",import.meta.url),"utf8");
+  assert.match(home,/slice\(0,200\)/);
+ }
+ const desktop=fs.readFileSync(new URL("./assets/js/core.js",import.meta.url),"utf8");
+ assert.match(desktop,/const channelMessagesCache=createBoundedLruMap\(6\)/);
+});
+));
  assert.doesNotMatch(worker,/readTotalMembers|readByMap|readerProfiles=await getSupabaseProfiles/);
  assert.match(worker,/自分が送信したメッセージの既読一覧だけ取得できます/);
 });

@@ -1956,6 +1956,69 @@ test("scheduled cleanup deletes expired stories and their D1 reactions",async()=
 });
 
 
+
+test("scheduled retention cleanup removes old DM, group and community messages with related metadata",async()=>{
+ const dmDb=new FakeD1({allRows:sql=>sql.includes("FROM direct_messages m")?[{id:"old-dm"}]:[]});
+ const groupDb=new FakeD1({allRows:sql=>sql.includes("FROM group_messages m")?[{id:"old-group"}]:[]});
+ const communityDb=new FakeD1({allRows:sql=>sql.includes("FROM community_messages m")?[{id:"old-community"}]:[]});
+ const likesDb=new FakeD1();
+ await worker.scheduled({},{
+  DB_DM:dmDb,DB_GROUP:groupDb,DB_COMMUNITY:communityDb,DB_LIKES:likesDb
+ });
+ const dmSelection=dmDb.calls.find(call=>call.sql.includes("FROM direct_messages m"));
+ const groupSelection=groupDb.calls.find(call=>call.sql.includes("FROM group_messages m"));
+ const communitySelection=communityDb.calls.find(call=>call.sql.includes("FROM community_messages m"));
+ assert.ok(dmSelection&&/NOT EXISTS/.test(dmSelection.sql)&&/direct_pins/.test(dmSelection.sql));
+ assert.ok(groupSelection&&/NOT EXISTS/.test(groupSelection.sql)&&/group_pins/.test(groupSelection.sql));
+ assert.ok(communitySelection&&/NOT EXISTS/.test(communitySelection.sql)&&/community_pins/.test(communitySelection.sql));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("DELETE FROM direct_read_receipts")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("DELETE FROM direct_reactions")));
+ assert.ok(groupDb.calls.some(call=>call.sql.includes("DELETE FROM group_read_receipts")));
+ assert.ok(groupDb.calls.some(call=>call.sql.includes("DELETE FROM group_reactions")));
+ assert.ok(communityDb.calls.some(call=>call.sql.includes("DELETE FROM community_message_reads")));
+ assert.ok(likesDb.calls.some(call=>call.sql.includes("DELETE FROM community_message_reactions")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("DELETE FROM direct_messages")));
+ assert.ok(groupDb.calls.some(call=>call.sql.includes("DELETE FROM group_messages")));
+ assert.ok(communityDb.calls.some(call=>call.sql.includes("DELETE FROM community_messages")));
+});
+
+test("scheduled post retention removes old threads and their related records",async()=>{
+ const postsDb=new FakeD1({allRows:sql=>{
+  if(sql.includes("SELECT id FROM posts WHERE parent_id IS NULL"))return[{id:"old-post"}];
+  if(sql.includes("WITH RECURSIVE post_tree"))return[{id:"old-post",depth:0},{id:"old-reply",depth:1}];
+  return[];
+ }});
+ const commentsDb=new FakeD1({allRows:sql=>sql.includes("SELECT id FROM comments")?[{id:"old-comment"}]:[]});
+ const likesDb=new FakeD1();
+ const socialDb=new FakeD1({allRows:sql=>sql.includes("SELECT id FROM polls")?[{id:"old-poll"}]:[]});
+ await worker.scheduled({},{
+  DB_POSTS:postsDb,DB_COMMENTS:commentsDb,DB_LIKES:likesDb,DB_SOCIAL:socialDb
+ });
+ assert.ok(postsDb.calls.some(call=>call.sql.includes("DELETE FROM post_edits")));
+ assert.ok(postsDb.calls.some(call=>call.sql.includes("DELETE FROM post_reposts")));
+ assert.ok(commentsDb.calls.some(call=>call.sql.includes("DELETE FROM comment_edits")));
+ assert.ok(commentsDb.calls.some(call=>call.sql.includes("DELETE FROM comments")));
+ assert.ok(likesDb.calls.some(call=>call.sql.includes("DELETE FROM post_reactions")));
+ assert.ok(likesDb.calls.some(call=>call.sql.includes("DELETE FROM comment_reactions")));
+ assert.ok(socialDb.calls.some(call=>call.sql.includes("DELETE FROM poll_votes")));
+ assert.ok(socialDb.calls.some(call=>call.sql.includes("DELETE FROM polls")));
+ const postDeletes=postsDb.calls.filter(call=>call.sql.includes("DELETE FROM posts"));
+ assert.deepEqual(postDeletes.map(call=>call.args),[["old-reply"],["old-post"]]);
+});
+
+test("scheduled post retention preserves a thread if any reply is saved",async()=>{
+ const postsDb=new FakeD1({
+  allRows:sql=>{
+   if(sql.includes("SELECT id FROM posts WHERE parent_id IS NULL"))return[{id:"saved-root"}];
+   if(sql.includes("WITH RECURSIVE post_tree"))return[{id:"saved-root",depth:0},{id:"saved-reply",depth:1}];
+   return[];
+  },
+  firstValue:sql=>sql.includes("post_bookmarks")?{saved:1}:null
+ });
+ await worker.scheduled({}, {DB_POSTS:postsDb});
+ assert.equal(postsDb.calls.some(call=>call.sql.includes("DELETE FROM posts")),false);
+});
+
 test("POST /stories stores story body, media and an exact 24-hour expiration",async t=>{
  mockSupabaseProfiles(t);
  const socialDb=new FakeD1();

@@ -37,10 +37,10 @@ KUROLAB-related account, shared-follow, stamp, and notification integrations rem
 ## Data retention
 
 The daily Cron Trigger on `kuro-sns-api` runs the bounded retention sweep at 03:17 UTC (12:17 JST):
-- Posts and their reply threads: 365 days. A saved post anywhere in a thread protects the whole thread.
-- Direct messages, group messages and community messages: 180 days.
+- Posts, replies and their complete threads: 30 days.
+- Direct messages, group messages and community messages: 30 days.
 - Manually deleted chat messages: physically removed 30 days after deletion.
-- Pinned chat messages are protected from age-based cleanup.
-- Notifications: 30 days; stories: 24 hours, including their views and reactions.
+- Pinned and bookmarked content does not extend retention.
+- Notifications and stories: 30 days, including story views and reactions.
 
-Each daily run processes at most 20 old post roots and 200 messages per chat type, then continues on the next run. Related reactions, read receipts, pins and edit data are removed before the source rows.
+The sweep is bounded to 20 post roots and 200 messages per chat type per run, then continues on the next day. Related reactions, read receipts, pins, bookmarks, comments, polls and edit records are removed with their source content.

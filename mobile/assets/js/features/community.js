@@ -480,7 +480,7 @@ export async function loadChMsgs(options={}){
     const cached=await readMobileChatCache('community',messageKey);
     if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId))return;
     if(cached&&Array.isArray(cached.items)){
-      communityMessagesCache=cached.items.map(normalizeCommunityMessage);
+      communityMessagesCache=cached.items.map(normalizeCommunityMessage);communityMessageDisplayStart=Math.max(0,communityMessagesCache.length-(Number(communityMessageDisplayCount)||100));
       communityMessageNext=cached.next==null?null:cached.next;
       communityMessageDisplayKey=messageKey;
       communityLastMessageKey=messageKey;
@@ -496,10 +496,12 @@ export async function loadChMsgs(options={}){
     if(requestId!==communityMessageRequestId||String(C.cid)!==String(communityId)||String(C.chid)!==String(channelId)||$('#cq').value.trim()!==searchQuery)return;
     const messageKey=String(communityId)+':'+String(channelId);
     const newChannel=communityMessageDisplayKey!==messageKey;
-    if(newChannel){communityMessagesCache=[];communityMessageNext=null;communityMessageDisplayKey=messageKey}
+    if(newChannel){communityMessagesCache=[];communityMessageNext=null;communityMessageDisplayKey=messageKey;communityMessageDisplayStart=0}
     const merged=new Map(communityMessagesCache.map(message=>[String(message.id),message]));
     pageItems.forEach(message=>merged.set(String(message.id),message));
     communityMessagesCache=[...merged.values()].sort((a,b)=>(Number(a.ts)||0)-(Number(b.ts)||0)||String(a.id).localeCompare(String(b.id)));
+    if(newChannel||(!olderPage&&!silent&&wasAtBottom))communityMessageDisplayStart=Math.max(0,communityMessagesCache.length-(Number(communityMessageDisplayCount)||100));
+    else if(olderPage)communityMessageDisplayStart=Math.max(0,communityMessageDisplayStart-pageItems.length);
     if(olderPage||newChannel||!communityMessageNext)communityMessageNext=response&&response.next||null;
     const messages=communityMessagesCache;
     void writeMobileChatCache('community',messageKey,messages,communityMessageNext);
@@ -532,19 +534,7 @@ export async function loadChMsgs(options={}){
     const signature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.avatar||message.avatar_url||'',message.communityRoleBadge&&message.communityRoleBadge.name||'',message.communityRoleBadge&&message.communityRoleBadge.color||'']));
     if(silent&&!olderPage&&messageKey===communityLastMessageKey&&signature===communityLastMessageSignature)return;
     communityLastMessageKey=messageKey;communityLastMessageSignature=signature;
-    box.replaceChildren();
-    if(!messages.length)box.appendChild(h('div','community-empty','#'+ch.name+' の最初のメッセージを送ってみましょう。'));
-    if(communityMessageNext){
-      const older=h('button','community-history-more','過去のメッセージを読み込む');
-      older.type='button';older.onclick=()=>loadChMsgs({older:true,preserveScroll:true});box.appendChild(older);observeKuroPagination(older,box,'top',()=>older.click());
-    }
-    let unreadMarkerAdded=false;
-    messages.forEach(message=>{
-      if(!unreadMarkerAdded&&previousLastReadAt>0&&previousUnreadCount>0&&!message.mine&&Number(message.ts)>previousLastReadAt){
-        box.appendChild(h('div','unread-divider','未読メッセージ'));unreadMarkerAdded=true;
-      }
-      box.appendChild(msgEl(message,ch));
-    });
+    renderCommunityMessageWindow(messages,ch,previousLastReadAt,previousUnreadCount,box);
     if(preserveScroll)box.scrollTop=Math.max(0,oldTop+(box.scrollHeight-oldHeight));
     else if(silent&&!wasAtBottom)box.scrollTop=Math.min(oldTop,Math.max(0,box.scrollHeight-box.clientHeight));
     else bottom(box);

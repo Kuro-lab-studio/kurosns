@@ -222,7 +222,10 @@ export async function markNotificationRead(notification,readButton=null){
   }
   try{
     if(typeof API.readNotif!=='function')throw new Error('個別の既読APIが利用できません。ページを再読み込みしてください。');
-    await API.readNotif(notificationId);
+    const groupedIds=[...new Set((Array.isArray(notification.notificationIds)&&notification.notificationIds.length?notification.notificationIds:[notificationId]).map(String).filter(Boolean))];
+    if(groupedIds.length>1&&typeof API.readNotifs==='function'){
+      for(let offset=0;offset<groupedIds.length;offset+=200)await API.readNotifs(groupedIds.slice(offset,offset+200));
+    }else await API.readNotif(notificationId);
     notification.read=true;
     await Promise.all([loadNotifs({preserveScroll:true}),badges(true)]);
     return true;
@@ -377,6 +380,26 @@ export function scheduleCommunityReadReceipt(channelId,messageTimestamp){
  communityReadReceiptTimers.set(key,{timer,latestTime});
 }
 
+function aggregatePostLikeNotifications(items){
+  const groups=new Map(),result=[];
+  (Array.isArray(items)?items:[]).forEach(item=>{
+    const isPostLike=getNotificationKind(item)==='like'&&item&&item.postId&&!item.commentId&&!item.storyId&&!item.conversationId&&!item.messageId;
+    if(!isPostLike){result.push(item);return}
+    const key=String(item.postId),existing=groups.get(key);
+    if(!existing){const grouped={...item,notificationIds:[String(item.id)],actors:[{id:String(item.actorId||item.actorHandle||item.id),name:String(item.actorName||'ユーザー'),handle:String(item.actorHandle||''),avatar:String(item.actorAvatar||'')}],actorCount:1};groups.set(key,grouped);result.push(grouped);return}
+    if(item.id&&!existing.notificationIds.includes(String(item.id)))existing.notificationIds.push(String(item.id));
+    const actorKey=String(item.actorId||item.actorHandle||item.id||'');
+    if(!existing.actors.some(actor=>actor.id===actorKey))existing.actors.push({id:actorKey,name:String(item.actorName||'ユーザー'),handle:String(item.actorHandle||''),avatar:String(item.actorAvatar||'')});
+    const currentTime=Date.parse(existing.ts)||Number(existing.ts)||0,newTime=Date.parse(item.ts)||Number(item.ts)||0;
+    if(newTime>currentTime){existing.ts=item.ts;existing.id=item.id;existing.actorId=item.actorId;existing.actorName=item.actorName;existing.actorHandle=item.actorHandle;existing.actorAvatar=item.actorAvatar;existing.actorBio=item.actorBio}
+    existing.read=existing.read&&!!item.read;
+    existing.actorCount=existing.actors.length;
+    const names=existing.actors.slice(0,2).map(actor=>actor.name),extra=Math.max(0,existing.actorCount-names.length);
+    existing.text=names.join('さん、')+'さん'+(extra?'、ほか'+extra+'人':'')+'があなたの投稿にいいねしました';
+  });
+  return result.sort((a,b)=>(Date.parse(b.ts)||Number(b.ts)||0)-(Date.parse(a.ts)||Number(a.ts)||0));
+}
+
 export async function loadNotifs(options={}){
   const preserveScroll=options.preserveScroll===true,olderPage=options.older===true,box=$('#nlist'),oldScrollTop=box.scrollTop;
   if(olderPage&&(!box._next||box._olderBusy))return;
@@ -408,15 +431,17 @@ export async function loadNotifs(options={}){
       if(prefKey&&prefs[prefKey]===false)return false;
       return !muted.some(word=>String(notification.text||'').toLowerCase().includes(word));
     });
-    const visible=notificationFilter==='unread'?allowed.filter(n=>!n.read):notificationFilter==='all'?allowed:allowed.filter(n=>getNotificationKind(n)===notificationFilter);
+    const displayItems=aggregatePostLikeNotifications(allowed);
+    const visible=notificationFilter==='unread'?displayItems.filter(n=>!n.read):notificationFilter==='all'?displayItems:displayItems.filter(n=>getNotificationKind(n)===notificationFilter);
     const filters=$('#notif-filters');filters.innerHTML='';
     NOTIFICATION_FILTERS.forEach(([value,label])=>{
-      const count=value==='all'?allowed.length:value==='unread'?allowed.filter(n=>!n.read).length:allowed.filter(n=>getNotificationKind(n)===value).length;
+      const count=value==='all'?displayItems.length:value==='unread'?displayItems.filter(n=>!n.read).length:displayItems.filter(n=>getNotificationKind(n)===value).length;
       const button=h('button','notif-filter',label+' '+count);button.type='button';button.setAttribute('role','tab');button.setAttribute('aria-selected',String(notificationFilter===value));button.tabIndex=notificationFilter===value?0:-1;
       button.onclick=()=>{notificationFilter=value;loadNotifs()};filters.appendChild(button);
     });
     $('#readall').disabled=!allowed.some(n=>!n.read);
-    notificationItemsById=new Map(allowed.filter(item=>item&&item.id).map(item=>[String(item.id),item]));
+    notificationItemsById=new Map();
+    displayItems.forEach(item=>(Array.isArray(item.notificationIds)&&item.notificationIds.length?item.notificationIds:[item.id]).forEach(id=>{if(id!=null)notificationItemsById.set(String(id),item)}));
     visible.forEach(notification=>{
       const kind=getNotificationKind(notification),entry=h('div','notif'+(notification.read?'':' unread')+(kind==='follow'?' notif-follow':''));
       entry.dataset.notificationId=String(notification.id||'');

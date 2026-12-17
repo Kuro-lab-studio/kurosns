@@ -2288,7 +2288,7 @@ pb.onclick=async()=>{
   finally{ta.disabled=false;$('#imgbtn').disabled=false;$('#videobtn').disabled=false;pb.removeAttribute('aria-busy');pb.textContent='投稿';upd()}
 };
 const openUnifiedSearchFromHome=()=>{const query=String($('#q').value||'').trim();openKuroSearch(query,query.startsWith('#')?'hashtags':'posts')};
-$('#q').readOnly=true;$('#q').setAttribute('aria-label','KURO SNS統合検索を開く');$('#q').addEventListener('focus',openUnifiedSearchFromHome);$('#q').addEventListener('click',openUnifiedSearchFromHome);
+$('#q').readOnly=true;$('#q').setAttribute('aria-label','KURO SNS統合検索を開く');$('#q').addEventListener('focus',openUnifiedSearchFromHome);
 $('#advanced-search').onclick=openUnifiedSearchFromHome;
 $('#more').onclick=()=>loadFeed(false);
 /* KURO SNS lazy feature: home.feedPostTimestamp */
@@ -3459,7 +3459,7 @@ try{matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{if(
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){if(!$('#compose-modal').hidden){closeComposerModal();return}if(!$('#storyviewer').hidden){closeStoryViewer();return}if(!$('#ask').hidden){$('#acancel').click();return}if(!$('#dlg').hidden){$('#dlg').hidden=true;return}if($('#view-workspace').classList.contains('active')){$('#workspace-back').click();return}if($('#view-profile-edit').classList.contains('active')){$('#ecancel').click();return}document.activeElement.blur();return}
   if(!ME||e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
-  const v=['home','community','discover','chat','notif','profile','settings'][+e.key-1];
+  const v=['home','search','community','discover','chat','notif','profile','settings'][+e.key-1];
   if(v){go(v);return}
   if(e.key==='/'){e.preventDefault();openKuroSearch()}
   if(e.key==='n'){e.preventDefault();openComposerModal()}

@@ -2593,22 +2593,62 @@ x=p.match(/^\/channels\/([^/]+)\/messages$/);
    const readers=readBy.get(String(row.id))||[];
    return{...extras,id:row.id,uid:row.author_id,name:person?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,img:media[0]?.url||media[0]||"",media,ts:row.created_at,mine:row.author_id===u.id,edited:!!row.edited_at,replyTo:extras.replyTo||row.reply_to||null,pinned:!!row.pinned,reactions:reactions.get(String(row.id))||{},readBy:readers,readCount:readers.length,readTotal:Math.max(0,members.length-(row.author_id===u.id?1:0))};
   });
+  // 投票・イベントIDをページ単位で集約し、N+1クエリを固定数のバッチ取得へ置き換える。
+  const pollIds=[...new Set(items.map(item=>String(item.pollId||"").trim()).filter(Boolean))];
+  const eventIds=[...new Set(items.map(item=>String(item.eventId||"").trim()).filter(Boolean))];
+  const pollMarks=pollIds.map(()=>"?").join(",");
+  const eventMarks=eventIds.map(()=>"?").join(",");
+  const [pollRows,eventRows]=await Promise.all([
+   pollIds.length?all(stmt(env.DB_COMMUNITY,"SELECT * FROM community_polls WHERE channel_id=? AND id IN ("+pollMarks+")",channelId,...pollIds)):[],
+   eventIds.length?all(stmt(env.DB_COMMUNITY,"SELECT * FROM community_events WHERE channel_id=? AND id IN ("+eventMarks+")",channelId,...eventIds)):[]
+  ]);
+  const validPollIds=pollRows.map(row=>String(row.id));
+  const validEventIds=eventRows.map(row=>String(row.id));
+  const validPollMarks=validPollIds.map(()=>"?").join(",");
+  const validEventMarks=validEventIds.map(()=>"?").join(",");
+  const [voteRows,rsvpRows]=await Promise.all([
+   validPollIds.length?all(stmt(env.DB_COMMUNITY,
+    "SELECT poll_id,option_index,COUNT(*) AS count,SUM(CASE WHEN user_id=? THEN 1 ELSE 0 END) AS mine FROM community_poll_votes WHERE poll_id IN ("+validPollMarks+") GROUP BY poll_id,option_index",
+    u.id,...validPollIds
+   )):[],
+   validEventIds.length?all(stmt(env.DB_COMMUNITY,
+    "SELECT event_id,status,COUNT(*) AS count,SUM(CASE WHEN user_id=? THEN 1 ELSE 0 END) AS mine FROM community_event_rsvps WHERE event_id IN ("+validEventMarks+") GROUP BY event_id,status",
+    u.id,...validEventIds
+   )):[]
+  ]);
+  const pollsById=new Map(pollRows.map(row=>[String(row.id),row]));
+  const eventsById=new Map(eventRows.map(row=>[String(row.id),row]));
+  const votesByPollId=new Map();
+  for(const row of voteRows){
+   const key=String(row.poll_id);
+   if(!votesByPollId.has(key))votesByPollId.set(key,{counts:{},userVotes:[],total:0});
+   const aggregate=votesByPollId.get(key),optionIndex=Number(row.option_index),count=Number(row.count||0);
+   aggregate.counts[String(row.option_index)]=count;
+   aggregate.total+=count;
+   if(Number(row.mine||0)>0)aggregate.userVotes.push(optionIndex);
+  }
+  const rsvpsByEventId=new Map();
+  for(const row of rsvpRows){
+   const key=String(row.event_id);
+   if(!rsvpsByEventId.has(key))rsvpsByEventId.set(key,{counts:{},myStatus:""});
+   const aggregate=rsvpsByEventId.get(key);
+   aggregate.counts[String(row.status)]=Number(row.count||0);
+   if(Number(row.mine||0)>0)aggregate.myStatus=String(row.status||"");
+  }
   for(const item of items){
    if(item.pollId){
-    const poll=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_polls WHERE id=? AND channel_id=?",String(item.pollId),channelId));
+    const poll=pollsById.get(String(item.pollId));
     if(poll){
      let options=[];try{options=JSON.parse(poll.options_json||"[]")}catch{}
-     const votes=await all(stmt(env.DB_COMMUNITY,"SELECT option_index,user_id FROM community_poll_votes WHERE poll_id=?",poll.id));
-     const counts={},userVotes=[];for(const vote of votes){const key=String(vote.option_index);counts[key]=(counts[key]||0)+1;if(String(vote.user_id)===String(u.id))userVotes.push(Number(vote.option_index))}
-     item.poll={id:poll.id,question:poll.question,options,allowMultiple:!!poll.allow_multiple,endsAt:poll.ends_at,counts,userVotes,total:votes.length};
+     const aggregate=votesByPollId.get(String(poll.id))||{counts:{},userVotes:[],total:0};
+     item.poll={id:poll.id,question:poll.question,options,allowMultiple:!!poll.allow_multiple,endsAt:poll.ends_at,counts:aggregate.counts,userVotes:aggregate.userVotes,total:aggregate.total};
     }
    }
    if(item.eventId){
-    const event=await first(stmt(env.DB_COMMUNITY,"SELECT * FROM community_events WHERE id=? AND channel_id=?",String(item.eventId),channelId));
+    const event=eventsById.get(String(item.eventId));
     if(event){
-     const rsvps=await all(stmt(env.DB_COMMUNITY,"SELECT status,COUNT(*) AS count FROM community_event_rsvps WHERE event_id=? GROUP BY status",event.id));
-     const mine=await first(stmt(env.DB_COMMUNITY,"SELECT status FROM community_event_rsvps WHERE event_id=? AND user_id=?",event.id,u.id));
-     item.event={id:event.id,title:event.title,description:event.description,location:event.location,startsAt:event.starts_at,endsAt:event.ends_at,counts:Object.fromEntries(rsvps.map(row=>[row.status,Number(row.count||0)])),myStatus:mine?.status||""};
+     const aggregate=rsvpsByEventId.get(String(event.id))||{counts:{},myStatus:""};
+     item.event={id:event.id,title:event.title,description:event.description,location:event.location,startsAt:event.starts_at,endsAt:event.ends_at,counts:aggregate.counts,myStatus:aggregate.myStatus};
     }
    }
   }

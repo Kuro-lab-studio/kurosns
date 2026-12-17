@@ -569,6 +569,74 @@ test("GET /channels/:id/messages returns a before cursor on the initial page",as
  assert.equal(messageQuery.args.at(-1),3);
 });
 
+test("GET /channels/:id/messages batches poll and event metadata queries for the page",async t=>{
+ mockSupabaseProfiles(t);
+ const messages=[
+  {id:"message-3",channel_id:"channel-1",author_id:PEER_ID,body:"3",media_json:"[]",payload:JSON.stringify({pollId:"poll-1",eventId:"event-1"}),created_at:300},
+  {id:"message-2",channel_id:"channel-1",author_id:PEER_ID,body:"2",media_json:"[]",payload:JSON.stringify({pollId:"poll-2",eventId:"event-2"}),created_at:200},
+  {id:"message-1",channel_id:"channel-1",author_id:PEER_ID,body:"1",media_json:"[]",payload:JSON.stringify({pollId:"poll-1",eventId:"event-1"}),created_at:100}
+ ];
+ const polls=[
+  {id:"poll-1",channel_id:"channel-1",question:"質問1",options_json:'["はい","いいえ"]',allow_multiple:0,ends_at:null},
+  {id:"poll-2",channel_id:"channel-1",question:"質問2",options_json:'["A","B"]',allow_multiple:1,ends_at:999}
+ ];
+ const events=[
+  {id:"event-1",channel_id:"channel-1",title:"イベント1",description:"説明1",location:"東京",starts_at:1000,ends_at:2000},
+  {id:"event-2",channel_id:"channel-1",title:"イベント2",description:"説明2",location:"大阪",starts_at:3000,ends_at:4000}
+ ];
+ const queryLog=[];
+ const communityDb=new FakeD1({
+  firstValue:sql=>sql.includes("FROM community_channels cc")
+   ?{community_id:"community-1",permissions_json:"{}",member_user_id:USER_ID}
+   :null,
+  allRows:(sql,args)=>{
+   if(sql.includes("FROM community_messages m"))return messages;
+   if(sql.includes("SELECT user_id FROM community_members WHERE community_id=?"))return[{user_id:USER_ID},{user_id:PEER_ID}];
+   if(sql.includes("FROM community_message_reads"))return[];
+   if(sql.includes("FROM community_polls WHERE channel_id=?"))return polls;
+   if(sql.includes("FROM community_events WHERE channel_id=?"))return events;
+   if(sql.includes("FROM community_poll_votes"))return[
+    {poll_id:"poll-1",option_index:0,count:3,mine:1},
+    {poll_id:"poll-1",option_index:1,count:2,mine:0},
+    {poll_id:"poll-2",option_index:0,count:4,mine:0},
+    {poll_id:"poll-2",option_index:1,count:1,mine:1}
+   ];
+   if(sql.includes("FROM community_event_rsvps"))return[
+    {event_id:"event-1",status:"going",count:2,mine:1},
+    {event_id:"event-1",status:"interested",count:3,mine:0},
+    {event_id:"event-2",status:"declined",count:1,mine:1}
+   ];
+   return[];
+  }
+ });
+ const prepare=communityDb.prepare.bind(communityDb);
+ communityDb.prepare=sql=>{queryLog.push(sql);return prepare(sql)};
+ const response=await worker.fetch(new Request("https://example.test/api/channels/channel-1/messages?limit=10",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb,DB_LIKES:new FakeD1()});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.items.length,3);
+ const byId=new Map(data.items.map(item=>[item.id,item]));
+ assert.deepEqual(byId.get("message-1").poll.counts,{"0":3,"1":2});
+ assert.deepEqual(byId.get("message-1").poll.userVotes,[0]);
+ assert.equal(byId.get("message-1").poll.total,5);
+ assert.deepEqual(byId.get("message-2").poll.counts,{"0":4,"1":1});
+ assert.deepEqual(byId.get("message-2").poll.userVotes,[1]);
+ assert.deepEqual(byId.get("message-1").event.counts,{going:2,interested:3});
+ assert.equal(byId.get("message-1").event.myStatus,"going");
+ assert.deepEqual(byId.get("message-2").event.counts,{declined:1});
+ assert.equal(byId.get("message-2").event.myStatus,"declined");
+ assert.equal(queryLog.filter(sql=>sql.includes("FROM community_polls WHERE channel_id=?")).length,1);
+ assert.equal(queryLog.filter(sql=>sql.includes("FROM community_events WHERE channel_id=?")).length,1);
+ assert.equal(queryLog.filter(sql=>sql.includes("FROM community_poll_votes")).length,1);
+ assert.equal(queryLog.filter(sql=>sql.includes("FROM community_event_rsvps")).length,1);
+ const pollQuery=queryLog.find(sql=>sql.includes("FROM community_polls WHERE channel_id=?"));
+ const eventQuery=queryLog.find(sql=>sql.includes("FROM community_events WHERE channel_id=?"));
+ assert.match(pollQuery,/id IN \(\?,\?\)/);
+ assert.match(eventQuery,/id IN \(\?,\?\)/);
+});
+ 
 test("GET /communities/:id/members rejects users who are not members",async t=>{
  mockSupabaseProfiles(t);
  let membersQueryRan=false;

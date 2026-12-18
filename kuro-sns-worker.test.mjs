@@ -271,7 +271,7 @@ test("POST /uploads retries with configured unsigned preset when Cloudinary API 
     assert.ok(init.headers.Authorization);
     return jsonResponse({error:{message:"api_secret mismatch"}},401);
    }
-   assert.equal(init.headers.Authorization,undefined);
+   assert.equal(init.headers?.Authorization,undefined);
    assert.equal(init.body.get("upload_preset"),"test-preset");
    return jsonResponse({secure_url:"https://res.cloudinary.com/test/image/upload/photo.png",resource_type:"image",format:"png",bytes:4});
   }

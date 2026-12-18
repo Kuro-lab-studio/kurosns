@@ -65,6 +65,7 @@ if(window.screen&&screen.orientation&&typeof screen.orientation.lock==='function
 <style>
 :root{
   --accent:#4F46E5;
+  --accent-solid:#4F46E5;
   --accent-soft:#EEEEFB;
   --ink:#14142B;
   --muted:#6B6B80;
@@ -89,7 +90,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .c1{background:#FFD9A8}.c2{background:#C9D2FF}.c3{background:#BFEBD7}.c4{background:#FFC9D9}.c5{background:#E4D4FF}
 .badge{min-width:20px;height:20px;border-radius:10px;background:var(--danger);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 6px}
 .dot{width:8px;height:8px;border-radius:4px;background:var(--online);display:inline-block}
-.btn{height:44px;padding:0 22px;border-radius:22px;background:var(--accent);color:#fff;font-size:14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.btn{height:44px;padding:0 22px;border-radius:22px;background:var(--accent-solid);color:#fff;font-size:14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
 .btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line)}
 .btn:hover{filter:brightness(1.08)}
 
@@ -214,15 +215,15 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 
 .msg{position:relative}
 .call-history-message{display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:min(340px,88%);margin:8px 0}
-.call-history-card{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:15px;background:var(--card);color:var(--text);box-shadow:0 1px 4px rgba(0,0,0,.04);cursor:pointer}
+.call-history-card{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:15px;background:var(--card);color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.04);cursor:pointer}
 .call-history-head{display:flex;align-items:center;gap:8px;min-width:0}
 .call-history-icon{width:30px;height:30px;display:grid;place-items:center;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:17px;flex:none}
 .call-history-title{font-size:13px;flex:1;min-width:0}
 .call-history-status{font-size:11px;color:var(--muted);white-space:nowrap}
 .call-history-meta{margin:8px 0 0 38px;font-size:12px;color:var(--muted)}
 .call-history-actions{display:flex;gap:7px;margin:10px 0 0 38px}
-.call-history-actions button{border:1px solid var(--line);border-radius:9px;padding:7px 11px;background:var(--bg);color:var(--text);font-size:12px}
-.call-history-actions .call-history-redial{background:var(--accent);border-color:var(--accent);color:white;font-weight:700}
+.call-history-actions button{border:1px solid var(--line);border-radius:9px;padding:7px 11px;background:var(--bg);color:var(--ink);font-size:12px}
+.call-history-actions .call-history-redial{background:var(--accent-solid);border-color:var(--accent-solid);color:white;font-weight:700}
 .call-history-detail-list{display:grid;gap:10px;margin:8px 0 16px}
 .call-history-detail-item{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line)}
 .call-history-detail-item small{color:var(--muted)}
@@ -275,7 +276,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .profile-external-public-check input{margin:2px 0 0;accent-color:var(--accent)}
 .profile-external-form-actions,.profile-external-row-actions{display:flex;gap:6px;flex-wrap:wrap}
 .profile-external-form-actions button,.profile-external-row-actions button{min-height:33px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:11px;font-weight:750}
-.profile-external-form-actions button.primary{border-color:var(--accent);background:var(--accent);color:#fff}
+.profile-external-form-actions button.primary{border-color:var(--accent);background:var(--accent-solid);color:#fff}
 .profile-external-row-list{display:grid;gap:7px;margin-top:10px}
 .profile-external-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;padding:9px;border:1px solid var(--line);border-radius:9px;background:var(--card)}
 .profile-external-row-main{display:grid;gap:3px;min-width:0}
@@ -393,8 +394,8 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .cm .avatar{width:40px;height:40px;font-size:15px}
 .cm .nm{font-size:14px;font-weight:700}
 .cm .nm span{font-size:12px;font-weight:400;color:var(--muted);margin-left:8px}
-.cm .nm .community-role-badge{display:inline-flex;align-items:center;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:1.45;font-weight:800;margin-left:7px;padding:2px 7px;border-radius:999px;color:var(--community-role-color);background:color-mix(in srgb,var(--community-role-color) 14%,transparent)}
-.community-role-tag{background:color-mix(in srgb,var(--community-role-color) 14%,transparent)!important;color:var(--community-role-color)!important}
+.cm .nm .community-role-badge{display:inline-flex;align-items:center;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:1.45;font-weight:800;margin-left:7px;padding:2px 7px;border-radius:999px;color:var(--ink);background:color-mix(in srgb,var(--community-role-color) 18%,var(--card));border:1px solid color-mix(in srgb,var(--community-role-color) 34%,var(--line))}
+.community-role-tag{background:color-mix(in srgb,var(--community-role-color) 18%,var(--card))!important;color:var(--ink)!important;border:1px solid color-mix(in srgb,var(--community-role-color) 34%,var(--line))!important}
 .cm .tx{font-size:15px;line-height:1.65;margin-top:2px;word-break:break-word;white-space:pre-wrap} /* [2026-12-15] 改行を表示 */
 .composer2{flex:none;padding:0 20px 20px}
 .composer2 .field{min-height:48px;border-radius:14px;background:var(--bg);display:flex;align-items:flex-end;padding:4px 6px 4px 16px} /* [2026-12-15] 複数行入力で伸びる */
@@ -514,7 +515,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 /* [2026-12-15] 長押しでiOSの青いテキスト選択が出ないよう、メッセージ行と子要素全て選択不可に（コピーは長押しメニューから） */
 .msgs,.msgs *,.msg,.cm,.msg *,.cm *{-webkit-touch-callout:none!important;-webkit-user-select:none!important;user-select:none!important} /* [2026-12-16] iOS実機でまだ青い選択が出たため、コンテナ全体に!importantで強化（入力欄は.msgsの外） */
 .msgs img{-webkit-user-drag:none} /* [2026-12-16] 画像長押しのコールアウト/ドラッグ抑止 */
-.msg.me .bubble{background:var(--accent);color:#fff;border-radius:20px 20px 4px 20px}
+.msg.me .bubble{background:var(--accent-solid);color:#fff;border-radius:20px 20px 4px 20px}
 .stamp{font-size:11px;color:var(--muted);flex:none;display:flex;flex-direction:column}
 .msg.me .stamp{align-items:flex-end}
 .sharecard{width:280px;background:var(--card);border-radius:20px 20px 20px 4px;overflow:hidden}
@@ -528,7 +529,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .inputbar{flex:none;display:flex;align-items:flex-end;gap:4px;padding:12px 16px;background:var(--card);border-top:1px solid var(--line)} /* [2026-12-15] ボタンは下端に残す */
 .inputbar .field{flex:1;min-width:0;min-height:48px;border-radius:24px;background:var(--bg);display:flex;align-items:flex-end;padding:4px 6px 4px 18px} /* [2026-12-15] 複数行入力で伸びる */
 .inputbar textarea{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink);resize:none;line-height:1.4;max-height:calc(1.4em*6);overflow-y:auto;padding:9px 0;font-family:inherit;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word} /* [2026-12-15] 長文は横スクロールせず折り返す */ /* [2026-12-15] 最大6行まで伸びて全体が見える */
-.send{width:48px;height:48px;border-radius:24px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;margin-left:6px}
+.send{width:48px;height:48px;border-radius:24px;background:var(--accent-solid);color:#fff;display:flex;align-items:center;justify-content:center;margin-left:6px}
 
 /* ===== PROFILE ===== */
 .profwrap{flex:1;min-width:0;overflow-y:auto;height:100vh}
@@ -1084,7 +1085,7 @@ html.dark{color-scheme:dark;background:var(--bg)}
 .relationship-badge{display:inline-flex;align-items:center;width:max-content;padding:3px 7px;border-radius:20px;background:var(--accent-soft);color:var(--muted);font-size:10px;font-weight:700}
 .relationship-badge.mutual{background:#eaf7ef;color:#247443}
 .relationship-actions{flex:none}
-.relationship-follow{min-width:106px;height:38px;padding:0 14px;border:1px solid var(--accent);border-radius:9px;background:var(--accent);color:#fff;font-size:12px;font-weight:800;text-align:center;white-space:nowrap}
+.relationship-follow{min-width:106px;height:38px;padding:0 14px;border:1px solid var(--accent);border-radius:9px;background:var(--accent-solid);color:#fff;font-size:12px;font-weight:800;text-align:center;white-space:nowrap}
 .relationship-follow.following{border-color:var(--line);background:var(--card);color:var(--ink)}
 .relationship-follow.following:hover{border-color:#efb5b9;color:var(--danger);background:#fff7f7}
 .relationship-follow:disabled{opacity:.55;cursor:wait}
@@ -1102,7 +1103,7 @@ html.dark{color-scheme:dark;background:var(--bg)}
 #login.auth-screen[hidden]{display:none}
 #login.auth-screen>div.auth-card{display:flex;flex-direction:column;gap:18px;width:min(440px,100%);max-height:calc(100vh - 40px);overflow-y:auto;padding:30px;border:1px solid rgba(230,230,239,.95);border-radius:24px;background:var(--card);box-shadow:0 24px 80px rgba(29,29,70,.13)}
 .auth-brand{display:flex;align-items:center;gap:12px}
-.auth-brand-mark{width:46px;height:46px;display:flex;align-items:center;justify-content:center;border-radius:15px;background:var(--accent);color:#fff;font-size:23px;font-weight:900}
+.auth-brand-mark{width:46px;height:46px;display:flex;align-items:center;justify-content:center;border-radius:15px;background:var(--accent-solid);color:#fff;font-size:23px;font-weight:900}
 .auth-brand strong{display:block;font-size:19px;font-weight:900;letter-spacing:.04em}
 .auth-brand small{display:block;margin-top:2px;color:var(--muted);font-size:11px}
 .auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:4px;border-radius:13px;background:var(--bg)}
@@ -1116,7 +1117,7 @@ html.dark{color-scheme:dark;background:var(--bg)}
 .auth-form label{display:flex;flex-direction:column;gap:7px;color:#33334e;font-size:12px;font-weight:800}
 .auth-form input{width:100%;height:46px;padding:0 13px;border:1px solid #dedee9;border-radius:11px;background:var(--card);color:var(--ink);font:inherit;font-size:14px}
 .auth-form input:focus{border-color:var(--accent);outline:3px solid rgba(79,70,229,.10)}
-.auth-primary{width:100%;height:48px;margin-top:3px;border-radius:12px;background:var(--accent);color:#fff;font-size:14px;font-weight:900;text-align:center;box-shadow:0 5px 14px rgba(79,70,229,.18)}
+.auth-primary{width:100%;height:48px;margin-top:3px;border-radius:12px;background:var(--accent-solid);color:#fff;font-size:14px;font-weight:900;text-align:center;box-shadow:0 5px 14px rgba(79,70,229,.18)}
 .auth-primary:hover{filter:brightness(1.07)}
 .auth-primary:disabled,.auth-social-btn:disabled{opacity:.6;cursor:wait}
 .auth-switch{margin:2px 0 0;color:var(--muted);font-size:12px;text-align:center}
@@ -1181,7 +1182,7 @@ html.dark{color-scheme:dark;background:var(--bg)}
 .inline-thread-empty{padding:12px 2px;color:var(--muted);font-size:12px}
 .inline-thread-composer{display:flex;align-items:flex-end;gap:8px;flex:none;padding:10px 0;border-top:1px solid var(--line);margin-top:2px}
 .inline-thread-composer textarea{flex:1;min-width:0;min-height:38px;max-height:100px;resize:vertical;padding:9px 12px;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink);font:inherit;font-size:13px}
-.inline-thread-composer button{height:36px;flex:none;padding:0 15px;border:0;border-radius:18px;background:var(--accent);color:#fff;font-size:12px;font-weight:800}
+.inline-thread-composer button{height:36px;flex:none;padding:0 15px;border:0;border-radius:18px;background:var(--accent-solid);color:#fff;font-size:12px;font-weight:800}
 .inline-thread-composer button:disabled{opacity:.45;cursor:not-allowed}
 .inline-thread .reply-branch .reply-branch{margin-left:20px!important;padding-left:10px;border-left:2px solid var(--line)}
 @media(max-width:680px){.inline-thread{max-height:none;padding:0}.inline-thread-list{max-height:none;overflow:visible}.inline-thread-composer textarea{min-height:36px}}
@@ -1320,7 +1321,7 @@ body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;
 .kuro-call-mini-controls{display:flex;align-items:center;gap:7px}
 .kuro-call-mini-controls button{flex:1;min-width:0;min-height:39px;padding:0 10px;border:1px solid var(--line);border-radius:20px;background:var(--bg);color:var(--ink);font:inherit;font-size:11px;font-weight:850;text-align:center}
 .kuro-call-mini-controls button:disabled{opacity:.5;cursor:not-allowed}
-.kuro-call-mini-controls button.restore{border-color:var(--accent);background:var(--accent);color:#fff}
+.kuro-call-mini-controls button.restore{border-color:var(--accent);background:var(--accent-solid);color:#fff}
 .kuro-call-mini-controls button.end{border-color:#c83e4c;background:#d94857;color:#fff}
 @media(max-width:640px){
  .kuro-call-mini{left:12px;right:12px;bottom:calc(68px + env(safe-area-inset-bottom) + var(--kuro-call-keyboard-offset,0px));width:auto;padding:10px 11px;border-radius:14px}
@@ -2207,6 +2208,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
 html.dark{
   color-scheme:dark;
   --accent:#8b86ff;
+  --accent-solid:#514bc2;
   --accent-soft:#292744;
   --ink:#f0f1fa;
   --muted:#a6a9bf;

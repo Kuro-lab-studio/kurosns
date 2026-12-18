@@ -88,7 +88,7 @@ export function appendChatSystemEventRow(target,message){
   const row=h('div','msg-system');row.dataset.messageId=String(message.id||'');
   row.style.cssText='display:flex;justify-content:center;align-items:center;width:100%;padding:7px 12px;box-sizing:border-box;';
   const label=h('span','',message.text||'グループ情報が更新されました');
-  label.style.cssText='display:block;max-width:92%;padding:7px 13px;border-radius:16px;background:#f0f1f5;color:#697080;font-size:12px;line-height:1.5;text-align:center;overflow-wrap:anywhere;';
+  label.style.cssText='display:block;max-width:92%;padding:7px 13px;border-radius:16px;background:var(--accent-soft);color:var(--ink);border:1px solid var(--line);font-size:12px;line-height:1.5;text-align:center;overflow-wrap:anywhere;';
   row.appendChild(label);target.appendChild(row);return row;
 }
 

@@ -911,15 +911,45 @@ async function readSupabaseRelationshipUsers(ownerId,kind){
 }
 function KuroUploadMime(file){
   const supplied=String(file&&file.type||'').split(';')[0].trim().toLowerCase();
-  if(supplied&&supplied!=='application/octet-stream')return supplied;
+  const aliases={'image/jpg':'image/jpeg','image/pjpeg':'image/jpeg','image/x-png':'image/png'};
+  if(supplied&&supplied!=='application/octet-stream')return aliases[supplied]||supplied;
   const extension=String(file&&file.name||'').split('.').pop().toLowerCase();
   const byExtension={
-    jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif',
+    jpg:'image/jpeg',jpeg:'image/jpeg',jpe:'image/jpeg',jfif:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif',
     bmp:'image/bmp',avif:'image/avif',heic:'image/heic',heif:'image/heif',tif:'image/tiff',tiff:'image/tiff',
     mp3:'audio/mpeg',m4a:'audio/mp4',aac:'audio/aac',wav:'audio/wav',ogg:'audio/ogg',opus:'audio/opus',
     pdf:'application/pdf',txt:'text/plain',zip:'application/zip'
   };
   return byExtension[extension]||supplied||'application/octet-stream';
+}
+async function prepareKuroUploadFile(file){
+  const mime=KuroUploadMime(file),limit=10*1024*1024;
+  if(!mime.startsWith('image/')||file.size<=limit)return file;
+  if(mime==='image/gif')throw new Error('GIF画像は10MB以下にしてください（アニメーションを維持するため自動圧縮しません）');
+  if(typeof createImageBitmap!=='function')throw new Error('写真が10MBを超えています。10MB以下の画像を選択してください');
+  let bitmap;
+  try{bitmap=await createImageBitmap(file)}catch(_){throw new Error('この写真を自動圧縮できませんでした。JPEG・PNG・WebP形式で選び直してください')}
+  try{
+    const initialScale=Math.min(1,2560/Math.max(bitmap.width,bitmap.height));
+    const baseName=String(file.name||'photo').replace(/\.[^.]*$/,'').slice(0,100)||'photo';
+    for(const dimensionScale of [1,.82,.66]){
+      const width=Math.max(1,Math.round(bitmap.width*initialScale*dimensionScale));
+      const height=Math.max(1,Math.round(bitmap.height*initialScale*dimensionScale));
+      const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+      const context=canvas.getContext('2d');
+      if(!context)throw new Error('写真を圧縮できませんでした');
+      context.drawImage(bitmap,0,0,width,height);
+      const outputType=mime==='image/png'?'image/webp':'image/jpeg';
+      for(const quality of [.86,.78,.70]){
+        const blob=await new Promise(resolve=>canvas.toBlob(resolve,outputType,quality));
+        if(blob&&blob.size>0&&blob.size<=limit){
+          const extension=blob.type==='image/webp'?'webp':'jpg';
+          return new File([blob],baseName+'.'+extension,{type:blob.type,lastModified:Date.now()});
+        }
+      }
+    }
+    throw new Error('写真を10MB以下に圧縮できませんでした。小さい画像を選択してください');
+  }finally{if(typeof bitmap.close==='function')bitmap.close()}
 }
 const RemoteAPI={
   me:async()=>{
@@ -1151,9 +1181,10 @@ const RemoteAPI={
   followedUsers:()=>R('GET','/followed-users'),
   upload:async f=>{
     if(!f||typeof f.size!=='number'||!f.size)throw new Error('アップロードするファイルを確認できません');
-    const mime=KuroUploadMime(f);
-    if(f.size>10*1024*1024)throw new Error(mime.startsWith('image/')?'画像は10MB以下にしてください':'画像・音声・文書は10MB以下にしてください');
-    const attempt=()=>fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':mime,...(token?{Authorization:'Bearer '+token}:{})},body:f});
+    const uploadFile=await prepareKuroUploadFile(f);
+    const mime=KuroUploadMime(uploadFile);
+    if(uploadFile.size>10*1024*1024)throw new Error(mime.startsWith('image/')?'画像は10MB以下にしてください':'画像・音声・文書は10MB以下にしてください');
+    const attempt=()=>fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':mime,...(token?{Authorization:'Bearer '+token}:{})},body:uploadFile});
     let r;try{r=await attempt()}catch(error){await new Promise(resolve=>setTimeout(resolve,800));r=await attempt()}
     if(r.status===401&&await refreshAuthToken())r=await attempt();
     const data=await r.json().catch(()=>({}));
@@ -3134,10 +3165,11 @@ sub('#chatform',async()=>{
 $('#chprofileshare').onclick=()=>{if(!conv)return toast('トークを選択してください');void openProfileShareDialog()};
 $('#chimg').onclick=()=>{
   if(!conv)return;
-  const input=$('#chat-attachment');input.value='';
+  const input=$('#chat-attachment'),button=$('#chimg');input.value='';
   input.onchange=async()=>{
     const files=Array.from(input.files||[]).slice(0,6);if(!files.length)return;
     const attachments=[];
+    button.disabled=true;button.setAttribute('aria-busy','true');button.title='添付ファイルを送信中…';
     try{
       for(const file of files){
         const mime=KuroUploadMime(file);
@@ -3146,16 +3178,21 @@ $('#chimg').onclick=()=>{
           const uploaded=await API.uploadVideo(file);
           attachments.push({...uploaded,name:file.name,mime});
         }else{
-          if(file.size>10*1024*1024)throw new Error('画像・音声・文書は1件10MB以下にしてください');
           const url=await API.upload(file);
           const type=mime.startsWith('image/')?'image':mime.startsWith('audio/')?'audio':'file';
-          attachments.push({url,type,name:file.name,mime});
+          attachments.push({url,type,name:file.name,mime:KuroUploadMime(file)});
         }
       }
-      await sendChat({media:attachments});
+      await new Promise((resolve,reject)=>{
+        const started=sendChat({media:attachments},{onDelivery:result=>{
+          if(result&&result.ok)resolve(result.message);
+          else reject(result&&result.error||new Error('メッセージを保存できませんでした。再度お試しください'));
+        }});
+        if(!started)reject(new Error('トークを選択してから送信してください'));
+      });
       toast(attachments.length+'件のファイルを送信しました');
     }catch(error){toast(error.message||'添付ファイルを送信できませんでした')}
-    finally{input.value=''}
+    finally{input.value='';button.disabled=false;button.removeAttribute('aria-busy');button.title='ファイル・動画・音声を添付'}
   };
   input.click();
 };

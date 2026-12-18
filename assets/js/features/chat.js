@@ -433,22 +433,192 @@ export function appendUrlPreview(target,text){
   card.addEventListener('click',event=>event.stopPropagation());target.appendChild(card);
 }
 
+let kuroChatImageViewerState=null,kuroChatImageViewerUi=null;
+function kuroChatImageItems(message){
+  const source=Array.isArray(message&&message.media)?message.media:(message&&message.img?[message.img]:[]);
+  return source.slice(0,6).map(value=>typeof value==='string'?{url:value,type:'image'}:(value||{}))
+    .filter(item=>!['video','audio','file'].includes(String(item.type||'image').toLowerCase()))
+    .map(item=>({url:safeImg(item.url||''),name:String(item.name||''),alt:String(item.name||'送信画像')}))
+    .filter(item=>!!item.url);
+}
+function kuroChatImageViewerStyle(){
+  if(document.getElementById('kuro-chat-image-viewer-style'))return;
+  const style=document.createElement('style');style.id='kuro-chat-image-viewer-style';
+  style.textContent=[
+    '#kuro-chat-image-viewer{position:fixed;inset:0;z-index:100500;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:calc(58px + env(safe-area-inset-top)) 58px calc(76px + env(safe-area-inset-bottom));background:rgba(0,0,0,.97);color:#fff;overscroll-behavior:contain;touch-action:pan-x pan-y}',
+    '#kuro-chat-image-viewer[hidden]{display:none!important}',
+    '#kuro-chat-image-viewer .kuro-civ-viewport{display:flex;align-items:center;justify-content:center;width:100%;height:100%;overflow:hidden;touch-action:none}',
+    '#kuro-chat-image-viewer .kuro-civ-image{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;transform-origin:center center;user-select:none;-webkit-user-drag:none;touch-action:none}',
+    '#kuro-chat-image-viewer .kuro-civ-button{display:inline-flex;align-items:center;justify-content:center;min-width:42px;height:42px;padding:0 13px;border:1px solid rgba(255,255,255,.2);border-radius:24px;background:rgba(35,35,35,.78);color:#fff;font:600 14px/1 system-ui,sans-serif;cursor:pointer;backdrop-filter:blur(10px)}',
+    '#kuro-chat-image-viewer .kuro-civ-button:disabled{opacity:.35;cursor:default}',
+    '#kuro-chat-image-viewer .kuro-civ-top{position:absolute;top:calc(12px + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));left:calc(12px + env(safe-area-inset-left));display:flex;align-items:center;justify-content:flex-end;gap:8px}',
+    '#kuro-chat-image-viewer .kuro-civ-counter{margin-right:auto;color:#fff;font:500 13px/1.4 system-ui,sans-serif;text-shadow:0 1px 4px #000}',
+    '#kuro-chat-image-viewer .kuro-civ-nav{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:52px;padding:0;font-size:27px}',
+    '#kuro-chat-image-viewer .kuro-civ-prev{left:calc(10px + env(safe-area-inset-left))}',
+    '#kuro-chat-image-viewer .kuro-civ-next{right:calc(10px + env(safe-area-inset-right))}',
+    '#kuro-chat-image-viewer .kuro-civ-bottom{position:absolute;bottom:calc(12px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:8px;max-width:calc(100vw - 24px)}',
+    '#kuro-chat-image-viewer .kuro-civ-bottom .kuro-civ-button{white-space:nowrap}',
+    '.chat-image-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;width:min(360px,78vw);max-width:100%;margin-top:7px;overflow:hidden;border-radius:12px}',
+    '.chat-image-gallery[data-count="1"]{display:block;width:auto;max-width:100%;border-radius:0}',
+    '.chat-image-trigger{display:block;position:relative;min-width:0;min-height:0;width:100%;height:100%;padding:0;border:0;border-radius:0;background:transparent;overflow:hidden;cursor:zoom-in;line-height:0}',
+    '.chat-image-trigger:focus-visible{outline:3px solid var(--accent,#5b8cff);outline-offset:2px;z-index:1}',
+    '.chat-image-trigger .pimg{display:block;width:100%;height:100%;max-width:none;max-height:none;min-width:0;object-fit:cover;object-position:center;margin:0;border:0;border-radius:0;background:#161616}',
+    '.chat-image-gallery[data-count="1"] .chat-image-trigger{width:auto;height:auto;max-width:min(360px,78vw);max-height:380px;border-radius:12px}',
+    '.chat-image-gallery[data-count="1"] .pimg{width:auto;height:auto;max-width:min(360px,78vw);max-height:380px;object-fit:contain;border-radius:12px}',
+    '.chat-image-gallery[data-count="2"] .chat-image-trigger,.chat-image-gallery[data-count="4"] .chat-image-trigger,.chat-image-gallery[data-count="5"] .chat-image-trigger,.chat-image-gallery[data-count="6"] .chat-image-trigger{aspect-ratio:1}',
+    '.chat-image-gallery[data-count="3"]{grid-auto-rows:104px}',
+    '.chat-image-gallery[data-count="3"] .chat-image-trigger:first-child{grid-row:span 2}',
+    '@media(max-width:600px){#kuro-chat-image-viewer{padding:calc(54px + env(safe-area-inset-top)) 8px calc(74px + env(safe-area-inset-bottom))}#kuro-chat-image-viewer .kuro-civ-nav{width:38px;height:44px;min-width:38px;background:rgba(25,25,25,.45)}#kuro-chat-image-viewer .kuro-civ-prev{left:4px}#kuro-chat-image-viewer .kuro-civ-next{right:4px}.chat-image-gallery{width:min(300px,76vw)}.chat-image-gallery[data-count="1"] .chat-image-trigger,.chat-image-gallery[data-count="1"] .pimg{max-width:min(300px,76vw);max-height:320px}}'
+  ].join('');
+  document.head.appendChild(style);
+}
+function kuroBuildImageViewerButton(label,className,title){
+  const button=document.createElement('button');button.type='button';button.className='kuro-civ-button '+(className||'');button.textContent=label;
+  if(title)button.title=title;
+  return button;
+}
+function kuroUpdateChatImageViewer(){
+  const ui=kuroChatImageViewerUi,state=kuroChatImageViewerState;if(!ui||!state)return;
+  const item=state.items[state.index];if(!item)return;
+  ui.image.alt=item.alt||'送信画像';ui.image.src=item.url;
+  ui.counter.textContent=(state.index+1)+' / '+state.items.length;
+  ui.prev.hidden=state.items.length<2;ui.next.hidden=state.items.length<2;
+  ui.prev.disabled=state.index<=0;ui.next.disabled=state.index>=state.items.length-1;
+  ui.zoomLabel.textContent=Math.round(state.scale*100)+'%';
+  ui.image.style.transform='translate('+state.panX+'px,'+state.panY+'px) scale('+state.scale+')';
+  const next=state.items[state.index+1];if(next){const preload=new Image();preload.src=next.url}
+}
+function kuroSetChatImageZoom(value){
+  const state=kuroChatImageViewerState;if(!state)return;
+  state.scale=Math.max(1,Math.min(4,Number(value)||1));
+  if(state.scale===1){state.panX=0;state.panY=0}
+  kuroUpdateChatImageViewer();
+}
+function kuroMoveChatImageViewer(delta){
+  const state=kuroChatImageViewerState;if(!state)return;
+  const next=state.index+delta;if(next<0||next>=state.items.length)return;
+  state.index=next;state.scale=1;state.panX=0;state.panY=0;kuroUpdateChatImageViewer();
+}
+function kuroCloseChatImageViewer(){
+  const ui=kuroChatImageViewerUi,state=kuroChatImageViewerState;if(!ui||!state)return;
+  ui.overlay.hidden=true;document.body.style.overflow=state.previousOverflow||'';
+  kuroChatImageViewerState=null;state.returnFocus&&state.returnFocus.isConnected&&state.returnFocus.focus();
+}
+async function kuroDownloadChatImage(item){
+  if(!item||!item.url)return;
+  const safeUrl=safeImg(item.url);if(!safeUrl){toast('この画像は保存できません');return}
+  const fallback=()=>{const link=document.createElement('a');link.href=safeUrl;link.target='_blank';link.rel='noopener noreferrer';link.download=item.name||'kuro-sns-image';document.body.appendChild(link);link.click();link.remove();toast('画像を開きました。表示された画像を保存してください')};
+  try{
+    const response=await fetch(safeUrl,{mode:'cors',credentials:'omit',cache:'force-cache'});
+    if(!response.ok)throw new Error('画像を取得できませんでした');
+    const blob=await response.blob();if(!blob.size)throw new Error('画像データが空です');
+    const objectUrl=URL.createObjectURL(blob),link=document.createElement('a');
+    let filename=String(item.name||'kuro-sns-image').trim();
+    try{if(!filename||filename==='kuro-sns-image'){const path=new URL(safeUrl,location.href).pathname;filename=decodeURIComponent(path.split('/').pop()||filename)}}catch(_){}
+    filename=filename.replace(/[\\/:*?"<>|]+/g,'_').slice(0,100)||'kuro-sns-image';
+    if(!/\\.[a-z0-9]{2,5}$/i.test(filename)){const ext=(blob.type.split('/')[1]||'jpg').replace('jpeg','jpg').replace(/[^a-z0-9]/gi,'');filename+='.'+(ext||'jpg')}
+    link.href=objectUrl;link.download=filename;link.style.display='none';document.body.appendChild(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);toast('画像を保存しました');
+  }catch(error){console.warn('KURO SNS image download failed:',error);fallback()}
+}
+function kuroEnsureChatImageViewer(){
+  if(kuroChatImageViewerUi)return kuroChatImageViewerUi;
+  kuroChatImageViewerStyle();
+  const overlay=document.createElement('div');overlay.id='kuro-chat-image-viewer';overlay.hidden=true;overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','画像ビューア');
+  const viewport=document.createElement('div');viewport.className='kuro-civ-viewport';
+  const image=document.createElement('img');image.className='kuro-civ-image';image.draggable=false;viewport.appendChild(image);
+  const top=document.createElement('div');top.className='kuro-civ-top';
+  const counter=document.createElement('span');counter.className='kuro-civ-counter';
+  const close=kuroBuildImageViewerButton('×','kuro-civ-close','閉じる');close.setAttribute('aria-label','画像を閉じる');
+  const prev=kuroBuildImageViewerButton('‹','kuro-civ-nav kuro-civ-prev','前の画像');prev.setAttribute('aria-label','前の画像');
+  const next=kuroBuildImageViewerButton('›','kuro-civ-nav kuro-civ-next','次の画像');next.setAttribute('aria-label','次の画像');
+  const bottom=document.createElement('div');bottom.className='kuro-civ-bottom';
+  const zoomOut=kuroBuildImageViewerButton('−','','縮小'),zoomLabel=kuroBuildImageViewerButton('100%','','拡大率'),zoomIn=kuroBuildImageViewerButton('+','','拡大'),download=kuroBuildImageViewerButton('↓ 保存','','画像を保存');
+  zoomLabel.disabled=true;
+  top.append(counter,close);bottom.append(zoomOut,zoomLabel,zoomIn,download);overlay.append(viewport,prev,next,top,bottom);document.body.appendChild(overlay);
+  close.addEventListener('click',kuroCloseChatImageViewer);prev.addEventListener('click',()=>kuroMoveChatImageViewer(-1));next.addEventListener('click',()=>kuroMoveChatImageViewer(1));
+  zoomOut.addEventListener('click',()=>kuroSetChatImageZoom((kuroChatImageViewerState?.scale||1)-.25));
+  zoomIn.addEventListener('click',()=>kuroSetChatImageZoom((kuroChatImageViewerState?.scale||1)+.25));
+  download.addEventListener('click',()=>{const state=kuroChatImageViewerState;if(state)void kuroDownloadChatImage(state.items[state.index])});
+  overlay.addEventListener('click',event=>{if(event.target===overlay)kuroCloseChatImageViewer()});
+  viewport.addEventListener('wheel',event=>{if(!kuroChatImageViewerState)return;event.preventDefault();kuroSetChatImageZoom(kuroChatImageViewerState.scale+(event.deltaY<0?.15:-.15))},{passive:false});
+  image.addEventListener('dblclick',event=>{event.preventDefault();const state=kuroChatImageViewerState;if(state)kuroSetChatImageZoom(state.scale>1?1:2)});
+  let gesture=null,lastTap=0,lastTapX=0,lastTapY=0;
+  viewport.addEventListener('touchstart',event=>{
+    if(!kuroChatImageViewerState)return;
+    if(event.touches.length===2){const a=event.touches[0],b=event.touches[1];gesture={mode:'pinch',distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),scale:kuroChatImageViewerState.scale}}
+    else if(event.touches.length===1){const point=event.touches[0];gesture={mode:kuroChatImageViewerState.scale>1?'pan':'swipe',x:point.clientX,y:point.clientY,panX:kuroChatImageViewerState.panX,panY:kuroChatImageViewerState.panY}}
+  },{passive:true});
+  viewport.addEventListener('touchmove',event=>{
+    const state=kuroChatImageViewerState;if(!state||!gesture)return;
+    if(event.touches.length===2&&gesture.mode==='pinch'){event.preventDefault();const a=event.touches[0],b=event.touches[1],distance=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);state.scale=Math.max(1,Math.min(4,gesture.scale*distance/Math.max(1,gesture.distance)));kuroUpdateChatImageViewer()}
+    else if(event.touches.length===1&&gesture.mode==='pan'&&state.scale>1){event.preventDefault();const point=event.touches[0];state.panX=gesture.panX+(point.clientX-gesture.x);state.panY=gesture.panY+(point.clientY-gesture.y);kuroUpdateChatImageViewer()}
+  },{passive:false});
+  viewport.addEventListener('touchend',event=>{
+    const state=kuroChatImageViewerState;if(!state||!gesture)return;
+    const current=gesture;gesture=null;
+    if(current.mode==='swipe'&&event.changedTouches&&event.changedTouches[0]){
+      const point=event.changedTouches[0],dx=point.clientX-current.x,dy=point.clientY-current.y;
+      if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.25){kuroMoveChatImageViewer(dx<0?1:-1);return}
+      const now=Date.now();if(now-lastTap<320&&Math.abs(point.clientX-lastTapX)<28&&Math.abs(point.clientY-lastTapY)<28){kuroSetChatImageZoom(state.scale>1?1:2);lastTap=0}else{lastTap=now;lastTapX=point.clientX;lastTapY=point.clientY}
+    }
+  },{passive:true});
+  document.addEventListener('keydown',event=>{
+    if(!kuroChatImageViewerState)return;
+    if(event.key==='Escape'){event.preventDefault();kuroCloseChatImageViewer()}
+    else if(event.key==='ArrowLeft')kuroMoveChatImageViewer(-1);
+    else if(event.key==='ArrowRight')kuroMoveChatImageViewer(1);
+    else if(event.key==='+'||event.key==='=')kuroSetChatImageZoom(kuroChatImageViewerState.scale+.25);
+    else if(event.key==='-')kuroSetChatImageZoom(kuroChatImageViewerState.scale-.25);
+  });
+  kuroChatImageViewerUi={overlay,viewport,image,counter,close,prev,next,zoomLabel};
+  return kuroChatImageViewerUi;
+}
+function kuroOpenChatImageViewer(items,index=0){
+  if(!Array.isArray(items)||!items.length)return;
+  const ui=kuroEnsureChatImageViewer();
+  kuroChatImageViewerState={items,index:Math.max(0,Math.min(items.length-1,Number(index)||0)),scale:1,panX:0,panY:0,previousOverflow:document.body.style.overflow,returnFocus:document.activeElement};
+  document.body.style.overflow='hidden';ui.overlay.hidden=false;kuroUpdateChatImageViewer();ui.close.focus();
+}
+
 export function appendChatMedia(target,message){
   const source=Array.isArray(message&&message.media)?message.media:(message&&message.img?[message.img]:[]);
+  const imageItems=kuroChatImageItems(message);
+  if(imageItems.length){
+    const gallery=document.createElement('div');gallery.className='chat-image-gallery';gallery.dataset.count=String(imageItems.length);
+    imageItems.forEach((item,index)=>{
+      const button=document.createElement('button');button.type='button';button.className='chat-image-trigger';button.title='タップして画像を全画面表示';button.setAttribute('aria-label','画像 '+(index+1)+' を全画面表示');
+      const image=document.createElement('img');image.className='pimg';image.alt=item.alt;image.loading='lazy';image.decoding='async';
+      let thumb=item.url;if(typeof optimizedImageUrl==='function'){try{thumb=optimizedImageUrl(item.url)||item.url}catch(_){}}
+      image.src=thumb;button.appendChild(image);
+      button.addEventListener('click',event=>{event.stopPropagation();kuroOpenChatImageViewer(imageItems,index)});
+      button.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();event.kuroImageIndex=index;openChatMessageMenu(message,event)});
+      let pressTimer=0,longPressed=false;
+      button.addEventListener('pointerdown',event=>{
+        if(event.pointerType==='mouse')return;
+        clearTimeout(pressTimer);longPressed=false;
+        const x=event.clientX,y=event.clientY;
+        pressTimer=setTimeout(()=>{longPressed=true;openChatMessageMenu(message,{currentTarget:button,clientX:x,clientY:y,kuroImageIndex:index})},540);
+      },{passive:true});
+      ['pointerup','pointerleave','pointercancel'].forEach(type=>button.addEventListener(type,()=>clearTimeout(pressTimer),{passive:true}));
+      button.addEventListener('click',()=>{if(longPressed){longPressed=false}});
+      gallery.appendChild(button);
+    });
+    target.appendChild(gallery);
+  }
   source.slice(0,6).forEach(value=>{
     const item=typeof value==='string'?{url:value,type:'image'}:(value||{});
     const sourceUrl=safeImg(item.url||'');if(!sourceUrl)return;
     const type=String(item.type||'image').toLowerCase();
+    if(!['video','audio','file'].includes(type))return;
     if(type==='video'){
-      const video=h('video','chat-attachment-video');video.src=sourceUrl;video.controls=true;video.playsInline=true;video.preload='none';video.setAttribute('aria-label',item.name||'送信動画');
+      const video=document.createElement('video');video.className='chat-attachment-video';video.src=sourceUrl;video.controls=true;video.playsInline=true;video.preload='none';video.setAttribute('aria-label',item.name||'送信動画');
       video.addEventListener('click',event=>event.stopPropagation());target.appendChild(video);
     }else if(type==='audio'){
-      const audio=h('audio','chat-attachment-audio');audio.src=sourceUrl;audio.controls=true;audio.preload='metadata';audio.setAttribute('aria-label',item.name||'送信音声');
+      const audio=document.createElement('audio');audio.className='chat-attachment-audio';audio.src=sourceUrl;audio.controls=true;audio.preload='metadata';audio.setAttribute('aria-label',item.name||'送信音声');
       audio.addEventListener('click',event=>event.stopPropagation());target.appendChild(audio);
-    }else if(type==='file'){
-      const link=h('a','chat-attachment-file',item.name||'ファイルを開く');link.href=sourceUrl;link.target='_blank';link.rel='noopener noreferrer';link.addEventListener('click',event=>event.stopPropagation());target.appendChild(link);
     }else{
-      const image=h('img','pimg');image.src=optimizedImageUrl(sourceUrl);image.alt=item.name||'送信画像';image.loading='lazy';image.decoding='async';image.addEventListener('click',event=>event.stopPropagation());target.appendChild(image);
+      const link=document.createElement('a');link.className='chat-attachment-file';link.textContent=item.name||'ファイルを開く';link.href=sourceUrl;link.target='_blank';link.rel='noopener noreferrer';link.addEventListener('click',event=>event.stopPropagation());target.appendChild(link);
     }
   });
 }
@@ -574,6 +744,13 @@ export function openChatMessageMenu(message,event){
     picker.appendChild(button);
   });
   menu.appendChild(picker);
+  const imageItems=kuroChatImageItems(message);
+  if(imageItems.length){
+    const imageIndex=Math.max(0,Math.min(imageItems.length-1,Number(event&&event.kuroImageIndex)||0));
+    menu.appendChild(h('div','menu-divider'));
+    addAction('画像を全画面表示','⛶',()=>kuroOpenChatImageViewer(imageItems,imageIndex));
+    addAction('画像を保存','↓',()=>kuroDownloadChatImage(imageItems[imageIndex]));
+  }
   addAction('返信','↩',()=>setChatReply(message));
   addAction('転送','➜',()=>openForwardDialog(message,'chat'));
   addAction('プロフィールを送信','👤',()=>openProfileShareDialog());

@@ -270,7 +270,7 @@ function sub(sel,fn){const f=$(sel);const onEnter=e=>{
 };
   // 親コンテナではなく入力欄自身に登録し、他の親要素のイベント処理に妨げられないようにする
   f.querySelectorAll('input,textarea').forEach(input=>input.addEventListener('keydown',onEnter,true));
-  $('[data-submit]',f).forEach(b=>b.onclick=()=>fn())}
+  $$('[data-submit]',f).forEach(b=>b.onclick=()=>fn())}
 function ask(title,withInput=true,init='',max=40){return new Promise(res=>{const m=$('#ask'),i=$('#ainput');$('#atitle').textContent=title;i.style.display=withInput?'':'none';i.maxLength=max;i.value=init;m.hidden=false;(withInput?i:$('#aok')).focus();
   const done=v=>{m.hidden=true;res(v)};$('#aok').onclick=()=>done(withInput?i.value.trim():true);$('#acancel').onclick=()=>done(null);
   i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)$('#aok').click()}})}

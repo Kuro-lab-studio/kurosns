@@ -368,7 +368,7 @@ export function msgEl(m,ch){
     const row=h('div','msg-system');row.dataset.communityMessageId=String(m.id||'');row.dataset.channelId=String(ch&&ch.id||'');
     row.style.cssText='display:flex;justify-content:center;align-items:center;width:100%;padding:7px 12px;box-sizing:border-box;';
     const label=h('span','',m.text||'コミュニティ情報が更新されました');
-    label.style.cssText='display:block;max-width:92%;padding:7px 13px;border-radius:16px;background:#f0f1f5;color:#697080;font-size:12px;line-height:1.5;text-align:center;overflow-wrap:anywhere;';
+    label.style.cssText='display:block;max-width:92%;padding:7px 13px;border-radius:16px;background:var(--accent-soft);color:var(--ink);border:1px solid var(--line);font-size:12px;line-height:1.5;text-align:center;overflow-wrap:anywhere;';
     row.appendChild(label);return row;
   }
   const d=h('div','cm'),w=h('div');d.dataset.communityMessageId=String(m.id||'');d.dataset.channelId=String(ch.id||'');w.style.cssText='flex:1;min-width:0';

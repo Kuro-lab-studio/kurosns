@@ -7605,23 +7605,43 @@ function closeChatMessageMenu(){
   menu.hidden=true;menu.replaceChildren();activeChatMenuMessage=null;dismissMessageMenuBackdrop();
 }
 async function openProfileShareDialog(){
+  const selectedConversationId=conv&&String(conv.id||'');
+  if(!selectedConversationId){toast('先に送信先のトークを選択してください');return}
   try{
-    const users=await API.users('');
+    const response=await API.users('');
+    const listed=Array.isArray(response)?response:(Array.isArray(response&&response.items)?response.items:[]);
+    const ownId=String(ME&&ME.id||'');
+    const ownProfile=ME&&(ownId||ME.handle)?{
+      id:ownId,name:String(ME.name||'あなた'),handle:String(ME.handle||'').replace(/^@/,''),
+      avatar:String(ME.avatar||''),bio:String(ME.bio||''),isSelf:true
+    }:null;
+    const users=[...(ownProfile?[ownProfile]:[]),...listed.filter(person=>person&&String(person.id||'')!==ownId)];
     dlg('プロフィールを送信',(box,close)=>{
-      const search=inp('',40,'名前・ユーザーIDで検索'),list=h('div','group-settings-members'),hint=h('p','hint','送信したいアカウントを選択してください。');
+      const search=inp('',40,'名前・ユーザーIDで検索'),list=h('div','group-settings-members'),hint=h('p','hint','自分のプロフィール、または検索したアカウントを選んで送信できます。');
       const draw=()=>{
         const query=search.value.trim().toLowerCase();list.replaceChildren();
-        const matches=(users||[]).filter(person=>String(person.name||'').toLowerCase().includes(query)||String(person.handle||'').toLowerCase().includes(query));
+        const matches=users.filter(person=>String(person.name||'').toLowerCase().includes(query)||String(person.handle||'').toLowerCase().includes(query));
         matches.slice(0,60).forEach(person=>{
-          const item=h('button','group-settings-member');item.type='button';item.appendChild(av(person.name||'ユーザー',40,person.avatar||''));
-          const identity=h('span','group-settings-identity');identity.append(h('b',null,person.name||'ユーザー'),h('small',null,'@'+String(person.handle||'').replace(/^@/,'')));item.appendChild(identity);
-          item.onclick=async()=>{item.disabled=true;try{
-            const result=await new Promise(resolve=>{
-              if(!sendChat({profileShare:{id:String(person.id||''),name:String(person.name||'ユーザー'),handle:String(person.handle||''),avatar:String(person.avatar||''),bio:String(person.bio||'')}},{onDelivery:resolve,silent:true}))resolve({ok:false,error:new Error('トークを選択してください')});
-            });
-            if(!result.ok)throw result.error||new Error('プロフィールを送信できませんでした');
-            close();toast('プロフィールを送信しました');
-          }catch(error){toast(error.message||'プロフィールを送信できませんでした')}finally{item.disabled=false}};
+          const item=h('button','group-settings-member');item.type='button';
+          item.appendChild(av(person.name||'ユーザー',40,person.avatar||''));
+          const identity=h('span','group-settings-identity');
+          identity.append(h('b',null,person.name||'ユーザー'),h('small',null,(person.isSelf?'あなたのプロフィール · ':'@')+String(person.handle||'').replace(/^@/,'')));
+          item.appendChild(identity);
+          item.onclick=async()=>{
+            if(!conv||String(conv.id)!==selectedConversationId){toast('送信先のトークが変わりました。もう一度選択してください');return}
+            item.disabled=true;
+            try{
+              const result=await new Promise(resolve=>{
+                if(!sendChat({profileShare:{
+                  id:String(person.id||''),name:String(person.name||'ユーザー'),
+                  handle:String(person.handle||'').replace(/^@/,''),avatar:String(person.avatar||''),bio:String(person.bio||'')
+                }},{onDelivery:resolve,silent:true}))resolve({ok:false,error:new Error('トークを選択してください')});
+              });
+              if(!result.ok)throw result.error||new Error('プロフィールを送信できませんでした');
+              close();toast('プロフィールを送信しました');
+            }catch(error){toast(error.message||'プロフィールを送信できませんでした')}
+            finally{item.disabled=false}
+          };
           list.appendChild(item);
         });
         if(!list.children.length)list.appendChild(h('p','hint','該当するアカウントがありません'));

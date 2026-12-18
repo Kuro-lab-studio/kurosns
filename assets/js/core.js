@@ -260,10 +260,11 @@ function autoGrowMessageInput(input){ /* [2026-12-15] 入力欄を内容に合�
   input.style.height='auto';input.style.height=input.scrollHeight+'px';
 }
 function sub(sel,fn){const f=$(sel);const onEnter=e=>{
-  if(e.key!=='Enter'||e.isComposing||e.keyCode===229||e.shiftKey)return;
+  if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
   // メンション候補のEnter選択中は候補側の処理を優先する
   if(typeof kuroMentionPickerState!=='undefined'&&kuroMentionPickerState&&kuroMentionPickerState.input===e.target)return;
   if(e.target.tagName!=='INPUT'&&e.target.tagName!=='TEXTAREA')return;
+  if(e.target.tagName==='TEXTAREA'&&e.shiftKey)return;
   if(e.__kuroComposerEnterHandled)return;
   e.__kuroComposerEnterHandled=true;e.preventDefault();e.stopImmediatePropagation();fn();
 };

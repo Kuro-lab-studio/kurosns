@@ -257,6 +257,39 @@ test("POST /uploads uses Cloudinary auto upload and returns video resource metad
  assert.match(cloudinaryCalls[0].url.pathname,/\/test-cloud\/auto\/upload$/);
 });
 
+test("POST /uploads retries with configured unsigned preset when Cloudinary API secret is stale",async t=>{
+ const originalFetch=globalThis.fetch,cloudinaryCalls=[];
+ globalThis.fetch=async(input,init={})=>{
+  const url=new URL(typeof input==="string"?input:input.url);
+  if(url.pathname==="/auth/v1/user")return jsonResponse(authUser);
+  if(url.pathname==="/rest/v1/profiles")return jsonResponse([profileRow]);
+  if(url.hostname==="api.cloudinary.com"){
+   cloudinaryCalls.push({url,init});
+   const file=init.body&&init.body.get("file");
+   assert.equal(file.type,"image/png");
+   if(cloudinaryCalls.length===1){
+    assert.ok(init.headers.Authorization);
+    return jsonResponse({error:{message:"api_secret mismatch"}},401);
+   }
+   assert.equal(init.headers.Authorization,undefined);
+   assert.equal(init.body.get("upload_preset"),"test-preset");
+   return jsonResponse({secure_url:"https://res.cloudinary.com/test/image/upload/photo.png",resource_type:"image",format:"png",bytes:4});
+  }
+  throw new Error("Unexpected request "+url.href);
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const response=await worker.fetch(new Request("https://example.test/api/uploads",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"image/png"},
+  body:new Uint8Array([1,2,3,4])
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,CLOUDINARY_CLOUD_NAME:"test-cloud",CLOUDINARY_API_KEY:"test-key",CLOUDINARY_API_SECRET:"stale-secret",CLOUDINARY_UPLOAD_PRESET:"test-preset"});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.resourceType,"image");
+ assert.equal(data.url,"https://res.cloudinary.com/test/image/upload/photo.png");
+ assert.equal(cloudinaryCalls.length,2);
+});
+
 test("POST /conversations resolves peer username using Supabase token and stores no profile",async t=>{
  const calls=mockSupabaseProfiles(t);
  const db=new FakeD1();

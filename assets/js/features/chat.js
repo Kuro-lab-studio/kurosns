@@ -593,15 +593,7 @@ export function appendChatMedia(target,message){
       image.src=thumb;button.appendChild(image);
       button.addEventListener('click',event=>{event.stopPropagation();kuroOpenChatImageViewer(imageItems,index)});
       button.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();event.kuroImageIndex=index;openChatMessageMenu(message,event)});
-      let pressTimer=0,longPressed=false;
-      button.addEventListener('pointerdown',event=>{
-        if(event.pointerType==='mouse')return;
-        clearTimeout(pressTimer);longPressed=false;
-        const x=event.clientX,y=event.clientY;
-        pressTimer=setTimeout(()=>{longPressed=true;openChatMessageMenu(message,{currentTarget:button,clientX:x,clientY:y,kuroImageIndex:index})},540);
-      },{passive:true});
-      ['pointerup','pointerleave','pointercancel'].forEach(type=>button.addEventListener(type,()=>clearTimeout(pressTimer),{passive:true}));
-      button.addEventListener('click',()=>{if(longPressed){longPressed=false}});
+      button.addEventListener('pointerdown',event=>{event.kuroImageIndex=index},{passive:true});
       gallery.appendChild(button);
     });
     target.appendChild(gallery);

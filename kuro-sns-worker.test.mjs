@@ -236,7 +236,8 @@ test("POST /uploads uses Cloudinary auto upload and returns video resource metad
    cloudinaryCalls.push({url,init});
    const file=init.body&&init.body.get("file");
    assert.equal(file.type,"video/mp4");
-   assert.equal(init.body.get("upload_preset"),"test-preset");
+   assert.equal(init.headers.Authorization,"Basic "+Buffer.from("test-key:test-secret").toString("base64"));
+    assert.equal(init.body.get("folder"),"kurosns/user-media-30d");
    return jsonResponse({secure_url:"https://res.cloudinary.com/test/video/upload/clip.mp4",resource_type:"video",format:"mp4",bytes:4});
   }
   throw new Error("Unexpected request "+url.href);
@@ -246,7 +247,7 @@ test("POST /uploads uses Cloudinary auto upload and returns video resource metad
   method:"POST",
   headers:{authorization:"Bearer verified-access-token","content-type":"video/mp4"},
   body:new Uint8Array([0,1,2,3])
- }),{SUPABASE_URL,SUPABASE_ANON_KEY,CLOUDINARY_CLOUD_NAME:"test-cloud",CLOUDINARY_UPLOAD_PRESET:"test-preset"});
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,CLOUDINARY_CLOUD_NAME:"test-cloud",CLOUDINARY_API_KEY:"test-key",CLOUDINARY_API_SECRET:"test-secret"});
  assert.equal(response.status,200);
  const data=await response.json();
  assert.equal(data.resourceType,"video");
@@ -2112,7 +2113,7 @@ test("POST /uploads tags user media and queues the exact Cloudinary asset for 30
   method:"POST",
   headers:{authorization:"Bearer verified-access-token","content-type":"image/png"},
   body:new Uint8Array([1,2,3])
- }),{SUPABASE_URL,SUPABASE_ANON_KEY,CLOUDINARY_CLOUD_NAME:"obh7ipic",CLOUDINARY_UPLOAD_PRESET:"test-preset",DB_SOCIAL:socialDb});
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,CLOUDINARY_CLOUD_NAME:"obh7ipic",CLOUDINARY_API_KEY:"test-key",CLOUDINARY_API_SECRET:"test-secret",DB_SOCIAL:socialDb});
  assert.equal(response.status,200);
  const data=await response.json();
  assert.equal(data.publicId,"kurosns/user-media-30d/test-image");
@@ -3100,8 +3101,8 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261218-ui1"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261218-ui1"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261218-photofix1"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261218-photofix1"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");

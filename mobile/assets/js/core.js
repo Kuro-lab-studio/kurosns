@@ -408,7 +408,7 @@ const LocalAPI={
       return{...m,mine,canDelete:mine||canModerate};
     });
   },
-  sendChMessage:async(i,b)=>mut(d=>{const message={id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,text:b.text,img:b.img,media:Array.isArray(b.media)?b.media:[],ts:Date.now()};if(b.replyTo)message.replyTo=b.replyTo;if(b.sticker)message.sticker={...b.sticker};(d.chm[i]=d.chm[i]||[]).push(message);return message}),
+  sendChMessage:async(i,b)=>mut(d=>{const message={id:uid(),uid:d.user.id,name:d.user.name,handle:d.user.handle,text:b.text,img:b.img,media:Array.isArray(b.media)?b.media:[],ts:Date.now()};if(b.replyTo)message.replyTo=b.replyTo;if(b.sticker)message.sticker={...b.sticker};if(b.profileShare)message.profileShare={...b.profileShare};(d.chm[i]=d.chm[i]||[]).push(message);return message}),
   reactChMessage:async(ch,id,emoji)=>mut(d=>{const message=(d.chm[ch]||[]).find(item=>String(item.id)===String(id));if(!message)throw friendly('メッセージが見つかりません');message.reactions=message.reactions||{};const userId=String(d.user.id),current=(message.reactions[emoji]||[]).map(String),already=current.includes(userId);Object.keys(message.reactions).forEach(key=>{message.reactions[key]=(message.reactions[key]||[]).filter(value=>String(value)!==userId);if(!message.reactions[key].length)delete message.reactions[key]});if(!already)(message.reactions[emoji]=message.reactions[emoji]||[]).push(userId);return message;}),
   editChMessage:async(ch,id,t)=>mut(d=>{const m=d.chm[ch].find(x=>x.id===id);m.text=t;m.edited=true}),
   deleteChMessage:async(ch,id)=>mut(d=>{d.chm[ch]=d.chm[ch].filter(x=>x.id!==id)}),
@@ -3146,6 +3146,7 @@ sub('#chatform',async()=>{
   input.value='';closeKuroMentionPicker();
   try{await sendChat({text})}catch(error){input.value=text;toast(error.message||'送信できませんでした')}
 });
+$('#chprofileshare').onclick=()=>{if(!conv)return toast('トークを選択してください');void openProfileShareDialog()};
 $('#chimg').onclick=()=>{
   if(!conv)return;
   const input=$('#chat-attachment');input.value='';

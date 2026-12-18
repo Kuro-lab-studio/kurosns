@@ -3184,7 +3184,7 @@ $('#chimg').onclick=()=>{
         }
       }
       await new Promise((resolve,reject)=>{
-        const started=sendChat({media:attachments},{onDelivery:result=>{
+        const started=sendChat({media:attachments},{silent:true,onDelivery:result=>{
           if(result&&result.ok)resolve(result.message);
           else reject(result&&result.error||new Error('メッセージを保存できませんでした。再度お試しください'));
         }});

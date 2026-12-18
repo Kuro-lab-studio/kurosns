@@ -261,12 +261,12 @@ function autoGrowMessageInput(input){ /* [2026-12-15] 入力欄を内容に合�
 }
 function sub(sel,fn){const f=$(sel);f.addEventListener('keydown',e=>{
   if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
-  // [2026-12-15] メンション候補選択中は送信しない
+  // メンション候補のEnter選択を優先する
   if(typeof kuroMentionPickerState!=='undefined'&&kuroMentionPickerState&&kuroMentionPickerState.input===e.target)return;
-  if(e.target.tagName==='INPUT'){e.preventDefault();fn();return}
-  // [2026-12-15] テキストエリア: パソコンはEnter送信/Shift+Enter改行、スマホは改行キーで改行・送信ボタンで送信
-  if(e.target.tagName==='TEXTAREA'&&!e.shiftKey&&(window.matchMedia('(pointer:fine)').matches||e.target.matches('#msg,#cinput'))){e.preventDefault();fn()}
-});$$('[data-submit]',f).forEach(b=>b.onclick=()=>fn())}
+  if(e.target.tagName==='INPUT'||(e.target.tagName==='TEXTAREA'&&!e.shiftKey&&(window.matchMedia('(pointer:fine)').matches||e.target.matches('#msg,#cinput')))){
+    e.preventDefault();e.stopPropagation();fn();
+  }
+},true);$('[data-submit]',f).forEach(b=>b.onclick=()=>fn())}
 function ask(title,withInput=true,init='',max=40){return new Promise(res=>{const m=$('#ask'),i=$('#ainput');$('#atitle').textContent=title;i.style.display=withInput?'':'none';i.maxLength=max;i.value=init;m.hidden=false;(withInput?i:$('#aok')).focus();
   const done=v=>{m.hidden=true;res(v)};$('#aok').onclick=()=>done(withInput?i.value.trim():true);$('#acancel').onclick=()=>done(null);
   i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)$('#aok').click()}})}

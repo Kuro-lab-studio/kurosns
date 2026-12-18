@@ -543,9 +543,28 @@ export function appendChatMedia(target,message){
       const image=document.createElement('img');image.className='pimg';image.alt=item.alt;image.loading='lazy';image.decoding='async';
       let thumb=item.url;if(typeof optimizedImageUrl==='function'){try{thumb=optimizedImageUrl(item.url)||item.url}catch(_){}}
       image.src=thumb;button.appendChild(image);
-      button.addEventListener('click',event=>{event.stopPropagation();kuroOpenChatImageViewer(imageItems,index)});
-      button.addEventListener('contextmenu',event=>{event.preventDefault();event.stopPropagation();event.kuroImageIndex=index;openChatMessageMenu(message,event)});
-      button.addEventListener('pointerdown',event=>{event.kuroImageIndex=index},{passive:true});
+      let pressTimer=0,longPressed=false,clearLongPressFlag=0;
+      button.addEventListener('click',event=>{
+        event.stopPropagation();
+        if(longPressed){longPressed=false;event.preventDefault();return}
+        kuroOpenChatImageViewer(imageItems,index);
+      });
+      button.addEventListener('contextmenu',event=>{
+        event.preventDefault();event.stopPropagation();
+        if(longPressed)return;
+        event.kuroImageIndex=index;openChatMessageMenu(message,event);
+      });
+      button.addEventListener('pointerdown',event=>{
+        if(event.pointerType==='mouse')return;
+        clearTimeout(pressTimer);clearTimeout(clearLongPressFlag);longPressed=false;
+        const x=event.clientX,y=event.clientY;
+        pressTimer=setTimeout(()=>{
+          longPressed=true;
+          openChatMessageMenu(message,{currentTarget:button,clientX:x,clientY:y,kuroImageIndex:index});
+          clearLongPressFlag=setTimeout(()=>{longPressed=false},1200);
+        },520);
+      },{passive:true});
+      ['pointerup','pointerleave','pointercancel'].forEach(type=>button.addEventListener(type,()=>clearTimeout(pressTimer),{passive:true}));
       gallery.appendChild(button);
     });
     target.appendChild(gallery);

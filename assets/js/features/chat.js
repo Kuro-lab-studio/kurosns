@@ -550,7 +550,9 @@ export async function openProfileShareDialog(){
       box.append(fld('アカウント検索',search),hint,list,row(bx('キャンセル','ghost',close)));
     },true);
   }catch(error){toast(error.message||'アカウント一覧を読み込めませんでした')}
-}export function openChatMessageMenu(message,event){
+}
+
+export function openChatMessageMenu(message,event){
   if(!message||!conv)return;
   const menu=$('#chatmessagemenu');
   activeChatMenuMessage=message;menu.replaceChildren();

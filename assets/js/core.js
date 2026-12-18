@@ -259,14 +259,17 @@ function autoGrowMessageInput(input){ /* [2026-12-15] 入力欄を内容に合�
   if(!input||input.tagName!=='TEXTAREA')return;
   input.style.height='auto';input.style.height=input.scrollHeight+'px';
 }
-function sub(sel,fn){const f=$(sel);f.addEventListener('keydown',e=>{
-  if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
-  // メンション候補のEnter選択を優先する
+function sub(sel,fn){const f=$(sel);const onEnter=e=>{
+  if(e.key!=='Enter'||e.isComposing||e.keyCode===229||e.shiftKey)return;
+  // メンション候補のEnter選択中は候補側の処理を優先する
   if(typeof kuroMentionPickerState!=='undefined'&&kuroMentionPickerState&&kuroMentionPickerState.input===e.target)return;
-  if(e.target.tagName==='INPUT'||(e.target.tagName==='TEXTAREA'&&!e.shiftKey&&(window.matchMedia('(pointer:fine)').matches||e.target.matches('#msg,#cinput')))){
-    e.preventDefault();e.stopPropagation();fn();
-  }
-},true);$('[data-submit]',f).forEach(b=>b.onclick=()=>fn())}
+  if(e.target.tagName!=='INPUT'&&e.target.tagName!=='TEXTAREA')return;
+  if(e.__kuroComposerEnterHandled)return;
+  e.__kuroComposerEnterHandled=true;e.preventDefault();e.stopImmediatePropagation();fn();
+};
+  // 親コンテナではなく入力欄自身に登録し、他の親要素のイベント処理に妨げられないようにする
+  f.querySelectorAll('input,textarea').forEach(input=>input.addEventListener('keydown',onEnter,true));
+  $('[data-submit]',f).forEach(b=>b.onclick=()=>fn())}
 function ask(title,withInput=true,init='',max=40){return new Promise(res=>{const m=$('#ask'),i=$('#ainput');$('#atitle').textContent=title;i.style.display=withInput?'':'none';i.maxLength=max;i.value=init;m.hidden=false;(withInput?i:$('#aok')).focus();
   const done=v=>{m.hidden=true;res(v)};$('#aok').onclick=()=>done(withInput?i.value.trim():true);$('#acancel').onclick=()=>done(null);
   i.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229)$('#aok').click()}})}

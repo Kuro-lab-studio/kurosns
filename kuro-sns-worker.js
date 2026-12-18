@@ -3399,7 +3399,30 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
     console.error(JSON.stringify({event:"kurosns_cloudinary_upload_network_error",message:String(error?.message||error).slice(0,240),ray:String(request.headers.get("cf-ray")||"")}));
     return bad("Cloudinaryに接続できませんでした。時間をおいて再度お試しください",502);
    }
-   const data=await parse(r);
+   let data=await parse(r);
+   // API Secret mismatch: retry once with the configured unsigned upload preset.
+   if(!r.ok&&(r.status===401||r.status===403)){
+    const uploadPreset=String(env.CLOUDINARY_UPLOAD_PRESET||"").trim();
+    if(uploadPreset){
+     const fallbackForm=new FormData();
+     fallbackForm.append("file",new Blob([fileBytes],{type:contentType}));
+     fallbackForm.append("upload_preset",uploadPreset);
+     fallbackForm.append("folder","kurosns/user-media-30d");
+     fallbackForm.append("tags","kurosns_retention_30d");
+     fallbackForm.append("context","app=kurosns|retention=30_days");
+     try{
+      r=await fetch("https://api.cloudinary.com/v1_1/"+encodeURIComponent(cloudName)+"/auto/upload",{
+       method:"POST",
+       body:fallbackForm
+      });
+      data=await parse(r);
+      if(r.ok)console.warn(JSON.stringify({event:"kurosns_cloudinary_upload_unsigned_fallback_succeeded",resourceType:String(data.resource_type||""),ray:String(request.headers.get("cf-ray")||"")}));
+     }catch(error){
+      console.error(JSON.stringify({event:"kurosns_cloudinary_upload_unsigned_fallback_network_error",message:String(error?.message||error).slice(0,240),ray:String(request.headers.get("cf-ray")||"")}));
+      return bad("Cloudinaryへの再接続に失敗しました。時間をおいて再度お試しください",502);
+     }
+    }
+   }
    if(!r.ok){
     const reason=String(data?.error?.message||r.headers.get("X-Cld-Error")||"Cloudinary rejected the upload").slice(0,300);
     console.error(JSON.stringify({event:"kurosns_cloudinary_upload_rejected",status:r.status,reason,ray:String(request.headers.get("cf-ray")||"")}));

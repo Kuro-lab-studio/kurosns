@@ -428,6 +428,54 @@ export function closeChatMessageMenu(){
   menu.hidden=true;menu.replaceChildren();activeChatMenuMessage=null;
 }
 
+export async function openProfileShareDialog(){
+  const selectedConversationId=conv&&String(conv.id||'');
+  if(!selectedConversationId){toast('先に送信先のトークを選択してください');return}
+  try{
+    const response=await API.users('');
+    const listed=Array.isArray(response)?response:(Array.isArray(response&&response.items)?response.items:[]);
+    const ownId=String(ME&&ME.id||'');
+    const ownProfile=ME&&(ownId||ME.handle)?{
+      id:ownId,name:String(ME.name||'あなた'),handle:String(ME.handle||'').replace(/^@/,''),
+      avatar:String(ME.avatar||''),bio:String(ME.bio||''),isSelf:true
+    }:null;
+    const users=[...(ownProfile?[ownProfile]:[]),...listed.filter(person=>person&&String(person.id||'')!==ownId)];
+    dlg('プロフィールを送信',(box,close)=>{
+      const search=inp('',40,'名前・ユーザーIDで検索'),list=h('div','group-settings-members'),hint=h('p','hint','自分のプロフィール、または検索したアカウントを選んで送信できます。');
+      const draw=()=>{
+        const query=search.value.trim().toLowerCase();list.replaceChildren();
+        const matches=users.filter(person=>String(person.name||'').toLowerCase().includes(query)||String(person.handle||'').toLowerCase().includes(query));
+        matches.slice(0,60).forEach(person=>{
+          const item=h('button','group-settings-member');item.type='button';
+          item.appendChild(av(person.name||'ユーザー',40,person.avatar||''));
+          const identity=h('span','group-settings-identity');
+          identity.append(h('b',null,person.name||'ユーザー'),h('small',null,(person.isSelf?'あなたのプロフィール · ':'@')+String(person.handle||'').replace(/^@/,'')));
+          item.appendChild(identity);
+          item.onclick=async()=>{
+            if(!conv||String(conv.id)!==selectedConversationId){toast('送信先のトークが変わりました。もう一度選択してください');return}
+            item.disabled=true;
+            try{
+              const result=await new Promise(resolve=>{
+                if(!sendChat({profileShare:{
+                  id:String(person.id||''),name:String(person.name||'ユーザー'),
+                  handle:String(person.handle||'').replace(/^@/,''),avatar:String(person.avatar||''),bio:String(person.bio||'')
+                }},{onDelivery:resolve,silent:true}))resolve({ok:false,error:new Error('トークを選択してください')});
+              });
+              if(!result.ok)throw result.error||new Error('プロフィールを送信できませんでした');
+              close();toast('プロフィールを送信しました');
+            }catch(error){toast(error.message||'プロフィールを送信できませんでした')}
+            finally{item.disabled=false}
+          };
+          list.appendChild(item);
+        });
+        if(!list.children.length)list.appendChild(h('p','hint','該当するアカウントがありません'));
+      };
+      search.addEventListener('input',draw);draw();
+      box.append(fld('アカウント検索',search),hint,list,row(bx('キャンセル','ghost',close)));
+    },true);
+  }catch(error){toast(error.message||'アカウント一覧を読み込めませんでした')}
+}
+
 export function openChatMessageMenu(message,event){
   if(!message||!conv)return;
   const menu=$('#chatmessagemenu');
@@ -452,6 +500,7 @@ export function openChatMessageMenu(message,event){
   menu.appendChild(picker);
   addAction('返信','↩',()=>setChatReply(message));
   addAction('転送','➜',()=>openForwardDialog(message,'chat'));
+  addAction('プロフィールを送信','👤',()=>openProfileShareDialog());
   if(conv.group&&REMOTE){
     menu.appendChild(h('div','menu-divider'));
     addAction(message.pinned?'ピン留めを解除':'ピン留め','📌',async()=>{
@@ -703,6 +752,7 @@ export async function sendPendingChatMessage(clientId){
     updateChatMessageCache(pending.conversationId,clientId,message);
     renderChatMessageUpdate(pending.conversationId,clientId,message);
     updateConversationPreview(pending.conversationId,message,false);
+    if(typeof pending.onDelivery==='function')pending.onDelivery({ok:true,message});
     // Push notification is ancillary: it must never turn a successfully saved message into a failed send.
     try{
       if(REMOTE&&message.id&&UUID_RE.test(String(message.id))){
@@ -715,14 +765,15 @@ export async function sendPendingChatMessage(clientId){
   }catch(error){
     pending.message.delivery='failed';
     renderChatMessageUpdate(pending.conversationId,clientId,pending.message);
-    console.warn('メッセージ送信に失敗しました',error);toast(sendFailureToastMessage(error));
+    if(typeof pending.onDelivery==='function')pending.onDelivery({ok:false,error});
+    if(!pending.silent){console.warn('メッセージ送信に失敗しました',error);toast(sendFailureToastMessage(error))}
     return false;
   }
 }
 
 export function retryChatMessage(clientId){return sendPendingChatMessage(clientId)}
 
-export function sendChat(payload){
+export function sendChat(payload,options={}){
   if(!conv)return false;
   const target=chatReplyTarget?{...chatReplyTarget}:null,conversationId=String(conv.id),clientId=createClientMessageId();
   const requestPayload={...payload,clientId};
@@ -731,7 +782,7 @@ export function sendChat(payload){
     ...requestPayload,id:clientId,clientId,uid:ME&&ME.id||'',name:ME&&ME.name||'あなた',
     handle:ME&&ME.handle||'',avatar:ME&&ME.avatar||'',mine:true,ts:Date.now(),delivery:'sending'
   };
-  pendingChatSends.set(clientId,{clientId,conversationId,payload:requestPayload,message,target,group:!!conv.group});
+  pendingChatSends.set(clientId,{clientId,conversationId,payload:requestPayload,message,target,group:!!conv.group,onDelivery:typeof options.onDelivery==='function'?options.onDelivery:null,silent:options.silent===true});
   if(String(lastChatMessageKey)===conversationId)updateChatMessageCache(conversationId,clientId,message);
   if($('#view-chat').classList.contains('active')&&$('#view-chat').classList.contains('convopen')&&conv&&String(conv.id)===conversationId){
     const body=$('#chatbody'),oldHeight=body.scrollHeight,oldTop=body.scrollTop,wasAtBottom=oldHeight-oldTop-body.clientHeight<90;

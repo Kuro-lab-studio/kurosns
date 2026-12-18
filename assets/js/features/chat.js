@@ -516,7 +516,7 @@ async function kuroDownloadChatImage(item){
     let filename=String(item.name||'kuro-sns-image').trim();
     try{if(!filename||filename==='kuro-sns-image'){const path=new URL(safeUrl,location.href).pathname;filename=decodeURIComponent(path.split('/').pop()||filename)}}catch(_){}
     filename=filename.replace(/[\\/:*?"<>|]+/g,'_').slice(0,100)||'kuro-sns-image';
-    if(!/\\.[a-z0-9]{2,5}$/i.test(filename)){const ext=(blob.type.split('/')[1]||'jpg').replace('jpeg','jpg').replace(/[^a-z0-9]/gi,'');filename+='.'+(ext||'jpg')}
+    if(!/\.[a-z0-9]{2,5}$/i.test(filename)){const ext=(blob.type.split('/')[1]||'jpg').replace('jpeg','jpg').replace(/[^a-z0-9]/gi,'');filename+='.'+(ext||'jpg')}
     link.href=objectUrl;link.download=filename;link.style.display='none';document.body.appendChild(link);link.click();link.remove();
     setTimeout(()=>URL.revokeObjectURL(objectUrl),60000);toast('画像を保存しました');
   }catch(error){console.warn('KURO SNS image download failed:',error);fallback()}

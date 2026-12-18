@@ -905,6 +905,18 @@ async function readSupabaseRelationshipUsers(ownerId,kind){
   const byId=new Map((profiles.data||[]).map(profile=>[String(profile.id),profile]));
   return ids.map(id=>byId.get(id)).filter(Boolean).map(profile=>mapSupabaseProfile(profile,{id:profile.id,handle:profile.username}));
 }
+function KuroUploadMime(file){
+  const supplied=String(file&&file.type||'').split(';')[0].trim().toLowerCase();
+  if(supplied&&supplied!=='application/octet-stream')return supplied;
+  const extension=String(file&&file.name||'').split('.').pop().toLowerCase();
+  const byExtension={
+    jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif',
+    bmp:'image/bmp',avif:'image/avif',heic:'image/heic',heif:'image/heif',tif:'image/tiff',tiff:'image/tiff',
+    mp3:'audio/mpeg',m4a:'audio/mp4',aac:'audio/aac',wav:'audio/wav',ogg:'audio/ogg',opus:'audio/opus',
+    pdf:'application/pdf',txt:'text/plain',zip:'application/zip'
+  };
+  return byExtension[extension]||supplied||'application/octet-stream';
+}
 const RemoteAPI={
   me:async()=>{
      /* [2026-12-15] 高速化: /me と認証ユーザー取得を並列化（直列3往復→2往復） */
@@ -1133,7 +1145,18 @@ const RemoteAPI={
     return (Array.isArray(rows)?rows:[]).map(person=>({...person,isFollowing:following.has(String(person.id))}));
   },
   followedUsers:()=>R('GET','/followed-users'),
-  upload:async f=>{const attempt=()=>fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});let r;try{r=await attempt()}catch(error){await new Promise(resolve=>setTimeout(resolve,800));r=await attempt()}if(r.status===401&&await refreshAuthToken())r=await attempt();const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||data.message||('アップロードに失敗しました (HTTP '+r.status+')'));if(!data.url)throw new Error('アップロード先からURLが返されませんでした');return data.url},
+  upload:async f=>{
+    if(!f||typeof f.size!=='number'||!f.size)throw new Error('アップロードするファイルを確認できません');
+    const mime=KuroUploadMime(f);
+    if(f.size>10*1024*1024)throw new Error(mime.startsWith('image/')?'画像は10MB以下にしてください':'画像・音声・文書は10MB以下にしてください');
+    const attempt=()=>fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':mime,...(token?{Authorization:'Bearer '+token}:{})},body:f});
+    let r;try{r=await attempt()}catch(error){await new Promise(resolve=>setTimeout(resolve,800));r=await attempt()}
+    if(r.status===401&&await refreshAuthToken())r=await attempt();
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(data.error||data.message||('アップロードに失敗しました (HTTP '+r.status+')'));
+    if(!data.url)throw new Error('アップロード先からURLが返されませんでした');
+    return data.url
+  },
   uploadVideo:async file=>{
     const mime=String(file&&file.type||'').toLowerCase();
     if(!['video/mp4','video/webm','video/quicktime'].includes(mime))throw new Error('動画はMP4・WebM・MOVに対応しています');
@@ -2291,7 +2314,7 @@ ta.addEventListener('keydown',e=>{
  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();pb.click()}
 });
 document.addEventListener('click',event=>{if(!event.target.closest('.composer'))hideHashtagSuggestions()});
-$('#imgbtn').onclick=async()=>{try{const file=await pick();if(!file)return;if(!file.type.startsWith('image/'))throw new Error('画像ファイルを選択してください');setImg(await API.upload(file))}catch(error){toast(error.message||'画像を添付できませんでした')}};
+$('#imgbtn').onclick=async()=>{try{const file=await pick();if(!file)return;if(!KuroUploadMime(file).startsWith('image/'))throw new Error('画像ファイルを選択してください');setImg(await API.upload(file))}catch(error){toast(error.message||'画像を添付できませんでした')}};
 $('#videobtn').onclick=()=>{const input=$('#video-file');input.value='';input.onchange=()=>{const file=input.files&&input.files[0];if(!file)return;const mime=String(file.type||'').toLowerCase();if(!['video/mp4','video/webm','video/quicktime'].includes(mime)){toast('動画はMP4・WebM・MOVに対応しています');return}if(file.size>50*1024*1024){toast('動画は50MB以下にしてください');return}setVideoFile(file)};input.click()};
 pb.onclick=async()=>{
   const text=ta.value.trim(),image=pimg,videoFile=pvideoFile;if(!text&&!image&&!videoFile)return;
@@ -2634,7 +2657,7 @@ $('#cimg').onclick=()=>{
     const attachments=[];
     try{
       for(const file of files){
-        const mime=String(file.type||'').toLowerCase();
+        const mime=KuroUploadMime(file);
         if(!file.size||file.size>50*1024*1024)throw new Error('添付ファイルは1件50MB以下にしてください');
         if(mime.startsWith('video/')){
           const uploaded=await API.uploadVideo(file);attachments.push({...uploaded,name:file.name,mime});
@@ -3113,13 +3136,13 @@ $('#chimg').onclick=()=>{
     const attachments=[];
     try{
       for(const file of files){
-        const mime=String(file.type||'').toLowerCase();
+        const mime=KuroUploadMime(file);
         if(!file.size||file.size>50*1024*1024)throw new Error('添付ファイルは1件50MB以下にしてください');
         if(mime.startsWith('video/')){
           const uploaded=await API.uploadVideo(file);
           attachments.push({...uploaded,name:file.name,mime});
         }else{
-          if(file.size>20*1024*1024)throw new Error('画像・音声・文書は1件20MB以下にしてください');
+          if(file.size>10*1024*1024)throw new Error('画像・音声・文書は1件10MB以下にしてください');
           const url=await API.upload(file);
           const type=mime.startsWith('image/')?'image':mime.startsWith('audio/')?'audio':'file';
           attachments.push({url,type,name:file.name,mime});

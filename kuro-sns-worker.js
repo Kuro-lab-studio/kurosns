@@ -3368,28 +3368,54 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
  if(x&&(m==="PUT"||m==="DELETE")){if(m==="PUT")await run(stmt(env.DB_SOCIAL,"INSERT OR IGNORE INTO blocks(blocker_id,blocked_id,created_at) VALUES(?,?,?)",u.id,x[1],now()));else await run(stmt(env.DB_SOCIAL,"DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?",u.id,x[1]));return json({ok:true});}
  if(p==="/reports"&&m==="POST"){const b=await body(request);await run(stmt(env.DB_SOCIAL,"INSERT INTO reports(id,reporter_id,target_type,target_id,reason,created_at) VALUES(?,?,?,?,?,?)",id(),u.id,String(b.type||"post"),String(b.id||""),String(b.reason||"その他").slice(0,500),now()));return json({ok:true},201);}
   if(p==="/uploads"&&m==="POST"){
-   if(!env.CLOUDINARY_CLOUD_NAME||!env.CLOUDINARY_UPLOAD_PRESET)return bad("Cloudinary設定が未完了です",503);
+   const cloudName=String(env.CLOUDINARY_CLOUD_NAME||"").trim();
+   const apiKey=String(env.CLOUDINARY_API_KEY||"").trim();
+   const apiSecret=String(env.CLOUDINARY_API_SECRET||"").trim();
+   if(!cloudName||!apiKey||!apiSecret)return bad("Cloudinaryの認証設定が未完了です",503);
    const contentType=String(request.headers.get("content-type")||"application/octet-stream").split(";")[0].trim().toLowerCase();
    const isVideo=contentType.startsWith("video/");
+   const isImage=contentType.startsWith("image/");
    if(isVideo&&!VIDEO_POST_MIME_TYPES.has(contentType))return bad("動画はMP4・WebM・MOVに対応しています",415);
+   if(isImage&&!/^image\/(?:jpeg|png|webp|gif|avif|heic|heif|bmp|tiff?)$/.test(contentType))return bad("写真はJPEG・PNG・WebP・GIF・AVIF・HEIC・BMP・TIFF形式に対応しています",415);
+   const maxBytes=isVideo?50*1024*1024:10*1024*1024;
+   const declaredLength=Number(request.headers.get("content-length")||0);
+   if(declaredLength>maxBytes)return bad(isVideo?"動画は50MB以下にしてください":"画像・音声・文書は10MB以下にしてください",413);
    const fileBytes=await request.arrayBuffer();
    if(!fileBytes.byteLength)return bad("アップロードするファイルが空です",400);
-   if(isVideo&&fileBytes.byteLength>50*1024*1024)return bad("動画は50MB以下にしてください",413);
+   if(fileBytes.byteLength>maxBytes)return bad(isVideo?"動画は50MB以下にしてください":"画像・音声・文書は10MB以下にしてください",413);
    const form=new FormData();
    form.append("file",new Blob([fileBytes],{type:contentType}));
-   form.append("upload_preset",env.CLOUDINARY_UPLOAD_PRESET);
-    form.append("folder","kurosns/user-media-30d");
-    form.append("tags","kurosns_retention_30d");
-    form.append("context","app=kurosns|retention=30_days");
-   const r=await fetch("https://api.cloudinary.com/v1_1/"+env.CLOUDINARY_CLOUD_NAME+"/auto/upload",{method:"POST",body:form});
+   form.append("folder","kurosns/user-media-30d");
+   form.append("tags","kurosns_retention_30d");
+   form.append("context","app=kurosns|retention=30_days");
+   let r;
+   try{
+    r=await fetch("https://api.cloudinary.com/v1_1/"+encodeURIComponent(cloudName)+"/auto/upload",{
+     method:"POST",
+     headers:{Authorization:"Basic "+btoa(apiKey+":"+apiSecret)},
+     body:form
+    });
+   }catch(error){
+    console.error(JSON.stringify({event:"kurosns_cloudinary_upload_network_error",message:String(error?.message||error).slice(0,240),ray:String(request.headers.get("cf-ray")||"")}));
+    return bad("Cloudinaryに接続できませんでした。時間をおいて再度お試しください",502);
+   }
    const data=await parse(r);
-   if(!r.ok)return bad("Cloudinaryへのアップロードに失敗しました",502);
-   if(!data.secure_url)return bad("CloudinaryからメディアURLが返されませんでした",502);
+   if(!r.ok){
+    const reason=String(data?.error?.message||r.headers.get("X-Cld-Error")||"Cloudinary rejected the upload").slice(0,300);
+    console.error(JSON.stringify({event:"kurosns_cloudinary_upload_rejected",status:r.status,reason,ray:String(request.headers.get("cf-ray")||"")}));
+    if(r.status===401||r.status===403)return bad("Cloudinaryの認証またはアップロード権限を確認してください",502);
+    if(r.status===413)return bad("アップロードするファイルの容量が上限を超えています",413);
+    return bad("Cloudinaryへのアップロードに失敗しました（HTTP "+r.status+"）。写真形式と容量を確認してください",502);
+   }
+   if(!data.secure_url){
+    console.error(JSON.stringify({event:"kurosns_cloudinary_upload_missing_url",resourceType:String(data.resource_type||""),ray:String(request.headers.get("cf-ray")||"")}));
+    return bad("CloudinaryからメディアURLが返されませんでした",502);
+   }
    const resourceType=String(data.resource_type||(isVideo?"video":""));
    if(isVideo&&resourceType!=="video")return bad("Cloudinaryで動画として保存できませんでした",502);
    const uploadedAt=Date.parse(String(data.created_at||""))||now();
-    if(data.public_id&&data.resource_type)await enqueueCloudinaryUpload(env,data,uploadedAt);
-    return json({url:data.secure_url,resourceType,format:String(data.format||""),bytes:Number(data.bytes||fileBytes.byteLength),publicId:String(data.public_id||""),assetId:String(data.asset_id||""),createdAt:uploadedAt});
+   if(data.public_id&&data.resource_type)await enqueueCloudinaryUpload(env,data,uploadedAt);
+   return json({url:data.secure_url,resourceType,format:String(data.format||""),bytes:Number(data.bytes||fileBytes.byteLength),publicId:String(data.public_id||""),assetId:String(data.asset_id||""),createdAt:uploadedAt});
   }
  return bad("未対応のAPIルートです: "+m+" "+p,404);
 }

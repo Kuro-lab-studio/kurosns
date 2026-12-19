@@ -77,6 +77,8 @@ class FakeD1 {
 function makeEnv() {
   return {
     KURO_SNS_NOTIFICATION_SECRET: SECRET,
+    SUPABASE_URL: "https://example.supabase.co",
+    SUPABASE_ANON_KEY: "test-anon-key",
     DB_POSTS: new FakeD1("posts"),
     DB_COMMENTS: new FakeD1("comments"),
     DB_LIKES: new FakeD1("likes"),
@@ -86,7 +88,16 @@ function makeEnv() {
   };
 }
 
-test("signed KUROADMIN request reads live user statistics from the SNS D1 bindings", async () => {
+test("signed KUROADMIN request reads live SNS statistics and Supabase follow counts", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const followRequests = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    followRequests.push({ url, method: init.method || "GET" });
+    const count = url.searchParams.get("select") === "following_id" ? 9 : 11;
+    return new Response(null, { status: 200, headers: { "content-range": "0-0/" + count } });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
   const env = makeEnv();
   const request = await signedRequest({ action: "get_user_social_stats", user_id: USER_ID });
   const response = await snsWorker.fetch(request, env);
@@ -118,7 +129,8 @@ test("signed KUROADMIN request reads live user statistics from the SNS D1 bindin
   const membershipQuery = env.DB_GROUP.calls.find(call => call.sql.includes("FROM group_members"));
   assert.match(membershipQuery.sql, /left_at IS NULL/);
   assert.ok(env.DB_DM.calls.some(call => call.sql.includes("COUNT(DISTINCT conversation_id)")));
-  assert.ok(env.DB_SOCIAL.calls.some(call => call.sql.includes("followed_id")));
+  assert.equal(followRequests.length, 2);
+  assert.ok(followRequests.every(call => call.method === "HEAD" && call.url.pathname === "/rest/v1/follows"));
 });
 
 test("KURO SNS statistics endpoint rejects invalid HMAC signatures before querying D1", async () => {

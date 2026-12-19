@@ -420,6 +420,11 @@ export function renderStoryViewer(){
   const progress=$('#storyprogress');progress.innerHTML='';
   storyGroup.forEach((x,i)=>{const bar=h('i');if(i<storyIndex)bar.classList.add('done');if(i===storyIndex)bar.classList.add('current');progress.appendChild(bar)});
   const content=$('#storycontent');content.innerHTML='';
+  const ownerHeader=$('#storyowner').parentElement;
+  let reportButton=$('#storyreport');
+  if(!reportButton){reportButton=h('button','iconbtn','⚑');reportButton.id='storyreport';reportButton.type='button';reportButton.title='ストーリーを通報';reportButton.setAttribute('aria-label','ストーリーを通報');reportButton.style.cssText='margin-left:10px;color:#fff;background:#0004;border-radius:8px;padding:5px 9px';ownerHeader.appendChild(reportButton)}
+  reportButton.hidden=String(s.uid)===String(ME.id);
+  reportButton.onclick=()=>window.KuroSNSReportContent('story',s.id,'ストーリー');
   if(s.img){const im=h('img','story-image');im.src=s.img;im.alt='ストーリー画像';content.appendChild(im)}
   if(s.text){
     const caption=h('div','story-caption',s.text);

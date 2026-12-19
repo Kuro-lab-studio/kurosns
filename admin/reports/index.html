@@ -164,7 +164,7 @@ filter.addEventListener('change',()=>{selectedId='';load()});
  if(!token){gate.textContent='KURO SNSにログインしてから管理センターを開いてください。';return}
  try{
   const me=await api('/me');
-  if(!me||me.superAdmin!==true){gate.textContent='このアカウントには通報管理者権限がありません。';return}
+  if(!me||me.reportAdmin!==true){gate.textContent='このアカウントには通報管理者権限がありません。';return}
   gate.hidden=true;app.hidden=false;await load();
  }catch(error){gate.textContent='管理者権限を確認できませんでした：'+error.message+'。KURO SNSへログインし直してください。'}
 })();

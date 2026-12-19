@@ -3628,7 +3628,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    const reason=String(b.reason||"その他").trim(),details=String(b.details||"").trim().slice(0,1000);
    if(!REPORT_REASONS.has(reason))return bad("通報理由を選択してください",400);
    if(type==="user"&&targetId===String(u.id))return bad("自分自身は通報できません",400);
-   const reportAdmin=await hasReportModerationAccess(u,env);\n   const target=await getReportTarget(env,u,type,targetId,!reportAdmin);
+   const target=await getReportTarget(env,u,type,targetId,true);
    if(!target)return bad("通報対象が見つからないか、閲覧できません",404);
    if(String(target.authorId)===String(u.id))return bad("自分のコンテンツは通報できません",400);
    const cutoff=now()-24*60*60*1000;
@@ -3643,7 +3643,8 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   if(p==="/reports"&&m==="GET"){
    const status=String(url.searchParams.get("status")||"").trim(),limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit"))||50));
    if(status&&!["received","reviewing","resolved","dismissed"].includes(status))return bad("通報ステータスが正しくありません",400);
-   const reportAdmin=await hasReportModerationAccess(u,env);\n   let where=reportAdmin?"1=1":"reporter_id=?",args=reportAdmin?[]:[u.id];if(status){where+=" AND status=?";args.push(status)}
+   const reportAdmin=await hasReportModerationAccess(u,env);
+   let where=reportAdmin?"1=1":"reporter_id=?",args=reportAdmin?[]:[u.id];if(status){where+=" AND status=?";args.push(status)}
    const rows=await all(stmt(env.DB_SOCIAL,"SELECT id,reporter_id,target_type,target_id,reason,details,status,created_at,reviewed_by,reviewed_at,resolution_note FROM reports WHERE "+where+" ORDER BY created_at DESC LIMIT ?",...args,limit));
    const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.reporter_id));
    return json(rows.map(row=>{const profileRow=profiles.get(String(row.reporter_id)),person=profileRow?profileFromRow(profileRow):null;return{...row,reporter:{id:row.reporter_id,name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||""}}}));
@@ -3652,7 +3653,8 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   if(reportMatch&&m==="GET"){
    const reportId=String(reportMatch[1]||"");if(!PROFILE_UUID.test(reportId))return bad("通報IDが正しくありません",400);
    const report=await first(stmt(env.DB_SOCIAL,"SELECT * FROM reports WHERE id=?",reportId));if(!report)return bad("通報が見つかりません",404);
-   const reportAdmin=await hasReportModerationAccess(u,env);\n   if(!reportAdmin&&String(report.reporter_id)!==String(u.id))return bad("閲覧権限がありません",403);
+   const reportAdmin=await hasReportModerationAccess(u,env);
+   if(!reportAdmin&&String(report.reporter_id)!==String(u.id))return bad("閲覧権限がありません",403);
    const target=await getReportTarget(env,u,String(report.target_type||""),String(report.target_id||""),false);
    const reporterRow=await getSupabaseProfile(env,u._accessToken,report.reporter_id),reporter=reporterRow?profileFromRow(reporterRow):null;
    return json({report:{...report,reporter:{id:report.reporter_id,name:reporter?.name||"ユーザー",handle:reporter?.handle||"",avatar:reporter?.avatar||""}},target});

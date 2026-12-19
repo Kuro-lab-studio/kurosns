@@ -72,6 +72,8 @@ function extractHashtags(value){
 const payload=row=>({...row,...(row.payload?JSON.parse(row.payload):{})});
 const MAX_POST_MEDIA_ITEMS=4;
 const VIDEO_POST_MIME_TYPES=new Set(["video/mp4","video/webm","video/quicktime"]);
+const MAX_VIDEO_UPLOAD_BYTES=100*1024*1024;
+const MAX_VIDEO_DURATION_SECONDS=180;
 function normalizePostMedia(value){
  const rows=Array.isArray(value)?value:[];
  if(rows.length>MAX_POST_MEDIA_ITEMS)throw new Error("投稿に添付できるメディアは最大4件です");
@@ -605,6 +607,24 @@ async function createKuroIdGateIdentity(value){
 async function sha256Hex(value){
  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(value)));
  return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+async function cloudinarySha1Hex(value){
+ const digest=await crypto.subtle.digest("SHA-1",new TextEncoder().encode(String(value)));
+ return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+async function destroyCloudinaryUpload(env,resourceType,publicId){
+ const cloudName=String(env.CLOUDINARY_CLOUD_NAME||"").trim();
+ const apiKey=String(env.CLOUDINARY_API_KEY||"").trim();
+ const apiSecret=String(env.CLOUDINARY_API_SECRET||"").trim();
+ if(!cloudName||!apiKey||!apiSecret)return false;
+ const timestamp=Math.floor(Date.now()/1000);
+ const params={invalidate:"true",public_id:String(publicId),timestamp:String(timestamp)};
+ const canonical=Object.keys(params).sort().map(key=>key+"="+params[key]).join("&");
+ const signature=await cloudinarySha1Hex(canonical+apiSecret);
+ const form=new URLSearchParams({...params,api_key:apiKey,signature});
+ const response=await fetch("https://api.cloudinary.com/v1_1/"+encodeURIComponent(cloudName)+"/"+encodeURIComponent(resourceType)+"/destroy",{method:"POST",body:form});
+ const result=await parse(response);
+ return response.ok&&String(result?.result||"")==="ok";
 }
 function randomHex(bytes=24){
  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)),byte=>byte.toString(16).padStart(2,"0")).join("");
@@ -3367,6 +3387,77 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
  x=p.match(/^\/users\/([^/]+)\/block$/);
  if(x&&(m==="PUT"||m==="DELETE")){if(m==="PUT")await run(stmt(env.DB_SOCIAL,"INSERT OR IGNORE INTO blocks(blocker_id,blocked_id,created_at) VALUES(?,?,?)",u.id,x[1],now()));else await run(stmt(env.DB_SOCIAL,"DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?",u.id,x[1]));return json({ok:true});}
  if(p==="/reports"&&m==="POST"){const b=await body(request);await run(stmt(env.DB_SOCIAL,"INSERT INTO reports(id,reporter_id,target_type,target_id,reason,created_at) VALUES(?,?,?,?,?,?)",id(),u.id,String(b.type||"post"),String(b.id||""),String(b.reason||"その他").slice(0,500),now()));return json({ok:true},201);}
+  if(p==="/uploads/video/sign"&&m==="POST"){
+   const cloudName=String(env.CLOUDINARY_CLOUD_NAME||"").trim();
+   const apiKey=String(env.CLOUDINARY_API_KEY||"").trim();
+   const apiSecret=String(env.CLOUDINARY_API_SECRET||"").trim();
+   if(!cloudName||!apiKey||!apiSecret)return bad("Cloudinaryの認証設定が未完了です",503);
+   const b=await body(request);
+   const mime=String(b.mime||"").toLowerCase();
+   const size=Number(b.size||0);
+   if(!VIDEO_POST_MIME_TYPES.has(mime))return bad("動画はMP4・WebM・MOVに対応しています",415);
+   if(!Number.isSafeInteger(size)||size<=0)return bad("動画ファイルの容量を確認できません",400);
+   if(size>MAX_VIDEO_UPLOAD_BYTES)return bad("動画は100MB以下にしてください。現在のCloudinary契約上限です",413);
+   const ownerId=String(u.id||"").replace(/[^A-Za-z0-9_-]/g,"").slice(0,64);
+   if(!ownerId)return bad("ログイン情報を確認できません",401);
+   const timestamp=Math.floor(Date.now()/1000);
+   const folder="kurosns/user-media-30d";
+   const publicId="kurosns_"+ownerId+"_"+randomHex(18);
+   const tags="kurosns_retention_30d";
+   const context="app=kurosns|retention=30_days|owner="+ownerId;
+   const params={context,folder,public_id:publicId,tags,timestamp:String(timestamp)};
+   const canonical=Object.keys(params).sort().map(key=>key+"="+params[key]).join("&");
+   const signature=await cloudinarySha1Hex(canonical+apiSecret);
+   return json({cloudName,apiKey,timestamp,signature,publicId,folder,tags,context,resourceType:"video",maxBytes:MAX_VIDEO_UPLOAD_BYTES,maxDurationSeconds:MAX_VIDEO_DURATION_SECONDS,expiresAt:timestamp+3600});
+  }
+  if(p==="/uploads/video/complete"&&m==="POST"){
+   const cloudName=String(env.CLOUDINARY_CLOUD_NAME||"").trim();
+   const apiKey=String(env.CLOUDINARY_API_KEY||"").trim();
+   const apiSecret=String(env.CLOUDINARY_API_SECRET||"").trim();
+   if(!cloudName||!apiKey||!apiSecret)return bad("Cloudinaryの認証設定が未完了です",503);
+   const b=await body(request);
+   const ownerId=String(u.id||"").replace(/[^A-Za-z0-9_-]/g,"").slice(0,64);
+   const publicId=String(b.publicId||"").trim();
+   const version=String(b.version||"").trim();
+   const suppliedSignature=String(b.signature||"").trim().toLowerCase();
+   if(!ownerId||!publicId.startsWith("kurosns_"+ownerId+"_"))return bad("この動画を登録する権限がありません",403);
+   if(!/^\d{1,16}$/.test(version)||!/^[a-f0-9]{40}$/.test(suppliedSignature))return bad("Cloudinaryの完了情報が正しくありません",400);
+   const expectedSignature=await cloudinarySha1Hex("public_id="+publicId+"&version="+version+apiSecret);
+   let signatureDiff=expectedSignature.length^suppliedSignature.length;
+   for(let index=0;index<Math.max(expectedSignature.length,suppliedSignature.length);index++)signatureDiff|=(expectedSignature.charCodeAt(index)||0)^(suppliedSignature.charCodeAt(index)||0);
+   if(signatureDiff!==0)return bad("Cloudinaryの署名を確認できませんでした",403);
+   const endpoint="https://api.cloudinary.com/v1_1/"+encodeURIComponent(cloudName)+"/resources/video/upload/"+encodeURIComponent(publicId);
+   let detailsResponse,details;
+   try{
+    detailsResponse=await fetch(endpoint,{headers:{authorization:"Basic "+btoa(apiKey+":"+apiSecret),accept:"application/json"}});
+    details=await parse(detailsResponse);
+   }catch(error){
+    console.error("[kurosns-video] Cloudinary metadata lookup failed",String(error?.message||error).slice(0,240));
+    await enqueueCloudinaryUpload(env,{public_id:publicId,resource_type:"video"},now());
+    return bad("動画の保存状態を確認できませんでした。時間をおいて再度お試しください",502);
+   }
+   if(!detailsResponse.ok||String(details?.public_id||"")!==publicId||String(details?.resource_type||"")!=="video"){
+    await enqueueCloudinaryUpload(env,{public_id:publicId,resource_type:"video"},now());
+    return bad("Cloudinaryに保存された動画を確認できませんでした",502);
+   }
+   const secureUrl=String(details.secure_url||"").trim();
+   let parsedUrl;
+   try{parsedUrl=new URL(secureUrl)}catch{return bad("Cloudinaryから動画URLを取得できませんでした",502)}
+   if(parsedUrl.protocol!=="https:"||parsedUrl.hostname!=="res.cloudinary.com"||!parsedUrl.pathname.startsWith("/"+cloudName+"/video/upload/"))return bad("Cloudinaryの動画URLが正しくありません",502);
+   const bytes=Number(details.bytes||0);
+   const duration=Number(details.duration||0);
+   if(!Number.isFinite(bytes)||bytes<=0||bytes>MAX_VIDEO_UPLOAD_BYTES){
+    try{await destroyCloudinaryUpload(env,"video",publicId)}catch(error){console.warn("[kurosns-video] oversized upload cleanup failed",String(error?.message||error).slice(0,160))}
+    return bad("動画は100MB以下にしてください。現在のCloudinary契約上限です",413);
+   }
+   if(!Number.isFinite(duration)||duration<=0||duration>MAX_VIDEO_DURATION_SECONDS){
+    try{await destroyCloudinaryUpload(env,"video",publicId)}catch(error){console.warn("[kurosns-video] duration-limit cleanup failed",String(error?.message||error).slice(0,160))}
+    return bad("動画は3分以内のものを選択してください",415);
+   }
+   const uploadedAt=Date.parse(String(details.created_at||""))||now();
+   await enqueueCloudinaryUpload(env,details,uploadedAt);
+   return json({url:secureUrl,type:"video",resourceType:"video",format:String(details.format||""),bytes,publicId,assetId:String(details.asset_id||""),createdAt:uploadedAt,duration});
+  }
   if(p==="/uploads"&&m==="POST"){
    const cloudName=String(env.CLOUDINARY_CLOUD_NAME||"").trim();
    const apiKey=String(env.CLOUDINARY_API_KEY||"").trim();

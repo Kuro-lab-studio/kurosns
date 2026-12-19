@@ -32,7 +32,7 @@ test("report entry points are wired into post, story, chat and community feature
   assert.match(read("./assets/js/features/posts.js"), /KuroSNSReportContent\('post'/);
   assert.match(read("./assets/js/features/posts.js"), /KuroSNSReportContent\('user'/);
   assert.match(read("./assets/js/features/home.js"), /KuroSNSReportContent\('story'/);
-  assert.match(read("./assets/js/features/chat.js"), /group_message\?'group_message':'dm'/);
+  assert.match(read("./assets/js/features/chat.js"), /conv\.group\?'group_message':'dm'/);
   assert.match(read("./assets/js/features/community.js"), /KuroSNSReportContent\('community_message'/);
 });
 

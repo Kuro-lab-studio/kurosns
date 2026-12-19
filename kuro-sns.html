@@ -3211,17 +3211,75 @@ const RemoteAPI={
   },
   followedUsers:()=>R('GET','/followed-users'),
   upload:async f=>{const attempt=()=>fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':f.type,...(token?{Authorization:'Bearer '+token}:{})},body:f});let r;try{r=await attempt()}catch(error){await new Promise(resolve=>setTimeout(resolve,800));r=await attempt()}if(r.status===401&&await refreshAuthToken())r=await attempt();const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||data.message||('アップロードに失敗しました (HTTP '+r.status+')'));if(!data.url)throw new Error('アップロード先からURLが返されませんでした');return data.url},
-  uploadVideo:async file=>{
+  uploadVideo:async(file,onProgress)=>{
     const mime=String(file&&file.type||'').toLowerCase();
+    const maxBytes=100*1024*1024,maxDuration=180,chunkSize=6*1024*1024;
     if(!['video/mp4','video/webm','video/quicktime'].includes(mime))throw new Error('動画はMP4・WebM・MOVに対応しています');
-    if(!file.size||file.size>50*1024*1024)throw new Error('動画は50MB以下にしてください');
-    const attemptUpload=()=>fetch(API_BASE+'/uploads',{method:'POST',headers:{'Content-Type':mime,...(token?{Authorization:'Bearer '+token}:{})},body:file});
-    let response;try{response=await attemptUpload()}catch(error){await new Promise(resolve=>setTimeout(resolve,800));response=await attemptUpload()}
-    if(response.status===401&&await refreshAuthToken())response=await attemptUpload();
-    const data=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error(data.error||data.message||('動画のアップロードに失敗しました (HTTP '+response.status+')'));
-    if(!data.url)throw new Error('アップロード先から動画URLが返されませんでした');
-    return {...data,type:'video',resourceType:data.resourceType||'video'};
+    if(!file.size)throw new Error('動画ファイルを確認できません');
+    if(file.size>maxBytes)throw new Error('動画は100MB以下にしてください（現在のCloudinary契約上限）');
+    const objectUrl=URL.createObjectURL(file);
+    const duration=await new Promise((resolve,reject)=>{
+      const probe=document.createElement('video');probe.preload='metadata';
+      probe.onloadedmetadata=()=>{const value=Number(probe.duration);URL.revokeObjectURL(objectUrl);resolve(value)};
+      probe.onerror=()=>{URL.revokeObjectURL(objectUrl);reject(new Error('動画の長さを確認できませんでした。MP4・WebM・MOVを選択してください'))};
+      probe.src=objectUrl;
+    });
+    if(!Number.isFinite(duration)||duration<=0)throw new Error('動画の長さを確認できませんでした');
+    if(duration>maxDuration)throw new Error('ショート動画は3分以内にしてください');
+    const authHeaders={'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})};
+    const requestSign=()=>fetch(API_BASE+'/uploads/video/sign',{method:'POST',headers:authHeaders,body:JSON.stringify({mime,size:file.size})});
+    let signResponse=await requestSign();
+    if(signResponse.status===401&&await refreshAuthToken()){
+      authHeaders.Authorization='Bearer '+token;
+      signResponse=await requestSign();
+    }
+    const signed=await signResponse.json().catch(()=>({}));
+    if(!signResponse.ok)throw new Error(signed.error||signed.message||('動画アップロードを準備できませんでした (HTTP '+signResponse.status+')'));
+    if(!signed.cloudName||!signed.apiKey||!signed.signature||!signed.publicId)throw new Error('動画アップロードの認証情報が不足しています');
+    const uploadUrl='https://api.cloudinary.com/v1_1/'+encodeURIComponent(signed.cloudName)+'/video/upload';
+    const uploadId=crypto.randomUUID();
+    let start=0,finalResult=null;
+    while(start<file.size){
+      const end=Math.min(start+chunkSize,file.size)-1;
+      let responseData=null,lastError=null;
+      for(let attempt=0;attempt<2;attempt++){
+        const form=new FormData();
+        form.append('file',file.slice(start,end+1),file.name||'video');
+        form.append('api_key',signed.apiKey);
+        form.append('timestamp',String(signed.timestamp));
+        form.append('signature',signed.signature);
+        form.append('public_id',signed.publicId);
+        form.append('folder',signed.folder);
+        form.append('tags',signed.tags);
+        form.append('context',signed.context);
+        try{
+          const response=await fetch(uploadUrl,{method:'POST',headers:{'X-Unique-Upload-Id':uploadId,'Content-Range':'bytes '+start+'-'+end+'/'+file.size},body:form});
+          responseData=await response.json().catch(()=>({}));
+          if(!response.ok)throw new Error(responseData.error&&responseData.error.message||response.headers.get('X-Cld-Error')||('Cloudinaryアップロードに失敗しました (HTTP '+response.status+')'));
+          lastError=null;break;
+        }catch(error){
+          lastError=error;
+          if(attempt===0)await new Promise(resolve=>setTimeout(resolve,900));
+        }
+      }
+      if(lastError)throw lastError;
+      if(end+1===file.size)finalResult=responseData;
+      start=end+1;
+      if(typeof onProgress==='function')onProgress(Math.min(100,Math.round(start/file.size*100)));
+    }
+    if(!finalResult||!finalResult.secure_url||!finalResult.public_id||!finalResult.signature||!finalResult.version)throw new Error('Cloudinaryから動画の完了情報が返されませんでした');
+    const completeHeaders={'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})};
+    const completeBody=JSON.stringify({publicId:finalResult.public_id,version:finalResult.version,signature:finalResult.signature});
+    const requestComplete=()=>fetch(API_BASE+'/uploads/video/complete',{method:'POST',headers:completeHeaders,body:completeBody});
+    let completeResponse=await requestComplete();
+    if(completeResponse.status===401&&await refreshAuthToken()){
+      completeHeaders.Authorization='Bearer '+token;
+      completeResponse=await requestComplete();
+    }
+    const completed=await completeResponse.json().catch(()=>({}));
+    if(!completeResponse.ok)throw new Error(completed.error||completed.message||('動画の保存確認に失敗しました (HTTP '+completeResponse.status+')'));
+    if(!completed.url)throw new Error('動画の保存先URLが返されませんでした');
+    return {...completed,type:'video',resourceType:'video'};
   },
   uploadAvatar:async file=>{
     if(!supabaseAuth)throw new Error('Supabaseに接続できません');
@@ -4648,13 +4706,13 @@ ta.addEventListener('keydown',e=>{
 });
 document.addEventListener('click',event=>{if(!event.target.closest('.composer'))hideHashtagSuggestions()});
 $('#imgbtn').onclick=async()=>{try{const file=await pick();if(!file)return;if(!file.type.startsWith('image/'))throw new Error('画像ファイルを選択してください');setImg(await API.upload(file))}catch(error){toast(error.message||'画像を添付できませんでした')}};
-$('#videobtn').onclick=()=>{const input=$('#video-file');input.value='';input.onchange=()=>{const file=input.files&&input.files[0];if(!file)return;const mime=String(file.type||'').toLowerCase();if(!['video/mp4','video/webm','video/quicktime'].includes(mime)){toast('動画はMP4・WebM・MOVに対応しています');return}if(file.size>50*1024*1024){toast('動画は50MB以下にしてください');return}setVideoFile(file)};input.click()};
+$('#videobtn').onclick=()=>{const input=$('#video-file');input.value='';input.onchange=()=>{const file=input.files&&input.files[0];if(!file)return;const mime=String(file.type||'').toLowerCase();if(!['video/mp4','video/webm','video/quicktime'].includes(mime)){toast('動画はMP4・WebM・MOVに対応しています');return}if(file.size>100*1024*1024){toast('動画は100MB以下にしてください');return}setVideoFile(file)};input.click()};
 pb.onclick=async()=>{
   const text=ta.value.trim(),image=pimg,videoFile=pvideoFile;if(!text&&!image&&!videoFile)return;
   pb.disabled=true;pb.textContent=videoFile?'動画をアップロード中…':'投稿中…';pb.setAttribute('aria-busy','true');
   ta.disabled=true;$('#imgbtn').disabled=true;$('#videobtn').disabled=true;
   try{
-    let media=[];if(videoFile){const uploaded=await API.uploadVideo(videoFile);media=[uploaded];pb.textContent='投稿を保存中…'}
+    let media=[];if(videoFile){const uploaded=await API.uploadVideo(videoFile,percent=>{pb.textContent='動画をアップロード中… '+percent+'%'});media=[uploaded];pb.textContent='投稿を保存中…'}
     const created=await API.createPost({text,img:image,media});
     ta.value='';setImg('');clearVideoAttachment(false);renderComposerVideoPreview();toast('投稿しました');closeComposerModal();
     if(created&&created.id)insertRealtimePost(created);else await loadFeed();
@@ -6259,8 +6317,9 @@ $('#cimg').onclick=()=>{
     try{
       for(const file of files){
         const mime=String(file.type||'').toLowerCase();
-        if(!file.size||file.size>50*1024*1024)throw new Error('添付ファイルは1件50MB以下にしてください');
+        if(!file.size)throw new Error('添付ファイルの容量を確認できません');
         if(mime.startsWith('video/')){
+          if(file.size>100*1024*1024)throw new Error('動画は1件100MB以下にしてください');
           const uploaded=await API.uploadVideo(file);attachments.push({...uploaded,name:file.name,mime});
         }else if(mime.startsWith('image/')){
           if(file.size>20*1024*1024)throw new Error('画像は1件20MB以下にしてください');
@@ -8397,8 +8456,9 @@ $('#chimg').onclick=()=>{
     try{
       for(const file of files){
         const mime=String(file.type||'').toLowerCase();
-        if(!file.size||file.size>50*1024*1024)throw new Error('添付ファイルは1件50MB以下にしてください');
+        if(!file.size)throw new Error('添付ファイルの容量を確認できません');
         if(mime.startsWith('video/')){
+          if(file.size>100*1024*1024)throw new Error('動画は1件100MB以下にしてください');
           const uploaded=await API.uploadVideo(file);
           attachments.push({...uploaded,name:file.name,mime});
         }else{

@@ -1425,10 +1425,33 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-go]');if(!
 const mobileSearchOpen=$('#mobile-search-open');
 if(mobileSearchOpen)mobileSearchOpen.onclick=()=>openKuroSearch();
 let badgePromise=null,badgeUpdatedAt=0,badgeNotificationCache=[],badgeConversationCache=[],badgeDataReady=false;
+function syncKuroPwaBadge(count){
+  const value=Math.max(0,Math.min(999999,Math.floor(Number(count)||0)));
+  try{
+    if(typeof navigator.setAppBadge==='function'){
+      Promise.resolve(navigator.setAppBadge(value)).catch(()=>{});
+    }else if(value===0&&typeof navigator.clearAppBadge==='function'){
+      Promise.resolve(navigator.clearAppBadge()).catch(()=>{});
+    }
+  }catch(_){}
+  try{
+    if(!('serviceWorker' in navigator))return;
+    const message={type:'KURO_SYNC_APP_BADGE',count:value};
+    const controller=navigator.serviceWorker.controller;
+    if(controller){controller.postMessage(message);return;}
+    navigator.serviceWorker.ready.then(registration=>{
+      const worker=registration.active||registration.waiting;
+      if(worker)worker.postMessage(message);
+    }).catch(()=>{});
+  }catch(_){}
+}
 function updateLocalBadges(){
   if(!badgeDataReady)return;
-  setBadge('#navchat',badgeConversationCache.reduce((total,item)=>total+(!item.muted?(Number(item.unread)||0):0),0));
-  setBadge('#navnotif',badgeNotificationCache.filter(item=>!item.read).length);
+  const unreadChats=badgeConversationCache.reduce((total,item)=>total+(!item.muted?(Number(item.unread)||0):0),0);
+  const unreadNotifications=badgeNotificationCache.filter(item=>!item.read).length;
+  setBadge('#navchat',unreadChats);
+  setBadge('#navnotif',unreadNotifications);
+  syncKuroPwaBadge(unreadChats+unreadNotifications);
 }
 async function badges(force=false){
   if(badgePromise)return badgePromise;

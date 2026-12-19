@@ -36,9 +36,17 @@ test("report entry points are wired into post, story, chat and community feature
   assert.match(read("./assets/js/features/community.js"), /KuroSNSReportContent\('community_message'/);
 });
 
-test("admin report centre checks the server-verified super-admin profile", () => {
+test("report admin permission uses its own Worker allowlist, not the retired global admin", () => {
+  const worker = read("./kuro-sns-worker.js");
+  assert.match(worker, /function isReportAdmin\(u,env\)/);
+  assert.match(worker, /REPORT_ADMIN_HANDLES/);
+  assert.match(worker, /reportAdmin:isReportAdmin\(u,env\)/);
+  assert.doesNotMatch(worker, /SUPER_ADMIN_HANDLES=new Set\(\["ryooooooooyaaaaaaaa"\]\)/);
+});
+test("admin report centre checks the server-verified report-admin flag", () => {
   const admin = read("./admin/reports/index.html");
   assert.match(admin, /meta name="robots" content="noindex,nofollow"/);
-  assert.match(admin, /me\.superAdmin!==true/);
-  assert.match(admin, /reports\/.*PATCH|PATCH/);
+  assert.match(admin, /me\.reportAdmin!==true/);
+  assert.match(admin, /PATCH/);
+  assert.match(read("./assets/js/features/settings.js"), /ME&&ME\.reportAdmin===true/);
 });

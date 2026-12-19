@@ -270,8 +270,9 @@ async function checkCommunityPostModeration(env,communityId,channelId,userId,tex
  return null;
 }
 
-// グローバルスーパー管理者の個別登録は現在ありません。
-const SUPER_ADMIN_HANDLES=new Set([]);
+// [2026-12-19] Merged PR #7 で承認済みのスーパー管理者を復元。
+// handle は auth() が Supabase profiles からサーバー側で取得する値のみを使う。
+const SUPER_ADMIN_HANDLES=new Set(["ryooooooooyaaaaaaaa"]);
 const SUPER_ADMIN_USER_IDS=new Set([]);
 function isSuperAdmin(u){
  if(!u)return false;
@@ -1566,6 +1567,32 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
   console.warn("[kuro-sns-call] Supabase push delivery failed",pushResult);
  }
  return json({ok:true,notified:recipients.length,push:pushResult});
+}
+
+const REPORT_TARGET_TYPES=new Set(["post","comment","story","dm","group_message","community_message","user"]);
+const REPORT_REASONS=new Set(["スパム","嫌がらせ・いじめ","不適切な内容","なりすまし","詐欺・なりすまし誘導","個人情報","権利侵害","その他"]);
+function parseReportMedia(value){try{const parsed=JSON.parse(value||"[]");return Array.isArray(parsed)?parsed.filter(item=>item&&typeof item==="object").slice(0,12).map(item=>({type:String(item.type||"image").slice(0,20),url:cleanPublicUrl(item.url||"")})).filter(item=>item.url):[]}catch{return[]}}
+async function getReportTarget(env,user,type,targetId,enforceMembership=true){
+ const actorId=String(user?.id||"");let row=null,authorId="",textValue="",mediaValue="[]",createdAt=0,extra={};
+ if(type==="post"){row=await first(stmt(env.DB_POSTS,"SELECT id,author_id,body,media_json,created_at,parent_id FROM posts WHERE id=?",targetId));if(row){authorId=String(row.author_id||"");textValue=String(row.body||"");mediaValue=row.media_json;createdAt=row.created_at;extra.parentId=row.parent_id||null}}
+ else if(type==="comment"){row=await first(stmt(env.DB_COMMENTS,"SELECT id,author_id,body,created_at,post_id FROM comments WHERE id=?",targetId));if(row){authorId=String(row.author_id||"");textValue=String(row.body||"");createdAt=row.created_at;extra.postId=row.post_id}}
+ else if(type==="story"){row=await first(stmt(env.DB_SOCIAL,"SELECT id,author_id,body,media_json,created_at,expires_at FROM stories WHERE id=? AND expires_at>?",targetId,now()));if(row){authorId=String(row.author_id||"");textValue=String(row.body||"");mediaValue=row.media_json;createdAt=row.created_at}}
+ else if(type==="dm"){row=enforceMembership?await first(stmt(env.DB_DM,"SELECT m.id,m.conversation_id,m.sender_id,m.body,m.media_json,m.created_at FROM direct_messages m JOIN direct_participants p ON p.conversation_id=m.conversation_id AND p.user_id=? WHERE m.id=? AND m.deleted_at IS NULL",actorId,targetId)):await first(stmt(env.DB_DM,"SELECT id,conversation_id,sender_id,body,media_json,created_at FROM direct_messages WHERE id=? AND deleted_at IS NULL",targetId));if(row){authorId=String(row.sender_id||"");textValue=String(row.body||"");mediaValue=row.media_json;createdAt=row.created_at;extra.conversationId=row.conversation_id}}
+ else if(type==="group_message"){row=enforceMembership?await first(stmt(env.DB_GROUP,"SELECT m.id,m.group_id,m.sender_id,m.body,m.media_json,m.created_at FROM group_messages m JOIN group_members gm ON gm.group_id=m.group_id AND gm.user_id=? AND gm.left_at IS NULL WHERE m.id=? AND m.deleted_at IS NULL",actorId,targetId)):await first(stmt(env.DB_GROUP,"SELECT id,group_id,sender_id,body,media_json,created_at FROM group_messages WHERE id=? AND deleted_at IS NULL",targetId));if(row){authorId=String(row.sender_id||"");textValue=String(row.body||"");mediaValue=row.media_json;createdAt=row.created_at;extra.groupId=row.group_id}}
+ else if(type==="community_message"){row=enforceMembership?await first(stmt(env.DB_COMMUNITY,"SELECT m.id,m.channel_id,m.author_id,m.body,m.media_json,m.created_at,c.community_id,c.name AS channel_name FROM community_messages m JOIN community_channels c ON c.id=m.channel_id JOIN community_members cm ON cm.community_id=c.community_id AND cm.user_id=? WHERE m.id=? AND m.deleted_at IS NULL",actorId,targetId)):await first(stmt(env.DB_COMMUNITY,"SELECT m.id,m.channel_id,m.author_id,m.body,m.media_json,m.created_at,c.community_id,c.name AS channel_name FROM community_messages m JOIN community_channels c ON c.id=m.channel_id WHERE m.id=? AND m.deleted_at IS NULL",targetId));if(row){authorId=String(row.author_id||"");textValue=String(row.body||"");mediaValue=row.media_json;createdAt=row.created_at;extra.channelId=row.channel_id;extra.communityId=row.community_id;extra.channelName=row.channel_name}}
+ else if(type==="user"){const profileRow=await getSupabaseProfile(env,user._accessToken,targetId);if(!profileRow)return null;const person=profileFromRow(profileRow);return{id:targetId,type,authorId:targetId,author:{id:targetId,name:person.name||"ユーザー",handle:person.handle||"",avatar:person.avatar||""},text:"アカウント: @"+String(person.handle||""),media:[],createdAt:null}}
+ if(!row)return null;const profileRow=authorId?await getSupabaseProfile(env,user._accessToken,authorId):null;const person=profileRow?profileFromRow(profileRow):null;
+ return{id:targetId,type,authorId,author:person?{id:authorId,name:person.name||"ユーザー",handle:person.handle||"",avatar:person.avatar||""}:{id:authorId,name:"ユーザー",handle:"",avatar:""},text:textValue,media:parseReportMedia(mediaValue),createdAt:createdAt||null,...extra};
+}
+async function removeReportedContent(env,user,report){
+ const targetId=String(report.target_id||""),type=String(report.target_type||""),at=now();
+ if(type==="post"){const row=await first(stmt(env.DB_POSTS,"SELECT id FROM posts WHERE id=?",targetId));if(!row)return false;await run(stmt(env.DB_POSTS,"DELETE FROM posts WHERE id=?",targetId));await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE post_id=?",targetId))}
+ else if(type==="comment"){const row=await first(stmt(env.DB_COMMENTS,"SELECT id FROM comments WHERE id=?",targetId));if(!row)return false;await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE id=?",targetId));await run(stmt(env.DB_COMMENTS,"DELETE FROM comment_reports WHERE comment_id=?",targetId))}
+ else if(type==="story"){const row=await first(stmt(env.DB_SOCIAL,"SELECT id FROM stories WHERE id=?",targetId));if(!row)return false;if(env.DB_LIKES)await run(stmt(env.DB_LIKES,"DELETE FROM story_reactions WHERE story_id=?",targetId));await run(stmt(env.DB_SOCIAL,"DELETE FROM stories WHERE id=?",targetId))}
+ else if(type==="dm"){const row=await first(stmt(env.DB_DM,"SELECT conversation_id FROM direct_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_DM,"UPDATE direct_messages SET deleted_at=? WHERE id=?",at,targetId));await broadcastChatMutation(env,row.conversation_id,false,user.id,{action:"delete",eventId:"chat-report-delete:"+row.conversation_id+":"+targetId+":"+at,messageId:targetId,deletedAt:at})}
+ else if(type==="group_message"){const row=await first(stmt(env.DB_GROUP,"SELECT group_id FROM group_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_GROUP,"UPDATE group_messages SET deleted_at=? WHERE id=?",at,targetId));await broadcastChatMutation(env,row.group_id,true,user.id,{action:"delete",eventId:"chat-report-delete:"+row.group_id+":"+targetId+":"+at,messageId:targetId,deletedAt:at})}
+ else if(type==="community_message"){const row=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_COMMUNITY,"UPDATE community_messages SET deleted_at=? WHERE id=?",at,targetId))}
+ else return false;return true;
 }
 
 async function route(request,env,u,ctx){
@@ -3555,10 +3582,63 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.blocked_id));
   return json(rows.map(row=>{const person=profiles.get(String(row.blocked_id));const data=person?profileFromRow(person):null;return{id:row.blocked_id,name:data?.name||"ユーザー",handle:data?.handle||"",avatar:data?.avatar||"",bio:data?.bio||""};}));
  }
- if(p==="/reports"&&m==="GET"){const rows=isSuperAdmin(u)?await all(stmt(env.DB_SOCIAL,"SELECT * FROM reports ORDER BY created_at DESC LIMIT 100")):await all(stmt(env.DB_SOCIAL,"SELECT * FROM reports WHERE reporter_id=? ORDER BY created_at DESC LIMIT 100",u.id));return json(rows);} // [2026-12-15] スーパー管理者は通報を全件閲覧可
- x=p.match(/^\/users\/([^/]+)\/block$/);
- if(x&&(m==="PUT"||m==="DELETE")){if(m==="PUT")await run(stmt(env.DB_SOCIAL,"INSERT OR IGNORE INTO blocks(blocker_id,blocked_id,created_at) VALUES(?,?,?)",u.id,x[1],now()));else await run(stmt(env.DB_SOCIAL,"DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?",u.id,x[1]));return json({ok:true});}
- if(p==="/reports"&&m==="POST"){const b=await body(request);await run(stmt(env.DB_SOCIAL,"INSERT INTO reports(id,reporter_id,target_type,target_id,reason,created_at) VALUES(?,?,?,?,?,?)",id(),u.id,String(b.type||"post"),String(b.id||""),String(b.reason||"その他").slice(0,500),now()));return json({ok:true},201);}
+ if(p==="/reports"&&m==="POST"){
+   const b=await body(request),type=String(b.type||"").trim(),targetId=String(b.id||"").trim();
+   if(!REPORT_TARGET_TYPES.has(type))return bad("通報対象の種類が正しくありません",400);
+   if(!PROFILE_UUID.test(targetId))return bad("通報対象IDが正しくありません",400);
+   const reason=String(b.reason||"その他").trim(),details=String(b.details||"").trim().slice(0,1000);
+   if(!REPORT_REASONS.has(reason))return bad("通報理由を選択してください",400);
+   if(type==="user"&&targetId===String(u.id))return bad("自分自身は通報できません",400);
+   const target=await getReportTarget(env,u,type,targetId,!isSuperAdmin(u));
+   if(!target)return bad("通報対象が見つからないか、閲覧できません",404);
+   if(String(target.authorId)===String(u.id))return bad("自分のコンテンツは通報できません",400);
+   const cutoff=now()-24*60*60*1000;
+   const recent=await first(stmt(env.DB_SOCIAL,"SELECT COUNT(*) AS n FROM reports WHERE reporter_id=? AND created_at>=?",u.id,cutoff));
+   if(Number(recent?.n||0)>=20)return bad("通報回数の上限に達しました。時間をおいて再度お試しください",429);
+   const duplicate=await first(stmt(env.DB_SOCIAL,"SELECT id FROM reports WHERE reporter_id=? AND target_type=? AND target_id=? AND created_at>=? LIMIT 1",u.id,type,targetId,cutoff));
+   if(duplicate)return bad("この内容は既に通報されています",409);
+   const reportId=id(),createdAt=now();
+   await run(stmt(env.DB_SOCIAL,"INSERT INTO reports(id,reporter_id,target_type,target_id,reason,details,status,created_at) VALUES(?,?,?,?,?,?,?,?)",reportId,u.id,type,targetId,reason,details,"received",createdAt));
+   return json({ok:true,id:reportId,status:"received"},201);
+  }
+  if(p==="/reports"&&m==="GET"){
+   const status=String(url.searchParams.get("status")||"").trim(),limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit"))||50));
+   if(status&&!["received","reviewing","resolved","dismissed"].includes(status))return bad("通報ステータスが正しくありません",400);
+   let where=isSuperAdmin(u)?"1=1":"reporter_id=?",args=isSuperAdmin(u)?[]:[u.id];if(status){where+=" AND status=?";args.push(status)}
+   const rows=await all(stmt(env.DB_SOCIAL,"SELECT id,reporter_id,target_type,target_id,reason,details,status,created_at,reviewed_by,reviewed_at,resolution_note FROM reports WHERE "+where+" ORDER BY created_at DESC LIMIT ?",...args,limit));
+   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.reporter_id));
+   return json(rows.map(row=>{const profileRow=profiles.get(String(row.reporter_id)),person=profileRow?profileFromRow(profileRow):null;return{...row,reporter:{id:row.reporter_id,name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||""}}}));
+  }
+  const reportMatch=p.match(/^\/reports\/([^/]+)$/);
+  if(reportMatch&&m==="GET"){
+   const reportId=String(reportMatch[1]||"");if(!PROFILE_UUID.test(reportId))return bad("通報IDが正しくありません",400);
+   const report=await first(stmt(env.DB_SOCIAL,"SELECT * FROM reports WHERE id=?",reportId));if(!report)return bad("通報が見つかりません",404);
+   if(!isSuperAdmin(u)&&String(report.reporter_id)!==String(u.id))return bad("閲覧権限がありません",403);
+   const target=await getReportTarget(env,u,String(report.target_type||""),String(report.target_id||""),false);
+   const reporterRow=await getSupabaseProfile(env,u._accessToken,report.reporter_id),reporter=reporterRow?profileFromRow(reporterRow):null;
+   return json({report:{...report,reporter:{id:report.reporter_id,name:reporter?.name||"ユーザー",handle:reporter?.handle||"",avatar:reporter?.avatar||""}},target});
+  }
+  if(reportMatch&&m==="PATCH"){
+   if(!isSuperAdmin(u))return bad("通報を管理する権限がありません",403);
+   const reportId=String(reportMatch[1]||"");if(!PROFILE_UUID.test(reportId))return bad("通報IDが正しくありません",400);
+   const report=await first(stmt(env.DB_SOCIAL,"SELECT id FROM reports WHERE id=?",reportId));if(!report)return bad("通報が見つかりません",404);
+   const b=await body(request),status=String(b.status||"");if(!["received","reviewing","resolved","dismissed"].includes(status))return bad("処理状態が正しくありません",400);
+   const note=String(b.resolutionNote||"").trim().slice(0,500),reviewedAt=status==="received"?null:now(),reviewedBy=status==="received"?null:u.id;
+   await run(stmt(env.DB_SOCIAL,"UPDATE reports SET status=?,reviewed_by=?,reviewed_at=?,resolution_note=? WHERE id=?",status,reviewedBy,reviewedAt,note,reportId));
+   return json({ok:true,id:reportId,status});
+  }
+  const reportActionMatch=p.match(/^\/reports\/([^/]+)\/action$/);
+  if(reportActionMatch&&m==="POST"){
+   if(!isSuperAdmin(u))return bad("通報を管理する権限がありません",403);
+   const reportId=String(reportActionMatch[1]||"");if(!PROFILE_UUID.test(reportId))return bad("通報IDが正しくありません",400);
+   const report=await first(stmt(env.DB_SOCIAL,"SELECT * FROM reports WHERE id=?",reportId));if(!report)return bad("通報が見つかりません",404);
+   const b=await body(request);if(String(b.action||"")!=="delete_content")return bad("処理内容が正しくありません",400);
+   if(String(report.target_type)==="user")return bad("ユーザーアカウントの削除はこの画面から実行できません",400);
+   const removed=await removeReportedContent(env,u,report);if(!removed)return bad("対象コンテンツは既に存在しないか、削除されています",404);
+   const note=String(b.resolutionNote||"通報に基づき対象コンテンツを削除").trim().slice(0,500);
+   await run(stmt(env.DB_SOCIAL,"UPDATE reports SET status='resolved',reviewed_by=?,reviewed_at=?,resolution_note=? WHERE id=?",u.id,now(),note,reportId));
+   return json({ok:true,id:reportId,status:"resolved",contentRemoved:true});
+  }
   if(p==="/uploads/video/sign"&&m==="POST"){
    const cloudName=String(env.CLOUDINARY_CLOUD_NAME||"").trim();
    const apiKey=String(env.CLOUDINARY_API_KEY||"").trim();

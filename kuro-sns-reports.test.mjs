@@ -14,7 +14,9 @@ test("report submission supports approved target types and validates the target"
 
 test("report status and content-removal endpoints enforce server-side admin checks", () => {
   const worker = read("./kuro-sns-worker.js");
-  assert.match(worker, /hasReportModerationAccess\(u,env\)/);\n  assert.match(worker, /通報を管理する権限がありません/);\n  assert.match(worker, /functions\\/v1\\/admin-console/);
+  assert.match(worker, /hasReportModerationAccess\(u,env\)/);
+  assert.match(worker, /通報を管理する権限がありません/);
+  assert.match(worker, /functions\/v1\/admin-console/);
   assert.match(worker, /UPDATE reports SET status=\?,reviewed_by=\?,reviewed_at=\?,resolution_note=\?/);
   assert.match(worker, /removeReportedContent\(env,u,report\)/);
 });
@@ -38,13 +40,14 @@ test("report entry points are wired into post, story, chat and community feature
 
 test("report moderation uses the canonical KUROLAB admin role, not a separate Worker allowlist", () => {
   const worker = read("./kuro-sns-worker.js");
-  const accessCheck = worker.match(/async function hasReportModerationAccess\(u,env\)[\\s\\S]*?\\n}/)?.[0] || "";
-  assert.match(accessCheck, /functions\\/v1\\/admin-console/);
+  const accessCheck = worker.match(/async function hasReportModerationAccess\(u,env\)[\s\S]*?\n}/)?.[0] || "";
+  assert.match(accessCheck, /functions\/v1\/admin-console/);
   assert.match(accessCheck, /action:"check_admin_access"/);
   assert.match(accessCheck, /"moderator","admin","owner"/);
   assert.doesNotMatch(accessCheck, /REPORT_ADMIN_HANDLES|REPORT_ADMIN_USER_IDS/);
 });
+
 test("standalone KURO SNS report admin page is removed in favour of Kuroadmin", () => {
   assert.equal(fs.existsSync(new URL("./admin/reports/index.html", import.meta.url)), false);
-  assert.doesNotMatch(read("./assets/js/features/settings.js"), /admin\\/reports/);
+  assert.doesNotMatch(read("./assets/js/features/settings.js"), /admin\/reports/);
 });

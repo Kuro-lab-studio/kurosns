@@ -650,7 +650,7 @@ export async function toggleChatMessageReaction(message,conversationId,emoji){
   updateChatMessageCache(conversationId,String(message.id),message);
   renderChatMessageUpdate(conversationId,message.id,message);
   try{
-    await API.reactMessage(conversationId,message.id,emoji);
+    await API.reactMessage(conversationId,message.id,emoji,!already);
     return true;
   }catch(error){
     message.reactions=previous;

@@ -1,5 +1,6 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
 const now=()=>Date.now(), id=()=>crypto.randomUUID();
+const STORY_LIFETIME_MS=24*60*60*1000;
 const STICKER_ASSET_PREFIX="https://cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/";
 const STICKER_CLOUDINARY_ORIGIN="https://res.cloudinary.com";
 const STICKER_CLOUDINARY_PATH_PREFIX="/obh7ipic/image/upload/";
@@ -593,6 +594,28 @@ async function cleanupOldMessageRows(env,db,table,retentionCutoff,deletedCutoff,
  await deleteRetentionRows(db,table,"id",ids);
  return ids.length;
 }
+async function cleanupExpiredStories(env,currentTime,limit=500){
+ const db=env.DB_SOCIAL;
+ if(!db)return 0;
+ const cutoff=currentTime-STORY_LIFETIME_MS;
+ const expired=await all(stmt(db,
+  "SELECT id,media_json,created_at FROM stories WHERE created_at<=? OR (expires_at IS NOT NULL AND expires_at<=?) ORDER BY created_at ASC LIMIT ?",
+  cutoff,currentTime,Math.max(1,Math.min(1000,Number(limit)||500))
+ ));
+ if(!expired.length)return 0;
+ for(const story of expired){
+  await enqueueCloudinaryMediaValue(env,story.media_json,Number(story.created_at||0)+CLOUDINARY_MEDIA_RETENTION_MS,"story");
+ }
+ for(let offset=0;offset<expired.length;offset+=80){
+  const ids=expired.slice(offset,offset+80).map(row=>String(row.id||"")).filter(Boolean);
+  if(!ids.length)continue;
+  if(env.DB_LIKES)await deleteRetentionRows(env.DB_LIKES,"story_reactions","story_id",ids);
+  await deleteRetentionRows(db,"story_views","story_id",ids);
+  await deleteRetentionRows(db,"stories","id",ids);
+ }
+ return expired.length;
+}
+
 async function cleanupRetentionData(env,currentTime){
  const changeCutoff=currentTime-RETENTION_CHAT_DAYS*RETENTION_DAY_MS;
  let chatChanges=0;
@@ -1832,8 +1855,8 @@ async function route(request,env,u,ctx){
   return json({ok:true});
  }
  if(p==="/stories"&&m==="GET"){
-  const storyCutoff=now()-30*86400000;
-   const rows=await all(stmt(env.DB_SOCIAL,"SELECT * FROM stories WHERE created_at>? ORDER BY created_at DESC LIMIT 100",storyCutoff));
+  const storyNow=now(),storyCutoff=storyNow-STORY_LIFETIME_MS;
+  const rows=await all(stmt(env.DB_SOCIAL,"SELECT * FROM stories WHERE created_at>? AND (expires_at IS NULL OR expires_at>?) ORDER BY created_at DESC LIMIT 100",storyCutoff,storyNow));
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.author_id));
   const storyIds=rows.map(row=>String(row.id)).filter(Boolean);
   const reactionRows=storyIds.length
@@ -1849,13 +1872,15 @@ async function route(request,env,u,ctx){
   }
   return json({items:rows.map(row=>{
    const extra=JSON.parse(row.payload||"{}"),person=profiles.get(String(row.author_id)),author=person?profileFromRow(person):null;
-   return{...extra,id:row.id,uid:row.author_id,name:author?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:author?.handle||(row.author_id===u.id?u.handle:""),avatar:author?.avatar||(row.author_id===u.id?u.avatar:""),bio:author?.bio||"",text:row.body,img:JSON.parse(row.media_json||"[]")[0]||"",ts:Number(row.created_at)||0,expiresAt:Number(row.expires_at)||0,mine:row.author_id===u.id,reactions:reactionsByStory.get(String(row.id))||{}};
+   const createdAt=Number(row.created_at)||0,expiresAt=Math.min(Number(row.expires_at)||createdAt+STORY_LIFETIME_MS,createdAt+STORY_LIFETIME_MS);
+   return{...extra,id:row.id,uid:row.author_id,name:author?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:author?.handle||(row.author_id===u.id?u.handle:""),avatar:author?.avatar||(row.author_id===u.id?u.avatar:""),bio:author?.bio||"",text:row.body,img:JSON.parse(row.media_json||"[]")[0]||"",ts:createdAt,expiresAt,mine:row.author_id===u.id,reactions:reactionsByStory.get(String(row.id))||{}};
   })});
  }
- if(p==="/stories"&&m==="POST"){const b=await body(request),sid=id(),ts=now();await run(stmt(env.DB_SOCIAL,"INSERT INTO stories(id,author_id,body,media_json,expires_at,created_at,payload) VALUES(?,?,?,?,?,?,?)",sid,u.id,String(b.text||"").slice(0,2000),JSON.stringify(b.img?[b.img]:[]),ts+30*86400000,ts,"{}"));return json({id:sid,uid:u.id,text:b.text||"",img:b.img||"",ts,expiresAt:ts+30*86400000,mine:true},201);}
+ if(p==="/stories"&&m==="POST"){const b=await body(request),sid=id(),ts=now(),expiresAt=ts+STORY_LIFETIME_MS;await run(stmt(env.DB_SOCIAL,"INSERT INTO stories(id,author_id,body,media_json,expires_at,created_at,payload) VALUES(?,?,?,?,?,?,?)",sid,u.id,String(b.text||"").slice(0,2000),JSON.stringify(b.img?[b.img]:[]),expiresAt,ts,"{}"));return json({id:sid,uid:u.id,text:b.text||"",img:b.img||"",ts,expiresAt,mine:true},201);}
  x=p.match(/^\/stories\/([^/]+)$/);
  if(x&&m==="DELETE"){
-  const story=await first(stmt(env.DB_SOCIAL,"SELECT author_id FROM stories WHERE id=?",x[1]));
+  const storyNow=now(),storyCutoff=storyNow-STORY_LIFETIME_MS;
+  const story=await first(stmt(env.DB_SOCIAL,"SELECT author_id FROM stories WHERE id=? AND created_at>? AND (expires_at IS NULL OR expires_at>?)",x[1],storyCutoff,storyNow));
   if(!story)return bad("ストーリーが見つかりません",404);
   if(story.author_id!==u.id&&!isSuperAdmin(u))return bad("削除権限がありません",403); // [2026-12-15] スーパー管理者も可
   await run(stmt(env.DB_LIKES,"DELETE FROM story_reactions WHERE story_id=?",x[1]));
@@ -1867,8 +1892,8 @@ async function route(request,env,u,ctx){
   const b=await body(request),emoji=String(b.emoji||"❤️");
   const choices=new Set(["❤️","😂","😮","🔥","👏"]);
   if(!choices.has(emoji))return bad("このリアクションは利用できません",400);
-  const storyCutoff=now()-30*86400000;
-   const story=await first(stmt(env.DB_SOCIAL,"SELECT author_id FROM stories WHERE id=? AND created_at>?",x[1],storyCutoff));
+  const storyNow=now(),storyCutoff=storyNow-STORY_LIFETIME_MS;
+  const story=await first(stmt(env.DB_SOCIAL,"SELECT author_id FROM stories WHERE id=? AND created_at>? AND (expires_at IS NULL OR expires_at>?)",x[1],storyCutoff,storyNow));
   if(!story)return bad("ストーリーが見つかりません",404);
   if(String(story.author_id)===String(u.id))return bad("自分のストーリーにはリアクションできません",403);
   const existing=await first(stmt(env.DB_LIKES,"SELECT reaction FROM story_reactions WHERE user_id=? AND story_id=?",u.id,x[1]));
@@ -3991,17 +4016,13 @@ export default {async fetch(request,env,ctx){
  },
  async scheduled(controller,env){
   const currentTime=Date.now();
+  if(String(controller?.cron||"")==="*/15 * * * *"){
+   const removed=await cleanupExpiredStories(env,currentTime,500);
+   if(removed)console.info("[kuro-sns-retention] expired stories removed",removed);
+   return;
+  }
   if(env.DB_SOCIAL){
-   const storyCutoff=currentTime-30*86400000;
-   const expiredStories=await all(stmt(env.DB_SOCIAL,"SELECT id,media_json,created_at FROM stories WHERE created_at<=? ORDER BY created_at ASC LIMIT 500",storyCutoff));
-   for(const story of expiredStories)await enqueueCloudinaryMediaValue(env,story.media_json,Number(story.created_at||0)+CLOUDINARY_MEDIA_RETENTION_MS,"story");
-   for(let offset=0;offset<expiredStories.length;offset+=80){
-    const ids=expiredStories.slice(offset,offset+80).map(row=>String(row.id)).filter(Boolean);
-    if(!ids.length)continue;
-    await deleteRetentionRows(env.DB_LIKES,"story_reactions","story_id",ids);
-    await deleteRetentionRows(env.DB_SOCIAL,"story_views","story_id",ids);
-    await deleteRetentionRows(env.DB_SOCIAL,"stories","id",ids);
-   }
+   await cleanupExpiredStories(env,currentTime,500);
    const notificationCutoff=currentTime-30*86400000;
    await run(stmt(env.DB_SOCIAL,"DELETE FROM notifications WHERE created_at<?",notificationCutoff));
   }

@@ -116,7 +116,7 @@ test("signed KUROADMIN request reads live SNS statistics and Supabase follow cou
     group_messages_sent: 5,
     groups_joined: 3,
     direct_conversations: 4,
-    source: "kurosns-live-d1"
+    source: "kurosns-live-d1+supabase"
   });
 
   const dmQuery = env.DB_DM.calls.find(call => call.sql.includes("FROM direct_messages"));

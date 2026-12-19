@@ -873,7 +873,7 @@ const RemoteAPI={
   search:(query,type)=>R('GET','/search?'+new URLSearchParams({q:String(query||''),type:String(type||'posts')}).toString()),
   searchConversationMessages:(id,q,isGroup=false)=>R('GET',(isGroup?'/groups/':'/conversations/')+encodeURIComponent(id)+'/search?q='+encodeURIComponent(q)),
   leaveGroupConv:id=>R('DELETE','/groups/'+id),
-  messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),messagesAfter:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),
+  messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),messagesAfter:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),messageChanges:(i,cursor)=>R('GET','/conversations/'+encodeURIComponent(i)+'/changes?'+new URLSearchParams({limit:100,...(cursor||{})}).toString()),
   groupReadUsers:(conversationId,messageId)=>R('GET','/conversations/'+encodeURIComponent(conversationId)+'/messages/'+encodeURIComponent(messageId)+'/readers'),
   setConvMuted:(id,muted,isGroup=false)=>isGroup?R('PATCH','/groups/'+id+'/settings',{muted:!!muted}):Promise.resolve((()=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return true})()),
   notifs:()=>R('GET','/notifications?limit=20').then(response=>Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[])),notifsPage:cursor=>R('GET','/notifications?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),notifsAfter:cursor=>R('GET','/notifications?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),readNotif:async id=>{
@@ -1509,12 +1509,48 @@ async function syncNewFeedPosts(){
   });
   return true;
 }
+const chatMutationSyncInFlight=new Map();
+async function syncChatMutationChanges(conversationId){
+ const id=String(conversationId||"");
+ if(!REMOTE||!id||!conv||String(conv.id)!==id||!$('#view-chat').classList.contains('active')||!$('#view-chat').classList.contains('convopen')||$('#msgsearch').value.trim()||!realtimeConnected())return false;
+ if(chatMutationSyncInFlight.has(id))return chatMutationSyncInFlight.get(id);
+ const task=(async()=>{
+  let cursor=getRealtimeCatchupCursor('chat-changes',id)||{after:"0",afterId:""},pages=0,hasMore=false;
+  while(pages<30&&conv&&String(conv.id)===id&&$('#view-chat').classList.contains('active')){
+   const response=await API.messageChanges(id,cursor);
+   if(!conv||String(conv.id)!==id||!$('#view-chat').classList.contains('active'))break;
+   const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+   items.forEach(event=>applyRealtimeChatMessageUpdate({...event,type:'message_update',conversationId:id}));
+   pages++;
+   const next=response&&!Array.isArray(response)?response.next:null;
+   if(next&&typeof next==='object')cursor=next;
+   else if(items.length){
+    const last=items[items.length-1];
+    cursor={after:String(last.ts||last.created_at||cursor.after||"0"),afterId:String(last.eventId||last.event_id||cursor.afterId||"")};
+   }
+   saveRealtimeCatchupCursor('chat-changes',id,cursor);
+   hasMore=!!(next&&typeof next==='object');
+   if(!hasMore||!items.length)break;
+  }
+  if(hasMore&&pages>=30){
+   window.setTimeout(()=>{
+    if(realtimeConnected()&&document.visibilityState!=='hidden'&&conv&&String(conv.id)===id&&$('#view-chat').classList.contains('active')){
+     syncChatMutationChanges(id).catch(error=>console.warn('KURO chat mutation catch-up continuation failed:',error));
+    }
+   },400);
+  }
+  return{pages,hasMore};
+ })();
+ chatMutationSyncInFlight.set(id,task);
+ try{return await task}finally{if(chatMutationSyncInFlight.get(id)===task)chatMutationSyncInFlight.delete(id)}
+}
+window.KuroSNSSyncChatChanges=conversationId=>syncChatMutationChanges(conversationId);
 async function syncNewChatMessages(){
   const conversationId=conv&&String(conv.id||'');
   if(!REMOTE||!conversationId||!$('#view-chat').classList.contains('active')||!$('#view-chat').classList.contains('convopen')||$('#msgsearch').value.trim())return false;
   const group=!!conv.group;
   const cursor=getRealtimeCatchupCursor('chat',conversationId)||(String(lastChatMessageKey||'')===conversationId?latestEventCursor(chatMessagesCache):null);
-  if(!cursor){await loadMsgs({silent:true,preserveScroll:true});return true}
+  if(!cursor){await loadMsgs({silent:true,preserveScroll:true});await syncChatMutationChanges(conversationId);return true}
   let nextCursor=cursor,totalPages=0,hasMore=false,stopped=false;
   while(nextCursor&&totalPages<30&&conv&&String(conv.id)===conversationId&&$('#view-chat').classList.contains('active')){
    const batch=await runRealtimeCatchupBatch({
@@ -1533,6 +1569,7 @@ async function syncNewChatMessages(){
    if(batch.stopped){stopped=true;break}
    if(!hasMore||!batch.pages)break;
   }
+  await syncChatMutationChanges(conversationId);
   if(totalPages)scheduleChatReadStateRefresh(conversationId);
   // Continue in bounded batches; this avoids both an endless request loop and a 3-page sync ceiling.
   if(hasMore&&nextCursor&&!stopped){

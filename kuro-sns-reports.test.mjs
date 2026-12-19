@@ -53,6 +53,8 @@ test("moderation deletion requires a reason and persists one author notice", () 
   const mobileNotifications = read("./mobile/assets/js/features/notifications.js");
   assert.match(worker, /MODERATION_DELETE_REASON_LABELS/);
   assert.match(worker, /removalReasonCode/);
+  assert.match(worker, /legacyResolutionNote/);
+  assert.match(worker, /通報内容の確認と運営による審査の結果、削除が必要と判断されました/);
   assert.match(worker, /moderation_notification_outbox/);
   assert.match(worker, /INSERT OR IGNORE INTO notifications/);
   assert.match(worker, /moderation-delete:/);

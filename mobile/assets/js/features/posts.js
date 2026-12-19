@@ -235,7 +235,7 @@ export function openInlineThread(id,article){
     event.preventDefault();const text=input.value.trim();if(!text||send.disabled)return;
     const parent=input.dataset.parentPostId||String(id);send.disabled=true;
     try{
-      const created=await API.createPost({text,parent});if(REMOTE&&created&&created.id&&UUID_RE.test(String(created.id))){void sendKuroPushEvent({replyId:String(created.id)}).catch(error=>console.warn('KURO reply push skipped:',error))}input.value='';delete input.dataset.parentPostId;input.placeholder='返信を投稿';
+      const created=await API.createPost({text,parent});input.value='';delete input.dataset.parentPostId;input.placeholder='返信を投稿';
       await loadInlineThread(id,panel);
       const count=article.querySelector('.actions .act[aria-label="返信"] .cnt');
       if(count)count.textContent=String((Number(count.textContent)||0)+1);

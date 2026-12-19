@@ -3843,9 +3843,17 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    const b=await body(request);if(String(b.action||"")!=="delete_content")return bad("処理内容が正しくありません",400);
    const targetType=String(report.target_type||"");
    if(targetType==="user")return bad("ユーザーアカウントの削除はこの画面から実行できません",400);
-   const reasonCode=String(b.removalReasonCode||"").trim();
+   const submittedReasonCode=String(b.removalReasonCode||"").trim();
+   const legacyResolutionNote=String(b.resolutionNote||"").trim().slice(0,500);
+   // Older Kuroadmin builds do not send a reason code. Preserve their operator-entered
+   // resolution note as an explicit "other" reason until the new admin UI is deployed.
+   const reasonCode=submittedReasonCode||"other";
    const reasonText=MODERATION_DELETE_REASON_LABELS[reasonCode];
-   const reasonDetail=String(b.removalReasonDetail||"").trim().slice(0,500);
+   const reasonDetail=submittedReasonCode
+    ?String(b.removalReasonDetail||"").trim().slice(0,500)
+    :(legacyResolutionNote&&legacyResolutionNote!=="通報に基づき対象コンテンツを削除"
+      ?legacyResolutionNote
+      :"通報内容の確認と運営による審査の結果、削除が必要と判断されました。");
    if(!reasonText)return bad("削除理由を選択してください",400);
    if(reasonCode==="other"&&!reasonDetail)return bad("「その他」の場合は削除理由の詳細を入力してください",400);
    await ensureModerationNotificationOutboxSchema(env.DB_SOCIAL);

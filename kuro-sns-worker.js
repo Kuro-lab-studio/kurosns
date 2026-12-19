@@ -1372,7 +1372,7 @@ async function notify(env,userId,actorId,kind,text,extra={},ctx=null,actorUser=n
   :{type:"worker_notification",notificationId:notification.id,targetUserId:String(userId),allowedRecipientIds:[String(userId)]};
  const pushTask=actorUser&&actorUser._accessToken
   ?pushSendViaSupabase(env,actorUser,pushEvent)
-  :pushSendToUser(env,userId,{title:"KURO SNS",body:String(text||"新しい通知が届きました").slice(0,160),tag:"kuro-notification-"+notification.id,notificationId:notification.id});
+  :Promise.resolve({ok:false,sent:0,registered:0,skipped:"no_authenticated_push_context"});
  if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(pushTask);
  else await pushTask;
  return options&&options.includeDeliveryState?{notification,deliveryState}:notification;

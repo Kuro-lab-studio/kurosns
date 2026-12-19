@@ -42,22 +42,29 @@ export async function kuroPushAccessToken(){
 export async function kuroPushSubscriptionRequest(method,accessToken,details={}){
   const endpoint=String(details.endpoint||details.subscription&&details.subscription.endpoint||'').trim();
   if(!endpoint)throw new Error('通知登録先が見つかりません。');
-  const url=KURO_PUSH_SUBSCRIPTIONS_ENDPOINT;
+  const url=method==='DELETE'
+    ? KURO_PUSH_SUBSCRIPTIONS_ENDPOINT+'?endpoint=eq.'+encodeURIComponent(endpoint)
+    : KURO_PUSH_SUBSCRIPTIONS_ENDPOINT+'?on_conflict=endpoint';
   const headers={
     'Authorization':'Bearer '+accessToken,
     'Accept':'application/json',
-    'Content-Type':'application/json'
+    'apikey':String(KURO_CONFIG.supabaseAnonKey||'')
   };
   let body;
   if(method==='POST'){
-    if(!details.subscription)throw new Error('通知登録情報が不足しています。');
-    body=JSON.stringify({subscription:{...details.subscription,origin:window.location.origin}});
-  }else if(method==='DELETE'){
-    body=JSON.stringify({endpoint});
-  }else{
+    if(!details.userId||!details.subscription)throw new Error('通知登録情報が不足しています。');
+    headers['Content-Type']='application/json';
+    headers['Prefer']='resolution=merge-duplicates,return=minimal';
+    body=JSON.stringify({
+      user_id:String(details.userId),
+      endpoint,
+      subscription:details.subscription,
+      updated_at:new Date().toISOString()
+    });
+  }else if(method!=='DELETE'){
     throw new Error('通知登録の操作が正しくありません。');
   }
-  const response=await fetch(url,{method,credentials:'same-origin',cache:'no-store',headers,body});
+  const response=await fetch(url,{method,credentials:'omit',cache:'no-store',headers,body});
   const raw=await response.text();
   let data={};try{data=raw?JSON.parse(raw):{}}catch(_){}
   if(!response.ok){
@@ -82,9 +89,14 @@ export async function sendKuroPushEvent(event){
   const accessToken=await kuroPushAccessToken();
   const payload=event&&typeof event==='object'?{...event}:{};
   if(payload.type==='test')payload.publicKey=payload.publicKey||await kuroPushPublicKey();
-  const response=await fetch(KURO_PUSH_EVENT_ENDPOINT,{
-    method:'POST',credentials:'same-origin',cache:'no-store',
-    headers:{'Authorization':'Bearer '+accessToken,'Content-Type':'application/json','Accept':'application/json'},
+  const response=await fetch(KURO_PUSH_FUNCTION_ENDPOINT,{
+    method:'POST',credentials:'omit',cache:'no-store',
+    headers:{
+      'Authorization':'Bearer '+accessToken,
+      'Content-Type':'application/json',
+      'Accept':'application/json',
+      'apikey':String(KURO_CONFIG.supabaseAnonKey||'')
+    },
     body:JSON.stringify(payload)
   });
   const raw=await response.text();

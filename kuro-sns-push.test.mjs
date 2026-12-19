@@ -188,6 +188,14 @@ test("expired browser subscriptions are pruned after a provider 410 response", a
 test("the Worker notification writer schedules Web Push only after creating the notification row", async () => {
   const source = await (await import("node:fs/promises")).readFile(new URL("./kuro-sns-worker.js", import.meta.url), "utf8");
   const notificationWriter = source.slice(source.indexOf("async function notify("), source.indexOf("async function notifyMentions("));
-  assert.ok(notificationWriter.indexOf("INSERT INTO notifications") < notificationWriter.indexOf("pushSendToUser"));
+  assert.ok(notificationWriter.indexOf("INSERT INTO notifications") < notificationWriter.indexOf("pushSendViaSupabase"));
   assert.match(notificationWriter, /ctx\.waitUntil\(pushTask\)/);
+});
+
+test("the Supabase push bridge verifies Worker notifications and scopes non-caller call-clear authorization", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("./supabase/functions/send-chat-push/index.ts", import.meta.url), "utf8");
+  assert.match(source, /type === "worker_notification"/);
+  assert.match(source, /notificationId, targetUserId/);
+  assert.match(source, /allowNonCallerClear: type === "call_clear"/);
 });

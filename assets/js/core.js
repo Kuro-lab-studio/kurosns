@@ -3671,12 +3671,28 @@ function enter(){
   $('#compose-fab').hidden=false;
   paintMe();
   go('home');
+  const chatParams=new URLSearchParams(window.location.search);
+  const directChatTarget=chatParams.get('chat');
+  if(directChatTarget){
+    chatParams.delete('chat');
+    const query=chatParams.toString();
+    history.replaceState(history.state,'',window.location.pathname+(query?'?'+query:'')+window.location.hash);
+  }
   void window.KuroSNSFeatures.load('home').then(()=>{
     upd();
     window.dispatchEvent(new Event('kuro-sns-ready'));
     startEvents();
     startLiveSync();
   }).catch(error=>console.error('KURO SNS home feature load failed:',error));
+  if(directChatTarget&&REMOTE&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(directChatTarget)&&directChatTarget!==nextOwner){
+    void window.KuroSNSFeatures.load('chat').then(async module=>{
+      go('chat');
+      await module.openDirectChatForUser(directChatTarget);
+    }).catch(error=>{
+      console.error('KURO SNS direct-chat deep link failed:',error);
+      if(typeof toast==='function')toast(error&&error.message||'チャットを開けませんでした。');
+    });
+  }
   void window.KuroSNSFeatures.restorePendingCall();
   void refreshKuroPushStatus();
 }

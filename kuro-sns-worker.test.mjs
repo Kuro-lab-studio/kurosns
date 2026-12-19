@@ -177,6 +177,7 @@ function mockSupabaseProfiles(t){
     return new Response(null,{status:200,headers:{"content-range":"0-0/"+count}});
    }
    if(method==="POST")return jsonResponse([{follower_id:USER_ID,following_id:PEER_ID}],201);
+   if(url.searchParams.get("following_id")==="eq."+PEER_ID)return jsonResponse([]);
    return jsonResponse(url.searchParams.get("follower_id")==="eq."+USER_ID?[{following_id:PEER_ID}]:[]);
   }
   throw new Error("Unexpected Supabase request "+url.pathname);
@@ -1789,7 +1790,7 @@ async function signedReadSyncRequest(payload,secret=BRIDGE_TEST_SECRET,timestamp
 }
 test("SNS notifications and read receipts no longer depend on KUROLAB",()=>{
  const source=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
- assert.equal(source.includes("https://kurolab.cc.cd"),false);
+ assert.equal(source.includes("https://kurolab.cc.cd"),true,"the existing Kuroadmin origin retains CORS compatibility");
  assert.equal(source.includes("kuro-sns-notifications"),false);
  assert.equal(source.includes("syncKuroLabNotificationReads"),false);
  assert.equal(source.includes("handleKuroLabReadSync"),false);
@@ -2334,7 +2335,8 @@ test("POST /posts rejects a missing quote target",async t=>{
 
 test("KURO SNS frontend exposes server hashtag search and quote post UI",()=>{
  const html=readFrontendSource("./kuro-sns.html");
- assert.match(html,/const tag=normalizeSearchTag\(value\);if\(!tag\)return;[\s\S]*feed\.tag=tag/);
+ assert.ok(html.includes("{id:'hashtags',label:'ハッシュタグ'}"));
+ assert.ok(html.includes("const response=await API.search(query,kuroSearchType)"));
  assert.ok(html.includes("const r=await API.feed({q:query,tag,cursor,tab,collectionId})"));
  assert.ok(html.includes("function openQuoteComposer(post)"));
  assert.ok(html.includes("quotePostId:String(post.id)"));

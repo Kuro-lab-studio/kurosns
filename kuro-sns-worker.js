@@ -1784,7 +1784,7 @@ async function route(request,env,u,ctx){
   return json({items,next,...(tab==="following"?{followingIds}:{})});
  }
  if(p==="/posts"&&m==="POST"){
-  const b=await body(request),postId=id(),ts=now(),text=String(b.text||"").slice(0,10000),quotePostId=String(b.quotePostId||"").trim().slice(0,128);
+  const b=await body(request),postId=id(),ts=now(),text=String(b.text||""),quotePostId=String(b.quotePostId||"").trim().slice(0,128); if([...text].length>200)return bad("投稿本文は200文字以内で入力してください",400);
   const submittedMedia=Array.isArray(b.media)?b.media.slice():[];
   if(!submittedMedia.length&&b.img)submittedMedia.push(b.img);
   let media=[];
@@ -1861,7 +1861,7 @@ async function route(request,env,u,ctx){
   });
  }
  if(x&&m==="DELETE"){const r=await first(stmt(env.DB_POSTS,"SELECT author_id FROM posts WHERE id=?",x[1]));if(!r)return bad("投稿が見つかりません",404);if(r.author_id!==u.id&&!isSuperAdmin(u))return bad("削除権限がありません",403);await run(stmt(env.DB_POSTS,"DELETE FROM posts WHERE id=?",x[1]));await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE post_id=?",x[1]));return json({ok:true});}
- if(x&&m==="PATCH"){const b=await body(request),r=await first(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE id=?",x[1]));if(!r)return bad("投稿が見つかりません",404);if(r.author_id!==u.id)return bad("編集権限がありません",403);await run(stmt(env.DB_POSTS,"INSERT INTO post_edits(id,post_id,editor_id,body,edited_at) VALUES(?,?,?,?,?)",id(),x[1],u.id,r.body,now()));await run(stmt(env.DB_POSTS,"UPDATE posts SET body=?,updated_at=? WHERE id=?",String(b.text||"").slice(0,10000),now(),x[1]));return json({ok:true});}
+ if(x&&m==="PATCH"){const b=await body(request),r=await first(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE id=?",x[1]));if(!r)return bad("投稿が見つかりません",404);if(r.author_id!==u.id)return bad("編集権限がありません",403);const nextText=String(b.text||"");if([...nextText].length>200)return bad("投稿本文は200文字以内で入力してください",400);await run(stmt(env.DB_POSTS,"INSERT INTO post_edits(id,post_id,editor_id,body,edited_at) VALUES(?,?,?,?,?)",id(),x[1],u.id,r.body,now()));await run(stmt(env.DB_POSTS,"UPDATE posts SET body=?,updated_at=? WHERE id=?",nextText,now(),x[1]));return json({ok:true});}
  x=p.match(/^\/posts\/([^/]+)\/(like|repost|save)$/);
  if(x&&(m==="PUT"||m==="DELETE")){
   const [postId,kind]=x.slice(1);

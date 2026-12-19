@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import worker, {RealtimeHub,stickerAssetGatewayUrl,cloudinaryMediaFromUrl,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds} from "./kuro-sns-worker.js";
-const FRONTEND_FEATURES = ["home", "posts", "community", "settings", "chat", "notifications", "profile", "calls"];
+const FRONTEND_FEATURES = ["home", "posts", "search", "community", "settings", "chat", "notifications", "profile", "calls"];
 function readFrontendSource(relativeHtmlPath) {
-  const html = fs.readFileSync(new URL(relativeHtmlPath, import.meta.url), "utf8");
-  const assetRoot = relativeHtmlPath.startsWith("mobile/") ? "./mobile/assets/js" : "./assets/js";
+  const normalizedPath = String(relativeHtmlPath).replace(/^\.\//, "");
+  const sourcePath = normalizedPath === "kuro-sns.html" ? "index.html" : normalizedPath;
+  const html = fs.readFileSync(new URL("./" + sourcePath, import.meta.url), "utf8");
+  const assetRoot = sourcePath.startsWith("mobile/") ? "./mobile/assets/js" : "./assets/js";
   const modules = FRONTEND_FEATURES.map(name =>
     fs.readFileSync(new URL(assetRoot + "/features/" + name + ".js", import.meta.url), "utf8")
   );
@@ -169,6 +171,12 @@ function mockSupabaseProfiles(t){
    return jsonResponse(usernameFilter?[]:[peerProfile]);
   }
   if(url.pathname==="/rest/v1/follows"){
+   const method=init.method||"GET";
+   if(method==="HEAD"){
+    const count=url.searchParams.get("select")==="following_id"?4:5;
+    return new Response(null,{status:200,headers:{"content-range":"0-0/"+count}});
+   }
+   if(method==="POST")return jsonResponse([{follower_id:USER_ID,following_id:PEER_ID}],201);
    return jsonResponse(url.searchParams.get("follower_id")==="eq."+USER_ID?[{following_id:PEER_ID}]:[]);
   }
   throw new Error("Unexpected Supabase request "+url.pathname);
@@ -259,7 +267,7 @@ test("POST /uploads uses Cloudinary auto upload and returns video resource metad
  assert.match(cloudinaryCalls[0].url.pathname,/\/test-cloud\/auto\/upload$/);
 });
 
-test("POST /uploads retries with configured unsigned preset when Cloudinary API secret is stale",async t=>{
+test("POST /uploads fails closed when Cloudinary API secret is stale instead of using an unsigned preset",async t=>{
  const originalFetch=globalThis.fetch,cloudinaryCalls=[];
  globalThis.fetch=async(input,init={})=>{
   const url=new URL(typeof input==="string"?input:input.url);
@@ -267,15 +275,10 @@ test("POST /uploads retries with configured unsigned preset when Cloudinary API 
   if(url.pathname==="/rest/v1/profiles")return jsonResponse([profileRow]);
   if(url.hostname==="api.cloudinary.com"){
    cloudinaryCalls.push({url,init});
-   const file=init.body&&init.body.get("file");
-   assert.equal(file.type,"image/png");
-   if(cloudinaryCalls.length===1){
-    assert.ok(init.headers.Authorization);
-    return jsonResponse({error:{message:"api_secret mismatch"}},401);
-   }
-   assert.equal(init.headers?.Authorization,undefined);
-   assert.equal(init.body.get("upload_preset"),"test-preset");
-   return jsonResponse({secure_url:"https://res.cloudinary.com/test/image/upload/photo.png",resource_type:"image",format:"png",bytes:4});
+   assert.equal(init.body.get("file").type,"image/png");
+   assert.ok(init.headers.Authorization);
+   assert.equal(init.body.has("upload_preset"),false);
+   return jsonResponse({error:{message:"api_secret mismatch"}},401);
   }
   throw new Error("Unexpected request "+url.href);
  };
@@ -285,12 +288,13 @@ test("POST /uploads retries with configured unsigned preset when Cloudinary API 
   headers:{authorization:"Bearer verified-access-token","content-type":"image/png"},
   body:new Uint8Array([1,2,3,4])
  }),{SUPABASE_URL,SUPABASE_ANON_KEY,CLOUDINARY_CLOUD_NAME:"test-cloud",CLOUDINARY_API_KEY:"test-key",CLOUDINARY_API_SECRET:"stale-secret",CLOUDINARY_UPLOAD_PRESET:"test-preset"});
- assert.equal(response.status,200);
+ assert.equal(response.status,502);
  const data=await response.json();
- assert.equal(data.resourceType,"image");
- assert.equal(data.url,"https://res.cloudinary.com/test/image/upload/photo.png");
- assert.equal(cloudinaryCalls.length,2);
+ assert.match(data.error,/CloudinaryのAPI Secret/);
+ assert.equal(cloudinaryCalls.length,1);
+ assert.equal(cloudinaryCalls[0].init.body.has("upload_preset"),false);
 });
+
 
 test("POST /conversations resolves peer username using Supabase token and stores no profile",async t=>{
  const calls=mockSupabaseProfiles(t);
@@ -336,7 +340,7 @@ test("realtime DM, group, and community messages include sender names and avatar
  assert.match(source,/function realtimeSenderFields\(user\)/);
  assert.match(source,/senderAvatar:user\.avatar\|\|""/);
  assert.match(source,/senderName:user\.name\|\|"ユーザー"/);
- assert.equal((source.match(/\.\.\.realtimeSenderFields\(u\)/g)||[]).length,5);
+ assert.equal((source.match(/\.\.\.realtimeSenderFields\(u\)/g)||[]).length,7);
  assert.match(source,/media,ts,\.\.\.realtimeSenderFields\(u\),replyTo:b\.replyTo/);
  assert.match(source,/media,ts,\.\.\.realtimeSenderFields\(u\),replyTo:replyInfo/);
  assert.match(source,/text:"【投票】"\+question,ts,\.\.\.realtimeSenderFields\(u\)/);
@@ -1532,7 +1536,7 @@ test("inline reply composer preserves typed text when submission fails",()=>{
 test("post replies expand inline inside the same post card with compact nested replies",()=>{
  const html=readFrontendSource("./kuro-sns.html");
  assert.ok(html.includes("function openInlineThread(id,article)"));
- assert.ok(html.includes("async function loadInlineThread(id,panel)"));
+ assert.match(html,/export async function loadInlineThread\(id,panel,options=\{\}\)/);
  assert.ok(html.includes("async function renderReplyBranches("));
  assert.ok(html.includes("function postEl(p,full)"));
  assert.ok(html.includes("inline-thread"));
@@ -1869,6 +1873,28 @@ test("call push recipient resolution rejects a user who did not initiate the cal
  assert.equal(response.status,403);
 });
 
+test("call clear may resolve recipients for a non-caller conversation participant",async t=>{
+ mockSupabase(t);
+ const callId="11111111-1111-4111-8111-111111111113";
+ const conversationId="11111111-1111-4111-8111-111111111112";
+ const dmDb=new FakeD1({
+  firstValue:sql=>sql.includes("SELECT payload FROM direct_messages")
+   ?{payload:JSON.stringify({callHistory:{callId,callerId:PEER_ID,status:"ended"}})}
+   :null,
+  allRows:sql=>sql.includes("SELECT user_id FROM direct_participants")
+   ?[{user_id:USER_ID},{user_id:PEER_ID}]
+   :[]
+ });
+ const response=await worker.fetch(new Request("https://api.kurosns.cc.cd/api/internal/push-targets",{
+  method:"POST",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({callId,conversationId,conversationType:"dm",allowNonCallerClear:true})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,200);
+ const result=await response.json();
+ assert.equal(result.verified,true);
+ assert.deepEqual(result.recipientIds,[PEER_ID]);
+});
+
 test("KURO SNS routes call push through the authenticated Supabase Edge Function",()=>{
   const source=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
   const start=source.indexOf("async function handleAgoraCallRoute(");
@@ -2190,7 +2216,7 @@ test("POST /stories stores story body, media and an exact 30-day expiration",asy
  assert.equal(data.uid,USER_ID);
  assert.equal(data.text,"テストストーリー");
  assert.equal(data.img,"https://res.cloudinary.com/example/image/upload/story.png");
- assert.equal(data.expiresAt-data.ts,30*86400000);
+ assert.equal(data.expiresAt-data.ts,24*60*60*1000);
  const insert=socialDb.calls.find(call=>call.sql.includes("INSERT INTO stories("));
  assert.ok(insert);
  assert.equal(insert.args[1],USER_ID);
@@ -2820,7 +2846,7 @@ test("system-event fanout deduplicates recipients, bounds concurrency, and prese
     if(!activeByUser.has(userId))activeByUser.set(userId,[]);
     activeByUser.get(userId).push(event.type);
    }
-   return new Response("ok",{status});
+   return new Response(JSON.stringify(status===200?{ok:true,connected:true,delivered:1}:{ok:false}),{status,headers:{"content-type":"application/json"}});
   }})
  };
  const recipients=[...Array.from({length:9},(_,index)=>"user-"+index),"user-0","user-4",""];
@@ -2883,11 +2909,11 @@ test("RealtimeHub stores realtime events without attempting delivery when the us
  assert.equal(result.ok,true);
  assert.equal(result.connected,false);
  assert.equal(result.delivered,0);
- assert.equal(values.get("realtime:recent-event-ids")[0].id,"community-system:offline");
+ assert.equal(values.has("realtime:recent-event-ids"),false,"offline users must not claim event IDs before delivery");
  await hub.fetch(new Request("https://realtime.internal/publish",{
   method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({type:"typing"})
  }));
- assert.equal(values.get("realtime:recent-event-ids").length,1,"ordinary events should not write dedupe state");
+ assert.equal(values.has("realtime:recent-event-ids"),false,"offline events should not write dedupe state");
 });
 
 
@@ -2953,7 +2979,7 @@ test("realtime retry queue acknowledges a successful delivery",async()=>{
  };
  const env={REALTIME:{
   idFromName:name=>name,
-  get:name=>({fetch:async(input,init={})=>{requestBody=JSON.parse(init.body||"{}");return new Response("ok",{status:200});}})
+  get:name=>({fetch:async(input,init={})=>{requestBody=JSON.parse(init.body||"{}");return new Response(JSON.stringify({ok:true,connected:true,delivered:1}),{status:200,headers:{"content-type":"application/json"}});}})
  }};
  const result=await processRealtimeRetryBatch({messages:[message]},env);
  assert.deepEqual(result,{received:1,acknowledged:1,retried:0});
@@ -3136,7 +3162,7 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261219-reports1"},
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261219-localdemooptin1"},
   {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261219-reports1"}
  ];
  for(const fixture of fixtures){

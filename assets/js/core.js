@@ -49,7 +49,7 @@ const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelecto
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const OFFICIAL_PUBLIC_HOSTS = new Set(['kurosns.cc.cd','www.kurosns.cc.cd','kuro2.cc.cd','www.kuro2.cc.cd']);
 const IS_OFFICIAL_PUBLIC_HOST = OFFICIAL_PUBLIC_HOSTS.has(String(window.location.hostname||'').toLowerCase());
-const LOCAL_DEMO_MODE_ALLOWED = !REMOTE_API_ENABLED && !IS_OFFICIAL_PUBLIC_HOST;
+const LOCAL_DEMO_MODE_ALLOWED = !REMOTE_API_ENABLED && !IS_OFFICIAL_PUBLIC_HOST && window.KURO_SNS_ENABLE_LOCAL_DEMO === true;
 // The browser-only demo login is generated only in unconfigured non-production development builds.
 // Keeping it out of static HTML prevents crawlers from mistaking it for the official account system.
 if (LOCAL_DEMO_MODE_ALLOWED && !$('#llocalform')) {
@@ -3753,9 +3753,9 @@ if(homeFeedScroll&&homeFeedHead){
       ?'サーバーに接続できません。ローカル保存には切り替えず、接続が復旧するまでログイン・投稿を停止しています。ページを再読み込みしてください。'
       :IS_OFFICIAL_PUBLIC_HOST
         ?'公式サービスのサーバー接続設定を確認できません。ローカルモードでは利用できません。'
-        :ls
+        :LOCAL_DEMO_MODE_ALLOWED && ls
           ?'開発・テスト専用のローカルモードです。データはこのブラウザ内に保存され、公式サービスのアカウントや他の端末とは共有されません。'
-          :'この開発環境ではブラウザ保存を利用できません。';
+          :'ローカルモードはこの環境では無効です。';
   showAuthMode('login');
   await sessionRestorePromise;
   const authError=new URLSearchParams(window.location.search).get('error_description')||new URLSearchParams(window.location.hash.replace(/^#/,'')).get('error_description');

@@ -3835,7 +3835,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    await run(stmt(env.DB_SOCIAL,"UPDATE reports SET status=?,reviewed_by=?,reviewed_at=?,resolution_note=? WHERE id=?",status,reviewedBy,reviewedAt,note,reportId));
    return json({ok:true,id:reportId,status});
   }
-  const reportActionMatch=p.match(/^\/reports\\/([^/]+)\\/action$/);
+  const reportActionMatch=p.match(/^\/reports\/([^/]+)\/action$/);
   if(reportActionMatch&&m==="POST"){
    if(!await hasReportModerationAccess(u,env))return bad("通報を管理する権限がありません。KUROLABのModerator以上の管理者権限が必要です",403);
    const reportId=String(reportActionMatch[1]||"");if(!PROFILE_UUID.test(reportId))return bad("通報IDが正しくありません",400);

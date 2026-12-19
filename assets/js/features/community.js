@@ -569,7 +569,7 @@ export async function sendPendingCommunityMessage(clientId){
     const message=normalizeCommunityMessage({...pending.message,...saved,id:String(saved.id||pending.clientId),clientId:pending.clientId,mine:true,delivery:'sent'});
     message.mine=true;message.delivery='sent';
     pendingCommunitySends.delete(String(clientId));
-    sendKuroPushNotificationsFromResponse(saved);
+    
     updateCommunityMessageCache(pending.communityId,pending.channelId,clientId,message);
     renderCommunityMessageUpdate(pending.communityId,pending.channelId,clientId,message);
     return true;
@@ -1115,7 +1115,7 @@ export function openCommSettings(){
             if(userIds.length>50)return toast('一度に招待できるのは50人までです。人数を分けて送信してください');
             if(!await ask('選択した'+userIds.length+'人に、コミュニティ招待をDMで送信しますか？',false))return;
             await runDialogAction(submit,'DMを送信中…',async()=>{
-              const result=await API.inviteCommunityMembers(c.id,userIds,handles,note.value.trim());sendKuroPushNotificationsFromResponse(result);
+              const result=await API.inviteCommunityMembers(c.id,userIds,handles,note.value.trim());
               const sent=(result.invited||[]).length;
               const alreadyMember=(result.alreadyMember||[]).length;
               const alreadyInvited=(result.alreadyInvited||[]).length;

@@ -3463,6 +3463,21 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   const settings=await saveNotificationSettings(env,u.id,await body(request));
   return json(settings);
  }
+ if(p==="/notifications/follow"&&m==="POST"){
+  const b=await body(request),targetUserId=String(b.targetUserId||"");
+  if(!PROFILE_UUID.test(targetUserId)||targetUserId===String(u.id))return bad("フォロー通知の対象が正しくありません",400);
+  if(!env.DB_SOCIAL)return bad("通知データベースに接続できません",503);
+  const following=await getSupabaseFollowingIds(env,u._accessToken,u.id);
+  if(!following.has(targetUserId))return bad("フォロー関係を確認できません",403);
+  const recent=await first(stmt(env.DB_SOCIAL,
+   "SELECT id FROM notifications WHERE user_id=? AND actor_id=? AND kind='follow' AND created_at>=? ORDER BY created_at DESC LIMIT 1",
+   targetUserId,u.id,now()-60000
+  ));
+  if(recent)return json({ok:true,duplicate:true,notificationId:String(recent.id)});
+  const message=String(u.name||u.handle||"ユーザー")+"さんがあなたをフォローしました";
+  const notification=await notify(env,targetUserId,u.id,"follow",message,{handle:String(u.handle||"")},ctx,u);
+  return json({ok:true,notificationId:notification?.id||null,skipped:notification?null:"notification_disabled_or_blocked"});
+ }
  if(p==="/notifications"&&m==="GET"){
   const paged=url.searchParams.has("limit")||url.searchParams.has("before")||url.searchParams.has("after");
   const retentionCutoff=Date.now()-30*86400000;

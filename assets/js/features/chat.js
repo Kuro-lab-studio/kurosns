@@ -274,6 +274,20 @@ export async function selectConv(c){
   await loadMsgs();
 }
 
+
+export async function openDirectChatForUser(userId){
+  const targetId=String(userId||"").trim();
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetId)){
+    throw new Error("チャット相手のIDが正しくありません");
+  }
+  if(!REMOTE)throw new Error("チャットサーバーに接続できません。再読み込みしてください。");
+  if(ME&&String(ME.id)===targetId)throw new Error("自分自身とのチャットは開始できません");
+  const conversation=await API.createConv(targetId);
+  await loadConvs({preserveScroll:true});
+  await selectConv(conversation);
+  return conversation;
+}
+
 export async function loadConvs(options={}){
   const preserveScroll=options.preserveScroll===true,box=$('#convs'),oldScrollTop=box.scrollTop;
   const requestId=++conversationListRequestId,query=$('#convq').value.trim().toLowerCase();

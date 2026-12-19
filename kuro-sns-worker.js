@@ -206,7 +206,7 @@ function corsPreflight(request,env){
  return new Response(null,{status:204,headers:corsHeaders(request,env)});
 }
 function allowedOrigins(env){
- return new Set([...String(env.ALLOWED_ORIGIN||"").split(","),"https://kurosns.cc.cd","https://www.kurosns.cc.cd","https://kuro2.cc.cd","https://admin.kurolab.cc.cd"].map(normalizeOrigin).filter(Boolean));
+ return new Set([...String(env.ALLOWED_ORIGIN||"").split(","),"https://kurosns.cc.cd","https://www.kurosns.cc.cd","https://kuro2.cc.cd","https://kurolab.cc.cd","https://admin.kurolab.cc.cd"].map(normalizeOrigin).filter(Boolean));
 }
 const PROFILE_COLUMNS="id,username,display_name,bio,avatar_url,website,social_links,kuro_id,updated_at";
 const PROFILE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

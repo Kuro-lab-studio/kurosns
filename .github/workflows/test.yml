@@ -19,5 +19,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Run tests
-        run: node --test kuro-sns-worker.test.mjs kuro-sns-reports.test.mjs kuro-sns-admin-user-social-stats.test.mjs kuro-sns-supabase-proxy.test.mjs kuro-sns-push.test.mjs community-settings.test.cjs community-invites.test.mjs community-role-settings.test.mjs kuro2-supabase-gateway/worker.test.mjs
+      - name: Run report regression tests
+        run: node --test kuro-sns-reports.test.mjs
+      - name: Run existing tests
+        run: node --test kuro-sns-worker.test.mjs kuro-sns-admin-user-social-stats.test.mjs kuro-sns-supabase-proxy.test.mjs kuro-sns-push.test.mjs community-settings.test.cjs community-invites.test.mjs community-role-settings.test.mjs kuro2-supabase-gateway/worker.test.mjs

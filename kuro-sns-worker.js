@@ -346,7 +346,7 @@ async function recordChatMessageChange(db,conversationId,actorId,event){
  const action=String(event?.action||"");
  const messageId=String(event?.messageId||event?.message?.id||"");
  const eventId=String(event?.eventId||id());
- if(!db||!messageId||!["edit","delete","reaction"].includes(action))return null;
+ if(!db||!messageId||!["edit","delete","reaction","read"].includes(action))return null;
  await ensureChatChangeLogSchema(db);
  const packet={...event,eventId,conversationId:String(conversationId)};
  await run(stmt(db,"INSERT OR IGNORE INTO kuro_chat_message_changes(event_id,conversation_id,message_id,actor_id,action,payload_json,created_at) VALUES(?,?,?,?,?,?,?)",eventId,String(conversationId),String(messageId),String(actorId),action,JSON.stringify(packet),now()));
@@ -2254,17 +2254,28 @@ async function route(request,env,u,ctx){
   const receiptTable=isGroup?"group_read_receipts":"direct_read_receipts",readAt=now();
   const inserted=await run(stmt(db,"INSERT OR IGNORE INTO "+receiptTable+"(message_id,user_id,read_at) SELECT id,?,? FROM "+table+" WHERE "+keyColumn+"=? AND sender_id<>? AND deleted_at IS NULL",u.id,readAt,conversationId,u.id));
   await run(stmt(db,"UPDATE "+membershipTable+" SET last_read_at=MAX(COALESCE(last_read_at,0),?) WHERE "+(isGroup?"group_id":"conversation_id")+"=? AND user_id=?",readAt,conversationId,u.id));
-  const readRows=await all(stmt(db,"SELECT m.id FROM "+table+" m JOIN "+receiptTable+" rr ON rr.message_id=m.id WHERE m."+keyColumn+"=? AND m.sender_id<>? AND m.deleted_at IS NULL AND rr.user_id=? AND rr.read_at=? ORDER BY m.created_at DESC,m.id DESC LIMIT 100",conversationId,u.id,u.id,readAt));
+  const readRows=await all(stmt(db,"SELECT m.id FROM "+table+" m JOIN "+receiptTable+" rr ON rr.message_id=m.id WHERE m."+keyColumn+"=? AND m.sender_id<>? AND m.deleted_at IS NULL AND rr.user_id=? AND rr.read_at=? ORDER BY m.created_at DESC,m.id DESC",conversationId,u.id,u.id,readAt));
   const messageIds=readRows.map(row=>String(row.id||"")).filter(Boolean);
+  const reader={name:u.name||"ユーザー",handle:u.handle||"",avatar:u.avatar||""};
+  const readEventRoot=id();
+  for(let offset=0;offset<messageIds.length;offset+=100){
+   const batch=messageIds.slice(offset,offset+100);
+   const chunkIndex=Math.floor(offset/100);
+   await recordChatMessageChange(db,conversationId,u.id,{
+    type:"read_receipt",action:"read",
+    eventId:"chat-read:"+conversationId+":"+readEventRoot+":"+chunkIndex,
+    messageId:batch[0],readerId:String(u.id),reader,
+    readAt,messageIds:batch,group:isGroup
+   });
+  }
   const recipients=isGroup
    ?await all(stmt(db,"SELECT user_id FROM group_members WHERE group_id=? AND user_id<>? AND left_at IS NULL",conversationId,u.id))
    :await all(stmt(db,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",conversationId,u.id));
   if(messageIds.length&&recipients.length){
    await broadcastToRecipients(env,recipients.map(row=>String(row.user_id||"").trim()).filter(Boolean),{
-    type:"read_receipt",eventId:"chat-read:"+conversationId+":"+u.id+":"+readAt,
+    type:"read_receipt",eventId:"chat-read-push:"+conversationId+":"+readEventRoot,
     conversationId,group:isGroup,readerId:String(u.id),
-    reader:{name:u.name||"ユーザー",handle:u.handle||"",avatar:u.avatar||""},
-    readAt,messageIds
+    reader,readAt,messageIds
    });
   }
   return json({ok:true,readAt,updated:Number(inserted?.meta?.changes||0)});
@@ -2281,7 +2292,7 @@ async function route(request,env,u,ctx){
   const rows=await all(stmt(db,"SELECT event_id,payload_json,created_at FROM kuro_chat_message_changes WHERE conversation_id=? AND (created_at>? OR (created_at=? AND event_id>?)) ORDER BY created_at ASC,event_id ASC LIMIT ?",conversationId,after,after,afterId,limit+1));
   const hasMore=rows.length>limit,page=rows.slice(0,limit),last=page[page.length-1];
   const next=hasMore&&last?{after:Number(last.created_at)||0,afterId:String(last.event_id||"")}:null;
-  const items=page.map(row=>{let event={};try{event=JSON.parse(row.payload_json||"{}")}catch{}return{...event,type:"message_update",eventId:String(row.event_id||event.eventId||""),conversationId,group:isGroup,ts:Number(row.created_at)||0};});
+  const items=page.map(row=>{let event={};try{event=JSON.parse(row.payload_json||"{}")}catch{}return{...event,type:String(event.action||"")==="read"?"read_receipt":"message_update",eventId:String(row.event_id||event.eventId||""),conversationId,group:isGroup,ts:Number(row.created_at)||0};});
   return json({items,next});
  }
  x=p.match(/^\/conversations\/([^/]+)\/messages\/([^/]+)\/readers$/);

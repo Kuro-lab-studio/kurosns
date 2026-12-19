@@ -3238,34 +3238,59 @@ const RemoteAPI={
     if(!signed.cloudName||!signed.apiKey||!signed.signature||!signed.publicId)throw new Error('動画アップロードの認証情報が不足しています');
     const uploadUrl='https://api.cloudinary.com/v1_1/'+encodeURIComponent(signed.cloudName)+'/video/upload';
     const uploadId=crypto.randomUUID();
+    const makeUploadForm=blob=>{
+      const form=new FormData();
+      form.append('file',blob,file.name||'video');
+      form.append('api_key',signed.apiKey);
+      form.append('timestamp',String(signed.timestamp));
+      form.append('signature',signed.signature);
+      form.append('public_id',signed.publicId);
+      form.append('folder',signed.folder);
+      form.append('tags',signed.tags);
+      form.append('context',signed.context);
+      return form;
+    };
+    const cloudinaryError=(data,response)=>{
+      const detail=String(data&&data.error&&data.error.message||response.headers.get('X-Cld-Error')||'').trim();
+      return detail?('Cloudinary: '+detail):('Cloudinaryアップロードに失敗しました (HTTP '+response.status+')');
+    };
     let start=0,finalResult=null;
-    while(start<file.size){
-      const end=Math.min(start+chunkSize,file.size)-1;
-      let responseData=null,lastError=null;
+    if(file.size<=chunkSize){
+      let lastError=null;
       for(let attempt=0;attempt<2;attempt++){
-        const form=new FormData();
-        form.append('file',file.slice(start,end+1),file.name||'video');
-        form.append('api_key',signed.apiKey);
-        form.append('timestamp',String(signed.timestamp));
-        form.append('signature',signed.signature);
-        form.append('public_id',signed.publicId);
-        form.append('folder',signed.folder);
-        form.append('tags',signed.tags);
-        form.append('context',signed.context);
         try{
-          const response=await fetch(uploadUrl,{method:'POST',headers:{'X-Unique-Upload-Id':uploadId,'Content-Range':'bytes '+start+'-'+end+'/'+file.size},body:form});
-          responseData=await response.json().catch(()=>({}));
-          if(!response.ok)throw new Error(responseData.error&&responseData.error.message||response.headers.get('X-Cld-Error')||('Cloudinaryアップロードに失敗しました (HTTP '+response.status+')'));
-          lastError=null;break;
+          const response=await fetch(uploadUrl,{method:'POST',body:makeUploadForm(file)});
+          const data=await response.json().catch(()=>({}));
+          if(!response.ok)throw new Error(cloudinaryError(data,response));
+          finalResult=data;lastError=null;break;
         }catch(error){
           lastError=error;
           if(attempt===0)await new Promise(resolve=>setTimeout(resolve,900));
         }
       }
       if(lastError)throw lastError;
-      if(end+1===file.size)finalResult=responseData;
-      start=end+1;
-      if(typeof onProgress==='function')onProgress(Math.min(100,Math.round(start/file.size*100)));
+      if(typeof onProgress==='function')onProgress(100);
+      start=file.size;
+    }else{
+      while(start<file.size){
+        const end=Math.min(start+chunkSize,file.size)-1;
+        let responseData=null,lastError=null;
+        for(let attempt=0;attempt<2;attempt++){
+          try{
+            const response=await fetch(uploadUrl,{method:'POST',headers:{'X-Unique-Upload-Id':uploadId,'Content-Range':'bytes '+start+'-'+end+'/'+file.size},body:makeUploadForm(file.slice(start,end+1))});
+            responseData=await response.json().catch(()=>({}));
+            if(!response.ok)throw new Error(cloudinaryError(responseData,response));
+            lastError=null;break;
+          }catch(error){
+            lastError=error;
+            if(attempt===0)await new Promise(resolve=>setTimeout(resolve,900));
+          }
+        }
+        if(lastError)throw lastError;
+        if(end+1===file.size)finalResult=responseData;
+        start=end+1;
+        if(typeof onProgress==='function')onProgress(Math.min(100,Math.round(start/file.size*100)));
+      }
     }
     if(!finalResult||!finalResult.secure_url||!finalResult.public_id||!finalResult.signature||!finalResult.version)throw new Error('Cloudinaryから動画の完了情報が返されませんでした');
     const completeHeaders={'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})};

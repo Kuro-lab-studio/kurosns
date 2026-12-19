@@ -225,6 +225,44 @@ export async function refreshSavedCollectionControls(){
   }catch(error){console.warn('保存コレクションを読み込めませんでした',error)}
 }
 
+const STORY_LIFETIME_MS=24*60*60*1000;
+let storyExpiryTimer=null;
+function storyExpiresAt(story){
+  const createdAt=Number(story&&story.ts||0),maxExpiry=createdAt>0?createdAt+STORY_LIFETIME_MS:0;
+  const storedExpiry=Number(story&&story.expiresAt||0);
+  return maxExpiry&&storedExpiry?Math.min(maxExpiry,storedExpiry):(maxExpiry||storedExpiry);
+}
+export function scheduleStoryExpiry(){
+  if(storyExpiryTimer)clearTimeout(storyExpiryTimer);
+  storyExpiryTimer=null;
+  const expiries=storyList.map(storyExpiresAt).filter(value=>value>Date.now());
+  if(!expiries.length)return;
+  const nextExpiry=Math.min(...expiries);
+  storyExpiryTimer=setTimeout(()=>{purgeExpiredStories()},Math.max(0,Math.min(2147483647,nextExpiry-Date.now()+25)));
+}
+export function purgeExpiredStories(){
+  const now=Date.now(),previousCount=storyList.length;
+  storyList=storyList.filter(story=>story&&storyExpiresAt(story)>now);
+  let changed=storyList.length!==previousCount;
+  if(Array.isArray(storyGroup)&&storyGroup.length){
+    const current=storyGroup[storyIndex],currentId=String(current&&current.id||"");
+    const nextGroup=storyGroup.filter(story=>story&&storyExpiresAt(story)>now);
+    if(nextGroup.length!==storyGroup.length){
+      storyGroup=nextGroup;
+      const currentIndex=storyGroup.findIndex(story=>String(story.id||"")===currentId);
+      storyIndex=currentIndex>=0?currentIndex:Math.min(storyIndex,Math.max(0,storyGroup.length-1));
+      changed=true;
+      if(!storyGroup.length)closeStoryViewer();
+      else renderStoryViewer();
+    }
+  }
+  if(changed)renderStories();
+  scheduleStoryExpiry();
+  return changed;
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)purgeExpiredStories()});
+window.addEventListener('pageshow',()=>purgeExpiredStories());
+
 export function storySeenStorageKey(){return 'kuro-story-seen:'+String(ME?.id||'guest')}
 
 export function storySeenKey(story){return String(story.id||String(story.uid)+':'+String(story.ts||0))}
@@ -255,11 +293,13 @@ export async function loadStories(){
     const result=await API.stories();
     if(requestId!==storyLoadRequestId||!ME||String(ME.id)!==userId)return;
     const items=Array.isArray(result)?result:(Array.isArray(result?.items)?result.items:[]);
-    storyList=items.filter(story=>story&&Number(story.expiresAt)>Date.now());
+    storyList=items.filter(story=>story&&storyExpiresAt(story)>Date.now());
     loadStorySeenIds();
     renderStories();
+    scheduleStoryExpiry();
   }catch(error){
     if(requestId===storyLoadRequestId&&ME&&String(ME.id)===userId){
+      purgeExpiredStories();
       loadStorySeenIds();
       renderStories();
       console.warn('ストーリーの読み込みに失敗しました',error);
@@ -362,14 +402,17 @@ export function openStoryComposer(){
 }
 
 export function openStoryGroup(uid){
-  storyGroup=storyList.filter(s=>String(s.uid)===String(uid)).sort((a,b)=>a.ts-b.ts);
+  purgeExpiredStories();
+  storyGroup=storyList.filter(s=>String(s.uid)===String(uid)&&storyExpiresAt(s)>Date.now()).sort((a,b)=>a.ts-b.ts);
   storyIndex=0;if(!storyGroup.length)return;
   $('#storyviewer').hidden=false;renderStoryViewer();
 }
 
 export function renderStoryViewer(){
   const s=storyGroup[storyIndex];if(!s){$('#storyviewer').hidden=true;return}
+  if(storyExpiresAt(s)<=Date.now()){purgeExpiredStories();return}
   markStorySeen(s);
+  scheduleStoryExpiry();
   $('#storyowner').textContent=s.name+'  @'+s.handle;
   const age=ago(s.ts);$('#storytime').textContent=age==='たった今'?age:age+'前';
   const progress=$('#storyprogress');progress.innerHTML='';

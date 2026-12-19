@@ -127,6 +127,124 @@ self.addEventListener("fetch", event => {
 
 // Registering the root worker is safe without notification permission; it only enables offline shell caching.
 
+// Keep a small, durable unread counter so a background Web Push can update the
+// installed app icon even when no KURO SNS page is open.
+const KURO_BADGE_DB_NAME = "kuro-sns-pwa-badge";
+const KURO_BADGE_DB_VERSION = 1;
+const KURO_BADGE_STORE = "state";
+const KURO_BADGE_STATE_KEY = "app";
+let kuroBadgeDbPromise = null;
+let kuroBadgeMemoryState = { count: 0, eventIds: [] };
+
+function normalizeKuroBadgeState(value) {
+  const source = value && typeof value === "object" ? value : {};
+  return {
+    count: Math.max(0, Math.min(999999, Math.floor(Number(source.count) || 0))),
+    eventIds: Array.isArray(source.eventIds)
+      ? source.eventIds.map(item => String(item || "").slice(0, 200)).filter(Boolean).slice(-250)
+      : []
+  };
+}
+
+function openKuroBadgeDatabase() {
+  if (kuroBadgeDbPromise) return kuroBadgeDbPromise;
+  kuroBadgeDbPromise = new Promise((resolve, reject) => {
+    if (!self.indexedDB) {
+      reject(new Error("IndexedDB unavailable"));
+      return;
+    }
+    const request = self.indexedDB.open(KURO_BADGE_DB_NAME, KURO_BADGE_DB_VERSION);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(KURO_BADGE_STORE)) {
+        database.createObjectStore(KURO_BADGE_STORE);
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Badge database open failed"));
+    request.onblocked = () => reject(new Error("Badge database upgrade blocked"));
+  }).catch(error => {
+    kuroBadgeDbPromise = null;
+    throw error;
+  });
+  return kuroBadgeDbPromise;
+}
+
+async function updateKuroBadgeState(update) {
+  try {
+    const database = await openKuroBadgeDatabase();
+    return await new Promise((resolve, reject) => {
+      const transaction = database.transaction(KURO_BADGE_STORE, "readwrite");
+      const store = transaction.objectStore(KURO_BADGE_STORE);
+      let nextState = normalizeKuroBadgeState(kuroBadgeMemoryState);
+      const request = store.get(KURO_BADGE_STATE_KEY);
+      request.onsuccess = () => {
+        try {
+          const current = normalizeKuroBadgeState(request.result);
+          nextState = normalizeKuroBadgeState(update(current));
+          store.put(nextState, KURO_BADGE_STATE_KEY);
+        } catch (error) {
+          try { transaction.abort(); } catch (_) {}
+          reject(error);
+        }
+      };
+      request.onerror = () => {
+        try { transaction.abort(); } catch (_) {}
+        reject(request.error || new Error("Badge state read failed"));
+      };
+      transaction.oncomplete = () => {
+        kuroBadgeMemoryState = nextState;
+        resolve(nextState);
+      };
+      transaction.onerror = () => reject(transaction.error || new Error("Badge state update failed"));
+      transaction.onabort = () => reject(transaction.error || new Error("Badge state update aborted"));
+    });
+  } catch (_) {
+    kuroBadgeMemoryState = normalizeKuroBadgeState(update(normalizeKuroBadgeState(kuroBadgeMemoryState)));
+    return kuroBadgeMemoryState;
+  }
+}
+
+async function applyKuroPwaBadge(count) {
+  const value = Math.max(0, Math.min(999999, Math.floor(Number(count) || 0)));
+  try {
+    if (typeof self.navigator.setAppBadge === "function") {
+      await self.navigator.setAppBadge(value);
+    } else if (value === 0 && typeof self.navigator.clearAppBadge === "function") {
+      await self.navigator.clearAppBadge();
+    }
+  } catch (_) {
+    // Badge APIs are optional and vary by browser and installation mode.
+  }
+}
+
+self.addEventListener("message", event => {
+  const message = event.data;
+  if (!message || message.type !== "KURO_SYNC_APP_BADGE") return;
+  const count = Number(message.count);
+  if (!Number.isFinite(count) || count < 0) return;
+  event.waitUntil((async () => {
+    const state = await updateKuroBadgeState(current => ({ ...current, count }));
+    await applyKuroPwaBadge(state.count);
+  })());
+});
+
+async function updateKuroBadgeFromPush(payload) {
+  const eventId = String(payload && payload.badgeEventId || "").trim().slice(0, 200);
+  const suppliedCount = Number(payload && payload.badgeCount);
+  const hasSuppliedCount = Number.isSafeInteger(suppliedCount) && suppliedCount >= 0;
+  if (!eventId && !hasSuppliedCount) return;
+  const state = await updateKuroBadgeState(current => {
+    if (hasSuppliedCount) return { ...current, count: suppliedCount };
+    if (current.eventIds.includes(eventId)) return current;
+    return {
+      count: current.count + 1,
+      eventIds: [...current.eventIds, eventId].slice(-250)
+    };
+  });
+  await applyKuroPwaBadge(state.count);
+}
+
 self.addEventListener("push", event => {
   let payload = {};
   try {
@@ -144,6 +262,7 @@ self.addEventListener("push", event => {
   }
 
   event.waitUntil((async () => {
+    await updateKuroBadgeFromPush(payload).catch(error => console.warn("KURO PWA badge update failed:", error));
     if (payload.suppressWhenActive !== false) {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       // Suppress only while a KURO SNS window is actually focused by the user.

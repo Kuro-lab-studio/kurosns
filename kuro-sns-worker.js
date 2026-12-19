@@ -335,6 +335,22 @@ const stmt=(db,sql,...args)=>{if(!db||typeof db.prepare!=="function")throw new E
 const all=async s=>(await s.all()).results||[];
 const first=async s=>await s.first();
 const run=async s=>await s.run();
+async function ensureChatChangeLogSchema(db){
+ if(!db)return;
+ await run(stmt(db,"CREATE TABLE IF NOT EXISTS kuro_chat_message_changes (event_id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL,message_id TEXT NOT NULL,actor_id TEXT NOT NULL,action TEXT NOT NULL,payload_json TEXT NOT NULL DEFAULT '{}',created_at INTEGER NOT NULL)"));
+ await run(stmt(db,"CREATE INDEX IF NOT EXISTS idx_kuro_chat_message_changes_cursor ON kuro_chat_message_changes(conversation_id,created_at,event_id)"));
+}
+async function recordChatMessageChange(db,conversationId,actorId,event){
+ const action=String(event?.action||"");
+ const messageId=String(event?.messageId||event?.message?.id||"");
+ const eventId=String(event?.eventId||id());
+ if(!db||!messageId||!["edit","delete","reaction"].includes(action))return null;
+ await ensureChatChangeLogSchema(db);
+ const packet={...event,eventId,conversationId:String(conversationId)};
+ await run(stmt(db,"INSERT OR IGNORE INTO kuro_chat_message_changes(event_id,conversation_id,message_id,actor_id,action,payload_json,created_at) VALUES(?,?,?,?,?,?,?)",eventId,String(conversationId),String(messageId),String(actorId),action,JSON.stringify(packet),now()));
+ return packet;
+}
+
 
 
 // Cloudinary media is tracked separately so DB content can be removed first
@@ -576,10 +592,18 @@ async function cleanupOldMessageRows(env,db,table,retentionCutoff,deletedCutoff,
  return ids.length;
 }
 async function cleanupRetentionData(env,currentTime){
+ const changeCutoff=currentTime-RETENTION_CHAT_DAYS*RETENTION_DAY_MS;
+ let chatChanges=0;
+ for(const db of [env.DB_DM,env.DB_GROUP]){
+  if(!db)continue;
+  await ensureChatChangeLogSchema(db);
+  const result=await run(stmt(db,"DELETE FROM kuro_chat_message_changes WHERE created_at<?",changeCutoff));
+  chatChanges+=Number(result?.meta?.changes||0);
+ }
  const postCutoff=currentTime-RETENTION_POST_DAYS*RETENTION_DAY_MS;
  const chatCutoff=currentTime-RETENTION_CHAT_DAYS*RETENTION_DAY_MS;
  const deletedChatCutoff=currentTime-RETENTION_DELETED_CHAT_DAYS*RETENTION_DAY_MS;
- const counts={
+ const counts={chatChanges,
   posts:await cleanupExpiredPostRoots(env,postCutoff,currentTime),
   directMessages:await cleanupOldMessageRows(env,env.DB_DM,"direct_messages",chatCutoff,deletedChatCutoff,[
    ["direct_read_receipts","message_id"],["direct_reactions","message_id"],["direct_pins","message_id"]
@@ -740,7 +764,11 @@ async function publishRealtimeOnce(env,userId,event){
    const status=Number(response.status)||0;
    return{ok:false,retryable:status===429||status>=500,status,reason:"http_"+status};
   }
-  return{ok:true,retryable:false};
+  const result=await parse(response);
+  if(result?.duplicate===true)return{ok:true,retryable:false,duplicate:true,delivered:0};
+  const delivered=Number(result?.delivered||0);
+  if(result?.connected!==true||delivered<1)return{ok:false,retryable:false,reason:"no_connected_clients",delivered};
+  return{ok:true,retryable:false,delivered};
  }catch(error){
   return{ok:false,retryable:true,reason:String(error&&error.message||error).slice(0,240)};
  }
@@ -861,16 +889,17 @@ export async function broadcastToRecipients(env,recipients,events,concurrency=RE
  return{recipientCount:recipientIds.length,deliveredRecipients,queuedRecipients,failedRecipients};
 }
 async function broadcastChatMutation(env,conversationId,group,actorId,event){
+ const db=group?env.DB_GROUP:env.DB_DM;
+ const eventId=String(event.eventId||id());
+ const packet={...event,eventId,conversationId:String(conversationId),group:!!group};
+ await recordChatMessageChange(db,conversationId,actorId,packet);
  const recipients=group
   ?await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND user_id<>? AND left_at IS NULL",conversationId,actorId))
   :await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",conversationId,actorId));
  if(!recipients.length)return{recipientCount:0,deliveredRecipients:0,queuedRecipients:0,failedRecipients:0};
  return broadcastToRecipients(env,recipients.map(row=>String(row.user_id||"").trim()).filter(Boolean),{
   type:"message_update",
-  eventId:String(event.eventId||id()),
-  conversationId:String(conversationId),
-  group:!!group,
-  ...event
+  ...packet
  });
 }
 async function blocked(env,a,b){
@@ -2213,6 +2242,46 @@ async function route(request,env,u,ctx){
    const profiles=await getSupabaseProfiles(env,u._accessToken,visible.map(row=>row.sender_id));
    return json({items:visible.reverse().map(row=>{const profile=profiles.get(String(row.sender_id)),person=profile?profileFromRow(profile):null;let media=[];try{media=JSON.parse(row.media_json||"[]")}catch{}return{id:row.id,uid:row.sender_id,mine:String(row.sender_id)===String(u.id),name:person?.name||(String(row.sender_id)===String(u.id)?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",text:row.body,media,img:mediaUrl(media[0])||"",ts:row.created_at,edited:!!row.edited_at,conversationId,group:false};}),next:null});
   }
+ x=p.match(/^\/conversations\/([^/]+)\/read$/);
+ if(x&&m==="POST"){
+  const conversationId=String(x[1]),direct=env.DB_DM?await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",conversationId,u.id)):null;
+  const group=!direct&&env.DB_GROUP?await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",conversationId,u.id)):null;
+  if(!direct&&!group)return bad("会話に参加していません",403);
+  const isGroup=!direct,db=isGroup?env.DB_GROUP:env.DB_DM,table=isGroup?"group_messages":"direct_messages";
+  const keyColumn=isGroup?"group_id":"conversation_id",membershipTable=isGroup?"group_members":"direct_participants";
+  const receiptTable=isGroup?"group_read_receipts":"direct_read_receipts",readAt=now();
+  const inserted=await run(stmt(db,"INSERT OR IGNORE INTO "+receiptTable+"(message_id,user_id,read_at) SELECT id,?,? FROM "+table+" WHERE "+keyColumn+"=? AND sender_id<>? AND deleted_at IS NULL",u.id,readAt,conversationId,u.id));
+  await run(stmt(db,"UPDATE "+membershipTable+" SET last_read_at=MAX(COALESCE(last_read_at,0),?) WHERE "+(isGroup?"group_id":"conversation_id")+"=? AND user_id=?",readAt,conversationId,u.id));
+  const readRows=await all(stmt(db,"SELECT m.id FROM "+table+" m JOIN "+receiptTable+" rr ON rr.message_id=m.id WHERE m."+keyColumn+"=? AND m.sender_id<>? AND m.deleted_at IS NULL AND rr.user_id=? AND rr.read_at=? ORDER BY m.created_at DESC,m.id DESC LIMIT 100",conversationId,u.id,u.id,readAt));
+  const messageIds=readRows.map(row=>String(row.id||"")).filter(Boolean);
+  const recipients=isGroup
+   ?await all(stmt(db,"SELECT user_id FROM group_members WHERE group_id=? AND user_id<>? AND left_at IS NULL",conversationId,u.id))
+   :await all(stmt(db,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",conversationId,u.id));
+  if(messageIds.length&&recipients.length){
+   await broadcastToRecipients(env,recipients.map(row=>String(row.user_id||"").trim()).filter(Boolean),{
+    type:"read_receipt",eventId:"chat-read:"+conversationId+":"+u.id+":"+readAt,
+    conversationId,group:isGroup,readerId:String(u.id),
+    reader:{name:u.name||"ユーザー",handle:u.handle||"",avatar:u.avatar||""},
+    readAt,messageIds
+   });
+  }
+  return json({ok:true,readAt,updated:Number(inserted?.meta?.changes||0)});
+ }
+ x=p.match(/^\/conversations\/([^/]+)\/changes$/);
+ if(x&&m==="GET"){
+  const conversationId=String(x[1]),direct=env.DB_DM?await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",conversationId,u.id)):null;
+  const group=!direct&&env.DB_GROUP?await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",conversationId,u.id)):null;
+  if(!direct&&!group)return bad("会話に参加していません",403);
+  const isGroup=!direct,db=isGroup?env.DB_GROUP:env.DB_DM;
+  await ensureChatChangeLogSchema(db);
+  const after=Math.max(0,Number(url.searchParams.get("after")||0)||0),afterId=String(url.searchParams.get("afterId")||"");
+  const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||100)));
+  const rows=await all(stmt(db,"SELECT event_id,payload_json,created_at FROM kuro_chat_message_changes WHERE conversation_id=? AND (created_at>? OR (created_at=? AND event_id>?)) ORDER BY created_at ASC,event_id ASC LIMIT ?",conversationId,after,after,afterId,limit+1));
+  const hasMore=rows.length>limit,page=rows.slice(0,limit),last=page[page.length-1];
+  const next=hasMore&&last?{after:Number(last.created_at)||0,afterId:String(last.event_id||"")}:null;
+  const items=page.map(row=>{let event={};try{event=JSON.parse(row.payload_json||"{}")}catch{}return{...event,type:"message_update",eventId:String(row.event_id||event.eventId||""),conversationId,group:isGroup,ts:Number(row.created_at)||0};});
+  return json({items,next});
+ }
  x=p.match(/^\/conversations\/([^/]+)\/messages\/([^/]+)\/readers$/);
  if(x&&m==="GET"){
   const direct=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id));
@@ -3950,15 +4019,19 @@ export class RealtimeHub {
   });
  }
  async publishEvent(event){
-  const stableEventId=String(event.eventId||"").slice(0,200);
-  const eventId=stableEventId||id();
-  // Persist only caller-supplied stable IDs; ordinary realtime traffic avoids
-  // a Durable Object storage transaction on every message.
-  if(stableEventId&&!await this.claimEventId(stableEventId))return json({ok:true,duplicate:true,delivered:0});
-  const packet=JSON.stringify({...event,eventId,at:Date.now()});
-  let delivered=0;
+  const ready=[];
   for(const socket of this.sessions.keys()){
    if(socket.readyState!==1){this.sessions.delete(socket);continue;}
+   ready.push(socket);
+  }
+  if(!ready.length)return json({ok:true,duplicate:false,connected:false,delivered:0});
+  const stableEventId=String(event.eventId||"").slice(0,200);
+  const eventId=stableEventId||id();
+  // Claim stable IDs only when at least one live session can receive the event.
+  if(stableEventId&&!await this.claimEventId(stableEventId))return json({ok:true,duplicate:true,connected:true,delivered:ready.length});
+  const packet=JSON.stringify({...event,eventId,at:Date.now()});
+  let delivered=0;
+  for(const socket of ready){
    try{socket.send(packet);delivered++}catch{this.sessions.delete(socket);}
   }
   return json({ok:true,duplicate:false,connected:delivered>0,delivered});

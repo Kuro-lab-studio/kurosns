@@ -12,12 +12,6 @@ export function loadSettingsPage(){
     themeActions.appendChild(button);
   });
   themeRow.append(themeCopy,themeActions);themeBox.appendChild(themeRow);
-  if(ME&&ME.reportAdmin===true){
-    const moderationRow=h('div','settings-row'),moderationCopy=h('div','settings-copy');
-    moderationCopy.append(h('b',null,'通報管理センター'),h('small',null,'ユーザーから届いた通報の確認と対応'));
-    const openModeration=bx('開く','',()=>{window.location.assign('/admin/reports/')});
-    moderationRow.append(moderationCopy,openModeration);themeBox.appendChild(moderationRow);
-  }
   densityBox.replaceChildren();
   const densityRow=h('div','settings-row'),densityCopy=h('div','settings-copy');
   densityCopy.append(h('b',null,'投稿一覧の密度'),h('small',null,'ホームの投稿間隔を切り替えます'));

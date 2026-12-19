@@ -72,17 +72,19 @@ test("preflight OPTIONS returns explicit CORS headers for the production KURO SN
  assert.match(response.headers.get("access-control-allow-headers"),/prefer/i);
 });
 
-test("health does not grant CORS access to the legacy KURO Lab origin",async()=>{
+test("health grants CORS access to the existing Kuroadmin origin for moderation",async()=>{
  const response=await worker.fetch(new Request("https://example.test/api/health",{headers:{origin:"https://kurolab.cc.cd"}}),{ALLOWED_ORIGIN:"https://kurosns.cc.cd,https://kuro2.cc.cd"});
  assert.equal(response.status,200);
- assert.equal(response.headers.get("access-control-allow-origin"),null);
+ assert.equal(response.headers.get("access-control-allow-origin"),"https://kurolab.cc.cd");
 });
-test("preflight OPTIONS rejects the legacy KURO Lab origin",async()=>{
+test("preflight OPTIONS allows the Kuroadmin origin for authenticated moderation requests",async()=>{
  const response=await worker.fetch(new Request("https://example.test/api/auth-gate",{
-  method:"OPTIONS",headers:{origin:"https://kurolab.cc.cd","access-control-request-method":"POST","access-control-request-headers":"content-type"}
+  method:"OPTIONS",headers:{origin:"https://admin.kurolab.cc.cd","access-control-request-method":"PATCH","access-control-request-headers":"authorization,content-type"}
  }),{ALLOWED_ORIGIN:"https://kurosns.cc.cd,https://kuro2.cc.cd"});
- assert.equal(response.status,403);
- assert.equal(response.headers.get("access-control-allow-origin"),null);
+ assert.equal(response.status,204);
+ assert.equal(response.headers.get("access-control-allow-origin"),"https://admin.kurolab.cc.cd");
+ assert.match(response.headers.get("access-control-allow-methods"),/PATCH/);
+ assert.match(response.headers.get("access-control-allow-headers"),/authorization/i);
 });
 test("preflight OPTIONS rejects unapproved origins without reflecting them",async()=>{
  const response=await worker.fetch(new Request("https://example.test/api/auth-gate",{

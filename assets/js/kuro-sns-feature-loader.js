@@ -4,11 +4,11 @@
   const importers = {
     "home": () => import("./features/home.js?v=20261219-reports1"),
     "search": () => import("./features/search.js?v=20261218-ui1"),
-    "posts": () => import("./features/posts.js?v=20261219-pushfix2"),
+    "posts": () => import("./features/posts.js?v=20261219-pushfix3"),
     "community": () => import("./features/community.js?v=20261219-reports1"),
     "settings": () => import("./features/settings.js?v=20261219-reports1"),
-    "chat": () => import("./features/chat.js?v=20261219-pushfix2"),
-    "notifications": () => import("./features/notifications.js?v=20261219-pushfix2"),
+    "chat": () => import("./features/chat.js?v=20261219-pushfix3"),
+    "notifications": () => import("./features/notifications.js?v=20261219-pushfix3"),
     "profile": () => import("./features/profile.js?v=20261218-ui1"),
     "calls": () => import("./features/calls.js?v=20261219-callfix2")
   };

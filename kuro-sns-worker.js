@@ -1259,31 +1259,24 @@ async function pushSendToUsers(env,userIds,payload,ctx=null){
  if(ctx&&typeof ctx.waitUntil==="function"){ctx.waitUntil(task);return{ok:true,queued:true,recipients:ids.length}}
  return await task;
 }
-async function pushSendViaSupabase(env,user,event){
- const base=String(env?.SUPABASE_URL||"").replace(/\/+$/,"");
- const anon=String(env?.SUPABASE_ANON_KEY||"");
- const accessToken=String(user?._accessToken||"");
- if(!base||!anon||!accessToken)return{ok:false,sent:0,registered:0,error:"Supabase push bridge is not configured"};
- try{
-  const response=await fetch(base+"/functions/v1/send-chat-push",{
-   method:"POST",
-   headers:{
-    "authorization":"Bearer "+accessToken,
-    "apikey":anon,
-    "content-type":"application/json",
-    "accept":"application/json"
-   },
-   body:JSON.stringify(event||{}),
-   signal:AbortSignal.timeout(12000)
-  });
-  const raw=await response.text();
-  let data={};try{data=raw?JSON.parse(raw):{}}catch(_){}
-  if(!response.ok)return{...data,ok:false,status:response.status,error:data.error||"Supabase push delivery failed"};
-  return{...data,ok:Number(data.sent||0)>0||data.ok===true};
- }catch(error){
-  console.warn("[kuro-sns-push] Supabase push bridge failed",String(error?.message||error).slice(0,160));
-  return{ok:false,sent:0,registered:0,error:String(error?.message||error).slice(0,160)};
- }
+async function pushSendCallNotifications(env,event,ctx=null){
+ const type=String(event?.type||""),callId=String(event?.callId||"");
+ const conversationId=String(event?.conversationId||""),conversationType=String(event?.conversationType||"");
+ if(!PROFILE_UUID.test(callId)||!PROFILE_UUID.test(conversationId)||!["dm","group"].includes(conversationType))return{ok:false,sent:0,registered:0,error:"通話通知の情報が正しくありません"};
+ const fromName=String(event.fromName||"KURO SNSユーザー").slice(0,60);
+ const params=new URLSearchParams({call:callId,conversationId,conversationType,fromName,mode:event.mode==="video"?"video":"audio"});
+ const fromAvatar=String(event.fromAvatar||"").slice(0,2048),fromAgoraUid=Number(event.fromAgoraUid)||0;
+ if(fromAvatar)params.set("fromAvatar",fromAvatar);
+ if(Number.isSafeInteger(fromAgoraUid)&&fromAgoraUid>0)params.set("fromAgoraUid",String(fromAgoraUid));
+ const payload=type==="call_invite"?{
+  title:fromName+"さんから着信",
+  body:event.mode==="video"?"ビデオ通話の着信があります":"音声通話の着信があります",
+  tag:"kuro-call-"+callId,url:"/?"+params.toString()
+ }:{
+  title:"KURO",body:"",tag:"kuro-call-clear-"+callId,
+  closeTag:"kuro-call-"+callId,url:"/"
+ };
+ return await pushSendToUsers(env,Array.isArray(event.allowedRecipientIds)?event.allowedRecipientIds:[],payload,ctx);
 }
 async function handlePushSubscriptionRoute(request,env,user,p,m){
  const origin=normalizeOrigin(request.headers.get("origin"));
@@ -1317,6 +1310,37 @@ async function handlePushSubscriptionRoute(request,env,user,p,m){
  }
  return null;
 }
+async function handlePushEventRoute(request,env,user){
+ const input=await body(request),type=String(input.type||"");
+ if(type==="test"){
+  const result=await pushSendToUser(env,user.id,{title:"KURO SNS",body:"KUROのプッシュ通知テストです",tag:"kuro-push-test-"+Date.now(),suppressWhenActive:false});
+  return json({...result,ok:Number(result.sent||0)>0});
+ }
+ if(type==="like"){
+  const targetId=String(input.targetUserId||""),postId=String(input.postId||"");
+  if(!PROFILE_UUID.test(targetId)||targetId===String(user.id)||!PROFILE_UUID.test(postId))return bad("いいね通知の対象が正しくありません",400);
+  if(!env.DB_POSTS||!env.DB_LIKES)return bad("投稿データベースに接続できません",503);
+  const post=await first(stmt(env.DB_POSTS,"SELECT author_id FROM posts WHERE id=? AND parent_id IS NULL",postId));
+  if(!post||String(post.author_id||"")!==targetId)return bad("投稿の通知先を確認できません",403);
+  const liked=await first(stmt(env.DB_LIKES,"SELECT 1 AS liked FROM post_reactions WHERE user_id=? AND post_id=? AND reaction='like' LIMIT 1",user.id,postId));
+  if(!liked)return bad("いいね操作を確認できません",403);
+  const result=await pushSendToUser(env,targetId,{title:"KURO SNS",body:"あなたの投稿にいいねしました",tag:"kuro-like-"+String(user.id),url:"/?post="+encodeURIComponent(postId)});
+  return json({...result,verified:true,ok:Number(result.sent||0)>0});
+ }
+ if(type==="follow"){
+  const targetId=String(input.targetUserId||"");
+  if(!PROFILE_UUID.test(targetId)||targetId===String(user.id))return bad("フォロー通知の対象が正しくありません",400);
+  const query=new URLSearchParams({select:"follower_id",follower_id:"eq."+String(user.id),following_id:"eq."+targetId,limit:"1"});
+  const rows=await supabaseRest(env,user._accessToken,"follows?"+query.toString());
+  if(!Array.isArray(rows)||!rows.length)return bad("フォロー操作を確認できません",403);
+  const result=await pushSendToUser(env,targetId,{title:"KURO SNS",body:"あなたをフォローしました",tag:"kuro-follow-"+String(user.id)});
+  return json({...result,verified:true,ok:Number(result.sent||0)>0});
+ }
+ if(input.messageId||input.groupMessageId||input.groupMentionMessageId||input.replyId||input.notificationId){
+  return json({ok:true,sent:0,registered:0,skipped:"server_delivered"});
+ }
+ return bad("対応していない通知イベントです",400);
+}
 async function saveNotificationSettings(env,userId,value){
  const settings=cleanNotificationSettings(value&&value.notificationPrefs,value&&value.mutedWords);
  await run(stmt(env.DB_SOCIAL,"INSERT INTO notification_preferences(user_id,preferences_json,muted_words_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET preferences_json=excluded.preferences_json,muted_words_json=excluded.muted_words_json,updated_at=excluded.updated_at",userId,JSON.stringify(settings.notificationPrefs),JSON.stringify(settings.mutedWords),now()));
@@ -1348,9 +1372,14 @@ async function notify(env,userId,actorId,kind,text,extra={},ctx=null,actorUser=n
  const notification={id:id(),user_id:userId,actor_id:actorId,kind,body:text,payload:JSON.stringify(extra),created_at:now()};
  await run(stmt(env.DB_SOCIAL,"INSERT INTO notifications(id,user_id,actor_id,kind,body,payload,created_at) VALUES(?,?,?,?,?,?,?)",notification.id,userId,actorId,kind,text,notification.payload,notification.created_at));
  const deliveryState=await broadcast(env,userId,{type:"notification",notification:{id:notification.id,kind,text,ts:notification.created_at,...extra}});
- const hasChatMessage=!!(actorUser&&actorUser._accessToken&&extra.conversationId&&extra.messageId);
+ const hasChatMessage=!!(extra.conversationId&&extra.messageId);
  const pushTask=hasChatMessage
-  ?pushSendViaSupabase(env,actorUser,{type:"sns_message",conversationId:String(extra.conversationId),conversationType:extra.group?"group":"dm",messageId:String(extra.messageId),allowedRecipientIds:[String(userId)]})
+  ?pushSendToUser(env,userId,{
+    title:extra.group?"KURO SNS グループ":"KURO SNS",
+    body:String(text||"新しいメッセージが届きました").slice(0,160),
+    tag:"kuro-message-"+String(extra.messageId),
+    url:(extra.group?"/?group=":"/?chat=")+encodeURIComponent(String(extra.conversationId))
+   })
   :pushSendToUser(env,userId,{title:"KURO SNS",body:String(text||"新しい通知が届きました").slice(0,160),tag:"kuro-notification-"+notification.id,notificationId:notification.id});
  if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(pushTask);
  else await pushTask;
@@ -1569,8 +1598,7 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
   const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+memberId));
   await stub.fetch("https://internal/publish",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(event)});
  }));
- // Keep browser subscriptions in Supabase and send call pushes through the
- // authenticated Edge Function used by DM/group notifications.
+ // Call pushes use the same Worker-owned D1 subscriptions as all other notifications.
  let pushResult={ok:false,sent:0,registered:0,skipped:"not_attempted"};
  try{
   const allowedRecipients=[];
@@ -1581,7 +1609,7 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
   }else{
    allowedRecipients.push(...recipients);
   }
-  pushResult=await pushSendViaSupabase(env,user,{
+  pushResult=await pushSendCallNotifications(env,{
    type:signalType==="invite"?"call_invite":"call_clear",
    senderId:String(user.id),
    callId,conversationId,conversationType,mode,
@@ -1589,10 +1617,10 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
    fromAvatar:String(user.avatar||"").slice(0,2048),
    fromAgoraUid:uid,
    allowedRecipientIds:allowedRecipients
-  });
+  },ctx);
  }catch(error){
   pushResult={ok:false,error:String(error?.message||error).slice(0,160)};
-  console.warn("[kuro-sns-call] Supabase push delivery failed",pushResult);
+  console.warn("[kuro-sns-call] Worker push delivery failed",pushResult);
  }
  return json({ok:true,notified:recipients.length,push:pushResult});
 }
@@ -1630,15 +1658,10 @@ async function route(request,env,u,ctx){
  if(p==="/health")return json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"});
  if(p==="/push/subscriptions"&&(m==="POST"||m==="DELETE"))return await handlePushSubscriptionRoute(request,env,u,p,m);
  if(p==="/push/test"&&m==="POST")return await handlePushSubscriptionRoute(request,env,u,p,m);
+ if(p==="/push/events"&&m==="POST")return await handlePushEventRoute(request,env,u);
 
  if(p==="/internal/push-targets"&&m==="POST"){
-  const b=await body(request),conversationId=String(b.conversationId||""),conversationType=String(b.conversationType||"");
-  if(!PROFILE_UUID.test(conversationId)||!["dm","group"].includes(conversationType))return bad("会話情報が正しくありません",400);
-  const db=conversationType==="dm"?env.DB_DM:env.DB_GROUP;
-  const table=conversationType==="dm"?"direct_messages":"group_messages";
-  const keyColumn=conversationType==="dm"?"conversation_id":"group_id";
-  if(!db)return bad("チャットデータベースに接続できません",503);
-
+  const b=await body(request);
   const postId=String(b.postId||"");
   if(postId){
    if(!PROFILE_UUID.test(postId)||!env.DB_POSTS||!env.DB_LIKES)return bad("投稿データベースに接続できません",503);
@@ -1648,7 +1671,12 @@ async function route(request,env,u,ctx){
    if(!liked)return bad("いいね操作を確認できません",403);
    return json({verified:true,recipientIds:[String(post.author_id)],postId});
   }
-
+  const conversationId=String(b.conversationId||""),conversationType=String(b.conversationType||"");
+  if(!PROFILE_UUID.test(conversationId)||!["dm","group"].includes(conversationType))return bad("会話情報が正しくありません",400);
+  const db=conversationType==="dm"?env.DB_DM:env.DB_GROUP;
+  const table=conversationType==="dm"?"direct_messages":"group_messages";
+  const keyColumn=conversationType==="dm"?"conversation_id":"group_id";
+  if(!db)return bad("チャットデータベースに接続できません",503);
   const messageId=String(b.messageId||"");
   if(messageId){
    if(!PROFILE_UUID.test(messageId))return bad("メッセージIDが正しくありません",400);
@@ -1657,7 +1685,6 @@ async function route(request,env,u,ctx){
    const members=await getCallParticipants(env,conversationType,conversationId,u.id);
    return json({verified:true,recipientIds:members.filter(memberId=>memberId!==String(u.id)),message:String(message.body||"")});
   }
-
   const callId=String(b.callId||"");
   if(!PROFILE_UUID.test(callId))return bad("通話IDが正しくありません",400);
   const historyRow=await first(stmt(db,"SELECT payload FROM "+table+" WHERE "+keyColumn+"=? AND json_valid(payload)=1 AND json_extract(payload,'$.callHistory.callId')=? LIMIT 1",conversationId,callId));

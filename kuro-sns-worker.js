@@ -1691,7 +1691,7 @@ async function deliverModerationNotification(env,outbox){
  // Reusing the outbox ID as the notification ID makes retries idempotent.
  await run(stmt(env.DB_SOCIAL,
   "INSERT OR IGNORE INTO notifications(id,user_id,actor_id,kind,body,payload,created_at) VALUES(?,?,?,?,?,?,?)",
-  String(outbox.id),recipientId,String(outbox.moderator_id||"")||null,"moderation",textValue,payload,Number(outbox.created_at||now())
+  String(outbox.id),recipientId,null,"moderation",textValue,payload,Number(outbox.created_at||now())
  ));
  let deliveryState="failed",lastError="";
  try{
@@ -3858,7 +3858,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
     const outboxId=id(),createdAt=now();
     await run(stmt(env.DB_SOCIAL,
      "INSERT OR IGNORE INTO moderation_notification_outbox(id,report_id,recipient_id,actor_id,target_type,target_id,reason_code,reason_text,reason_detail,moderator_id,state,attempts,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-     outboxId,reportId,String(target.authorId),String(target.authorId),targetType,String(report.target_id),reasonCode,reasonText,reasonDetail,String(u.id),"prepared",0,createdAt
+     outboxId,reportId,String(target.authorId),null,targetType,String(report.target_id),reasonCode,reasonText,reasonDetail,String(u.id),"prepared",0,createdAt
     ));
     outbox=await first(stmt(env.DB_SOCIAL,"SELECT * FROM moderation_notification_outbox WHERE report_id=? LIMIT 1",reportId));
    }

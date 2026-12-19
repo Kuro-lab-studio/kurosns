@@ -2375,7 +2375,6 @@ async function route(request,env,u,ctx){
    }
    try{await notifyMentions(env,u,messageText,{conversationId:x[1],group:true,messageId:mid},[],notificationRecipientIds,ctx)}
    catch(error){console.warn("[kuro-sns-worker] group mention notification failed",{conversationId:x[1],messageId:mid,error:String(error?.message||error).slice(0,160)})}
-   await notifyMentions(env,u,messageText,{conversationId:x[1],group:true,messageId:mid},[],notificationRecipientIds,ctx);
   }
   return json({id:mid,mine:true,name:u.name,text:messageText,img:mediaUrl(media[0])||"",media,ts,replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker,profileShare},201);
  }

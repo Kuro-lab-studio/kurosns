@@ -151,6 +151,7 @@ function storyExpiresAt(story){
 }
 export function scheduleStoryExpiry(){
   if(storyExpiryTimer)clearTimeout(storyExpiryTimer);
+  if(!ME){storyExpiryTimer=null;return}
   storyExpiryTimer=null;
   const expiries=storyList.map(storyExpiresAt).filter(value=>value>Date.now());
   if(!expiries.length)return;
@@ -173,7 +174,8 @@ export function purgeExpiredStories(){
       else renderStoryViewer();
     }
   }
-  if(changed)renderStories();
+  if(changed&&ME)renderStories();
+  if(!ME){storyList=[];storyGroup=[];storyIndex=0;closeStoryViewer()}
   scheduleStoryExpiry();
   return changed;
 }

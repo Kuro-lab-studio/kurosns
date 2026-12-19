@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#4f46e5">
+<title>通報管理センター｜KURO SNS</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f5fb;--card:#fff;--ink:#17172a;--muted:#73738a;--line:#e4e5ee;--accent:#4f46e5;--danger:#d83b45;--soft:#f0f0ff}
+@media(prefers-color-scheme:dark){:root{--bg:#11121a;--card:#1b1d29;--ink:#f3f4fb;--muted:#a1a4b8;--line:#343747;--soft:#292843}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 system-ui,-apple-system,"Noto Sans JP",sans-serif}
+header{position:sticky;top:0;z-index:3;background:var(--card);border-bottom:1px solid var(--line);padding:14px max(18px,calc((100vw - 1240px)/2));display:flex;gap:16px;align-items:center;justify-content:space-between}
+header h1{font-size:18px;margin:0}header a{color:var(--accent);text-decoration:none;font-weight:700}
+main{max-width:1240px;margin:24px auto;padding:0 18px}.toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+select,textarea,button{font:inherit}select,textarea{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 11px}
+button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:9px 13px;cursor:pointer;font-weight:700}
+button.primary{background:var(--accent);border-color:var(--accent);color:white}button.danger{background:var(--danger);border-color:var(--danger);color:white}button:disabled{opacity:.55;cursor:wait}
+.layout{display:grid;grid-template-columns:minmax(300px,.9fr) minmax(380px,1.1fr);gap:16px;align-items:start}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}.panel h2{font-size:15px;margin:0;padding:14px 16px;border-bottom:1px solid var(--line)}
+#list{max-height:calc(100vh - 190px);overflow:auto}.item{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:13px 16px;cursor:pointer}
+.item:hover,.item[aria-selected=true]{background:var(--soft)}.itemtop{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.item b{font-size:13px}.item p{margin:5px 0;color:var(--muted);overflow-wrap:anywhere}.meta{color:var(--muted);font-size:11px}
+.status{display:inline-flex;padding:2px 8px;border-radius:999px;background:var(--soft);font-size:11px;font-weight:800}
+#detail{padding:16px;min-height:230px}.detailrow{padding:10px 0;border-bottom:1px solid var(--line)}
+.detailrow:last-child{border-bottom:0}.detailrow h3{font-size:12px;color:var(--muted);margin:0 0 5px}
+.detailrow p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+.attachments{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.attachments img{max-width:130px;max-height:120px;border-radius:8px;object-fit:cover}
+.empty{padding:28px 16px;color:var(--muted);text-align:center}.notice{padding:18px;background:var(--card);border:1px solid var(--line);border-radius:12px;margin:24px auto;max-width:700px}
+#feedback{min-height:22px;color:var(--muted);font-size:12px}
+@media(max-width:800px){main{padding:0 10px;margin:12px auto}.layout{grid-template-columns:1fr}#list{max-height:38vh}header{padding:12px 14px}header h1{font-size:16px}}
+</style>
+</head>
+<body>
+<header><h1>KURO SNS 通報管理センター</h1><a href="/">KURO SNSへ戻る</a></header>
+<main>
+<section id="gate" class="notice">管理者権限を確認しています…</section>
+<section id="app" hidden>
+ <div class="toolbar">
+  <label>処理状態
+   <select id="status"><option value="">すべて</option><option value="received">未確認</option><option value="reviewing">確認中</option><option value="resolved">対応済み</option><option value="dismissed">対象外</option></select>
+  </label>
+  <button id="reload" type="button">更新</button><span id="count" class="meta"></span>
+ </div>
+ <div class="layout">
+  <section class="panel"><h2>通報一覧</h2><div id="list"><div class="empty">読み込み中…</div></div></section>
+  <section class="panel"><h2>通報の詳細</h2><div id="detail"><div class="empty">左側から通報を選択してください。</div></div></section>
+ </div>
+ <p id="feedback" role="status" aria-live="polite"></p>
+</section>
+</main>
+<script>
+(function(){
+'use strict';
+const API_BASE='/api';
+const gate=document.getElementById('gate'),app=document.getElementById('app'),list=document.getElementById('list'),detail=document.getElementById('detail'),filter=document.getElementById('status'),count=document.getElementById('count'),feedback=document.getElementById('feedback');
+let token=localStorage.getItem('kuro-sns-token')||'',items=[],selectedId='',loading=false;
+const labels={post:'投稿',comment:'コメント',story:'ストーリー',dm:'個人チャット',group_message:'グループチャット',community_message:'コミュニティメッセージ',user:'ユーザー'};
+const statuses={received:'未確認',reviewing:'確認中',resolved:'対応済み',dismissed:'対象外'};
+async function api(path,method='GET',body){
+ const response=await fetch(API_BASE+path,{method,headers:{'Authorization':'Bearer '+token,'Accept':'application/json','Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw new Error(data.error||data.message||'HTTP '+response.status);
+ return data;
+}
+function node(tag,text,cls){
+ const element=document.createElement(tag);
+ if(text!==undefined)element.textContent=String(text);
+ if(cls)element.className=cls;
+ return element;
+}
+function date(value){
+ const number=Number(value),parsed=new Date(Number.isFinite(number)&&number>0?number:value);
+ return Number.isNaN(parsed.getTime())?'日時不明':parsed.toLocaleString('ja-JP');
+}
+function addDetail(parent,title,value){
+ const block=node('div',undefined,'detailrow');
+ block.append(node('h3',title),node('p',value||'（なし）'));
+ parent.appendChild(block);
+}
+function renderList(){
+ list.replaceChildren();count.textContent=items.length+'件';
+ if(!items.length){list.appendChild(node('div','該当する通報はありません。','empty'));return}
+ for(const item of items){
+  const button=node('button',undefined,'item');button.type='button';
+  button.setAttribute('aria-selected',String(String(item.id)===selectedId));
+  const top=node('div',undefined,'itemtop');
+  top.append(node('b',(labels[item.target_type]||item.target_type)+' · '+(item.reporter&&item.reporter.name||'ユーザー')),node('span',statuses[item.status]||item.status,'status'));
+  button.append(top,node('p',item.reason+(item.details?'：'+item.details:'')),node('div',date(item.created_at),'meta'));
+  button.addEventListener('click',()=>selectReport(item.id));
+  list.appendChild(button);
+ }
+}
+async function load(){
+ if(loading)return;loading=true;list.replaceChildren(node('div','読み込み中…','empty'));
+ try{
+  const query=filter.value?'?status='+encodeURIComponent(filter.value):'';
+  const data=await api('/reports'+query);
+  items=Array.isArray(data)?data:(Array.isArray(data.items)?data.items:[]);
+  renderList();
+  if(selectedId&&items.some(item=>String(item.id)===selectedId))await selectReport(selectedId);
+  else{selectedId='';detail.replaceChildren(node('div','左側から通報を選択してください。','empty'))}
+ }catch(error){list.replaceChildren(node('div',error.message,'empty'))}
+ finally{loading=false}
+}
+async function selectReport(id){
+ selectedId=String(id);renderList();detail.replaceChildren(node('div','詳細を読み込み中…','empty'));
+ try{
+  const data=await api('/reports/'+encodeURIComponent(selectedId)),report=data.report||{},target=data.target||null;
+  detail.replaceChildren();
+  addDetail(detail,'通報理由',report.reason);
+  addDetail(detail,'詳細',report.details);
+  addDetail(detail,'通報者',(report.reporter&&report.reporter.name||'ユーザー')+(report.reporter&&report.reporter.handle?' @'+report.reporter.handle:'')+' · '+report.reporter_id);
+  addDetail(detail,'対象種別',(labels[report.target_type]||report.target_type)+' · '+report.target_id);
+  addDetail(detail,'対象投稿者',target&&target.author?(target.author.name||'ユーザー')+(target.author.handle?' @'+target.author.handle:'')+' · '+target.author.id:'対象者情報を取得できません');
+  addDetail(detail,'対象内容',target&&target.text||'対象コンテンツは削除済み、または取得できません。');
+  addDetail(detail,'受付日時',date(report.created_at));
+  addDetail(detail,'現在の状態',statuses[report.status]||report.status);
+  if(target&&Array.isArray(target.media)&&target.media.length){
+   const block=node('div',undefined,'detailrow');block.appendChild(node('h3','添付メディア'));
+   const media=node('div',undefined,'attachments');
+   target.media.forEach(item=>{
+    if(!item.url)return;
+    if(item.type==='video'){
+     const link=node('a','動画を開く');link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';media.appendChild(link);
+    }else{
+     const link=node('a');link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';
+     const image=node('img');image.src=item.url;image.alt='通報対象メディア';image.loading='lazy';link.appendChild(image);media.appendChild(link);
+    }
+   });
+   block.appendChild(media);detail.appendChild(block);
+  }
+  const status=node('select');
+  Object.keys(statuses).forEach(key=>{const option=node('option',statuses[key]);option.value=key;option.selected=key===report.status;status.appendChild(option)});
+  const note=node('textarea');note.rows=2;note.maxLength=500;note.placeholder='対応メモ（任意）';note.value=report.resolution_note||'';
+  const actions=node('div',undefined,'actions');
+  const save=node('button','状態を保存','primary');save.type='button';
+  save.onclick=async()=>{
+   save.disabled=true;feedback.textContent='処理状態を保存しています…';
+   try{await api('/reports/'+encodeURIComponent(selectedId),'PATCH',{status:status.value,resolutionNote:note.value});feedback.textContent='通報の状態を更新しました。';await load();await selectReport(selectedId)}
+   catch(error){feedback.textContent=error.message}
+   finally{save.disabled=false}
+  };
+  actions.appendChild(save);
+  if(report.target_type!=='user'){
+   const remove=node('button','対象コンテンツを削除','danger');remove.type='button';
+   remove.onclick=async()=>{
+    if(!confirm('通報対象のコンテンツを削除し、この通報を対応済みにします。よろしいですか？'))return;
+    remove.disabled=true;feedback.textContent='対象コンテンツを削除しています…';
+    try{await api('/reports/'+encodeURIComponent(selectedId)+'/action','POST',{action:'delete_content',resolutionNote:note.value||'通報に基づき対象コンテンツを削除'});feedback.textContent='対象コンテンツを削除し、通報を対応済みにしました。';await load();await selectReport(selectedId)}
+    catch(error){feedback.textContent=error.message}
+    finally{remove.disabled=false}
+   };
+   actions.appendChild(remove);
+  }else{
+   actions.appendChild(node('span','ユーザーアカウントの停止・削除はこの画面では実行できません。','meta'));
+  }
+  const noteBlock=node('div',undefined,'detailrow');noteBlock.append(node('h3','対応メモ'),status,note,actions);detail.appendChild(noteBlock);
+ }catch(error){detail.replaceChildren(node('div',error.message,'empty'))}
+}
+document.getElementById('reload').addEventListener('click',load);
+filter.addEventListener('change',()=>{selectedId='';load()});
+(async()=>{
+ if(!token){gate.textContent='KURO SNSにログインしてから管理センターを開いてください。';return}
+ try{
+  const me=await api('/me');
+  if(!me||me.reportAdmin!==true){gate.textContent='このアカウントには通報管理者権限がありません。';return}
+  gate.hidden=true;app.hidden=false;await load();
+ }catch(error){gate.textContent='管理者権限を確認できませんでした：'+error.message+'。KURO SNSへログインし直してください。'}
+})();
+})();
+</script>
+</body>
+</html>

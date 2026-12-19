@@ -2,12 +2,12 @@
 (function () {
   "use strict";
   const importers = {
-    "home": () => import("./features/home.js?v=20261219-storyfix1"),
+    "home": () => import("./features/home.js?v=20261219-reports1"),
     "search": () => import("./features/search.js?v=20261218-ui1"),
-    "posts": () => import("./features/posts.js?v=20261217-paging4"),
-    "community": () => import("./features/community.js?v=20261218-ui1"),
-    "settings": () => import("./features/settings.js?v=20261217-paging4"),
-    "chat": () => import("./features/chat.js?v=20261219-chatfix3"),
+    "posts": () => import("./features/posts.js?v=20261219-reports1"),
+    "community": () => import("./features/community.js?v=20261219-reports1"),
+    "settings": () => import("./features/settings.js?v=20261219-reports1"),
+    "chat": () => import("./features/chat.js?v=20261219-reports1"),
     "notifications": () => import("./features/notifications.js?v=20261217-notification-group1"),
     "profile": () => import("./features/profile.js?v=20261218-ui1"),
     "calls": () => import("./features/calls.js?v=20261217-paging4")

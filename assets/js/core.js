@@ -636,7 +636,8 @@ const LocalAPI={
     return rows.filter(post=>{const text=String(post.text||'');if(type==='hashtags')return extractSearchHashtags(text).includes(q);if(type==='images')return !!(post.img||(Array.isArray(post.media)&&post.media.some(media=>String(media&&media.type||'image')==='image')))&&(!q||includes(text));return includes(text)}).slice(0,40).map(post=>({...post,kind:type}));
   },
   followedUsers:async()=>{const d=db(),blocked=new Set((d.blockedUsers||[]).map(String)),following=new Set((d.following||[]).map(String));return(d.users||[]).filter(u=>String(u.id)!==String(d.user.id)&&!blocked.has(String(u.id))&&following.has(String(u.id))).map(u=>({...u,isFollowing:true}))},
-  reportPost:async(id,reason)=>mut(d=>{const p=d.posts.find(x=>String(x.id)===String(id));if(!p)throw friendly('投稿が見つかりません');if(String(p.uid)===String(d.user.id))throw friendly('自分の投稿は報告できません');d.reports=d.reports||[];d.reports.push({id:uid(),postId:p.id,authorId:p.uid,reporterId:d.user.id,reason:String(reason||'その他'),ts:Date.now(),status:'received'});d.notifs.push({id:uid(),text:'報告を受け付けました。ご協力ありがとうございます。',ts:Date.now(),read:false});return true}),
+  reportContent:async(type,targetId,reason,details='')=>mut(d=>{d.reports=d.reports||[];if(d.reports.some(item=>String(item.type||'post')===String(type)&&String(item.targetId||item.postId)===String(targetId)))throw friendly('この内容は既に報告されています');d.reports.push({id:uid(),type:String(type),targetId:String(targetId),reporterId:d.user.id,reason:String(reason||'その他'),details:String(details||'').slice(0,1000),ts:Date.now(),status:'received'});d.notifs.push({id:uid(),text:'通報を受け付けました。ご協力ありがとうございます。',ts:Date.now(),read:false});return true}),
+   reportPost:async(id,reason)=>LocalAPI.reportContent('post',id,reason),
   blockUser:async userId=>mut(d=>{if(String(userId)===String(d.user.id))throw friendly('自分自身はブロックできません');d.blockedUsers=d.blockedUsers||[];if(!d.blockedUsers.map(String).includes(String(userId)))d.blockedUsers.push(String(userId));d.following=(d.following||[]).filter(id=>String(id)!==String(userId));d.followingByUser[d.user.id]=d.following.slice();d.followedByUser[d.user.id]=(d.followedByUser[d.user.id]||[]).filter(id=>String(id)!==String(userId));d.followingByUser[userId]=(d.followingByUser[userId]||[]).filter(id=>String(id)!==String(d.user.id))}),
   blockedUsers:async()=>{const d=db(),lookup=localCommunityUsers(d);return(d.blockedUsers||[]).map(id=>lookup.get(String(id))).filter(Boolean)},
   unblockUser:async userId=>mut(d=>{d.blockedUsers=(d.blockedUsers||[]).filter(id=>String(id)!==String(userId))}),
@@ -1114,7 +1115,12 @@ const RemoteAPI={
   deleteMessage:(i,id)=>R('DELETE','/conversations/'+i+'/messages/'+id),
   reactMessage:(i,id,emoji,active)=>R('PUT','/conversations/'+i+'/messages/'+id+'/reactions',{emoji,active}),
   reactStory:(id,emoji)=>R('PUT','/stories/'+id+'/react',{emoji}),
-  reportPost:(id,reason)=>R('POST','/reports',{type:'post',id,reason}),
+  reportContent:(type,id,reason,details='')=>R('POST','/reports',{type,id,reason,details}),
+   reportPost:(id,reason)=>R('POST','/reports',{type:'post',id,reason}),
+   reports:(status='',limit=50)=>R('GET','/reports?'+new URLSearchParams({...(status?{status}:{}),limit:String(limit)}).toString()),
+   reportDetail:id=>R('GET','/reports/'+encodeURIComponent(id)),
+   updateReport:(id,status,resolutionNote='')=>R('PATCH','/reports/'+encodeURIComponent(id),{status,resolutionNote}),
+   actOnReport:(id,action,resolutionNote='')=>R('POST','/reports/'+encodeURIComponent(id)+'/action',{action,resolutionNote}),
   blockUser:id=>R('PUT','/users/'+id+'/block'),
   unblockUser:id=>R('DELETE','/users/'+id+'/block'),
   blockedUsers:()=>R('GET','/blocked-users'),
@@ -2673,6 +2679,17 @@ function dlg(title,build,wide,keepModal=false){
   const m=$('#dlg'),b=$('#dbox');b.innerHTML='';b.style.width=wide?'min(520px,94vw)':'';b.appendChild(h('h2',null,title));build(b,()=>{m.hidden=true});m.hidden=false
 }
 $('#dlg').addEventListener('mousedown',e=>{if(e.target.id==='dlg')e.target.hidden=true});
+window.KuroSNSReportContent=async function(type,targetId,label='コンテンツ'){
+ if(!ME||!targetId){toast('通報対象を確認できません');return}
+ if(!new Set(['post','comment','story','dm','group_message','community_message','user']).has(String(type))){toast('通報対象の種類が正しくありません');return}
+ dlg(label+'を通報',(box,close)=>{
+  const reason=h('select');reason.className='field';
+  ['スパム','嫌がらせ・いじめ','不適切な内容','なりすまし','詐欺・なりすまし誘導','個人情報','権利侵害','その他'].forEach(value=>{const option=h('option',null,value);option.value=value;reason.appendChild(option)});
+  const details=h('textarea','tool-textarea');details.rows=3;details.maxLength=1000;details.placeholder='詳細（任意・1000文字まで）';
+  const submit=bx('通報する','danger',async()=>{submit.disabled=true;try{await API.reportContent(type,String(targetId),reason.value,details.value.trim());close();toast('通報を受け付けました。ご協力ありがとうございます。')}catch(error){toast(error.message||'通報を送信できませんでした')}finally{submit.disabled=false}});
+  box.append(fld('通報理由',reason),fld('詳細（任意）',details),row(bx('キャンセル','ghost',close),submit));
+ },false,true);
+};
 
 /* ---------- コミュニティ ---------- */
 let C={list:[],available:[],cid:null,chs:[],chid:null,mem:[],mq:''};

@@ -65,3 +65,11 @@ The sweep is bounded to 20 post roots and 200 messages per chat type per run, th
 The official public sites use the shared server-side KURO SNS account and data services. The browser-only LocalAPI is retained solely for unconfigured local development/testing and is not used as the production account or synchronization system. Device-specific presentation settings (such as theme and feed display) may still be stored in the browser.
 
 PC and mobile have independently maintained frontends, but share the same API, authentication, and account data. The public product pages describe the current shared features and distinguish profile links from external sign-in providers.
+## Report moderation access
+
+The report management centre at `/admin/reports/` is protected by Worker-side authorization. Add either of these non-secret Worker variables in the `kuro-sns-api` Worker settings (Variables and Secrets):
+
+- `REPORT_ADMIN_HANDLES`: comma-, semicolon-, or newline-separated KURO SNS handles. An optional leading `@` is accepted.
+- `REPORT_ADMIN_USER_IDS`: comma-, semicolon-, or newline-separated Supabase user UUIDs.
+
+Only explicitly listed accounts (plus any currently configured global super-admin) receive the `reportAdmin` profile flag or access to report review/update/delete actions. Do not add an account without confirming the intended operator.

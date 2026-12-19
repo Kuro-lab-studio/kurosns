@@ -3312,13 +3312,12 @@ $('#chimg').onclick=()=>{
 /* KURO SNS lazy feature: notifications.refreshFollowingFeedAfterFollowChange */
 /* KURO SNS lazy feature: notifications.followAndPush */
 /* KURO SNS lazy feature: notifications.kuroPushAccessToken */
-const KURO_PUSH_PUBLIC_KEY_ENDPOINT=API_BASE+'/push/public-key';
-const KURO_PUSH_EVENT_ENDPOINT=API_BASE+'/push/events';
-const KURO_PUSH_SUBSCRIPTIONS_ENDPOINT=API_BASE+'/push/subscriptions';
+const KURO_PUSH_FUNCTION_ENDPOINT=SUPABASE_PROXY_BASE+'/functions/v1/send-chat-push';
+const KURO_PUSH_SUBSCRIPTIONS_ENDPOINT=SUPABASE_PROXY_BASE+'/rest/v1/push_subscriptions';
 async function kuroPushPublicKey(){
-  const response=await fetch(KURO_PUSH_PUBLIC_KEY_ENDPOINT,{
-    method:'GET',credentials:'same-origin',cache:'no-store',
-    headers:{'Accept':'application/json'}
+  const response=await fetch(KURO_PUSH_FUNCTION_ENDPOINT,{
+    method:'GET',credentials:'omit',cache:'no-store',
+    headers:{'Accept':'application/json','apikey':String(KURO_CONFIG.supabaseAnonKey||'')}
   });
   const raw=await response.text();
   let data={};try{data=raw?JSON.parse(raw):{}}catch(_){}
@@ -3378,18 +3377,6 @@ async function refreshKuroPushStatus(){
     if(subscription){
       try{keyMatches=kuroPushSubscriptionUsesPublicKey(subscription,await kuroPushPublicKey())}
       catch(_){keyMatches=false}
-    }
-    if(subscription&&keyMatches){
-      const sessionResult=await supabaseAuth.auth.getSession();
-      const pushAccessToken=String(sessionResult&&!sessionResult.error&&sessionResult.data&&sessionResult.data.session&&sessionResult.data.session.access_token||token||'').trim();
-      if(pushAccessToken){
-        const syncResponse=await fetch(KURO_PUSH_SUBSCRIPTIONS_ENDPOINT,{
-          method:'POST',credentials:'same-origin',cache:'no-store',
-          headers:{'Authorization':'Bearer '+pushAccessToken,'Content-Type':'application/json','Accept':'application/json'},
-          body:JSON.stringify({subscription:{...subscription.toJSON(),origin:window.location.origin}})
-        });
-        if(!syncResponse.ok)throw new Error('通知端末の再登録に失敗しました（HTTP '+syncResponse.status+'）。');
-      }
     }
     const needsReregistration=!!subscription&&!keyMatches;
     const isPushEnabled=!!subscription&&keyMatches;

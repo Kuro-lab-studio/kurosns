@@ -958,6 +958,9 @@ export async function loadMsgs(options={}){
   else if(silent&&!wasAtBottom&&!options.jumpLatest)body.scrollTop=Math.min(oldTop,Math.max(0,body.scrollHeight-body.clientHeight));
   else if(!query||options.jumpLatest)bottom(body);else body.scrollTop=0;
   syncChatJumpButton();
+  if(!olderPage&&!activeQuery&&typeof window.KuroSNSSyncChatChanges==='function'){
+    Promise.resolve(window.KuroSNSSyncChatChanges(selectedConversationId)).catch(error=>console.warn('KURO chat mutation catch-up failed:',error));
+  }
 }
 
 export function createClientMessageId(){

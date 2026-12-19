@@ -59,7 +59,7 @@ type = "durable-object"
 storage = "sqlite"
 
 [triggers]
-crons = ["17 3 * * *"]
+crons = ["*/15 * * * *", "17 3 * * *"]
 
 [observability]
 enabled = true

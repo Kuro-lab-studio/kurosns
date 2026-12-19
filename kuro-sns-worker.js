@@ -282,8 +282,8 @@ function isSuperAdmin(u){
 function isReportAdmin(u,env){
  if(!u)return false;
  if(isSuperAdmin(u))return true;
- const handles=new Set(String(env?.REPORT_ADMIN_HANDLES||"").split(/[;,\\n]/).map(value=>value.trim().replace(/^@/,"").toLowerCase()).filter(Boolean));
- const userIds=new Set(String(env?.REPORT_ADMIN_USER_IDS||"").split(/[;,\\n]/).map(value=>value.trim().toLowerCase()).filter(Boolean));
+ const handles=new Set(String(env?.REPORT_ADMIN_HANDLES||"").split(/[;,\r\n]+/).map(value=>value.trim().replace(/^@/,"").toLowerCase()).filter(Boolean));
+ const userIds=new Set(String(env?.REPORT_ADMIN_USER_IDS||"").split(/[;,\r\n]+/).map(value=>value.trim().toLowerCase()).filter(Boolean));
  return handles.has(String(u.handle||"").trim().replace(/^@/,"").toLowerCase())||userIds.has(String(u.id||"").trim().toLowerCase());
 }
 async function supabaseRest(env,token,resource,options={}){

@@ -1011,6 +1011,8 @@ async function getCommunityNotificationSettings(env,userId,communityId){
  return cleanCommunityNotificationSettings(value);
 }
 function notificationPassesGlobalSettings(settings,kind,text,extra={}){
+ // Moderation notices are mandatory and bypass user notification preferences and mute words.
+ if(kind==="moderation"||extra.moderation===true)return true;
  if(settings.notificationPrefs[kind]===false)return false;
  if(extra.communityId&&extra.channelId&&settings.notificationPrefs.community===false)return false;
  const normalized=(String(text||"")+" "+String(extra.snippet||"")).toLowerCase();
@@ -1641,6 +1643,93 @@ async function removeReportedContent(env,user,report){
  else if(type==="group_message"){const row=await first(stmt(env.DB_GROUP,"SELECT group_id FROM group_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_GROUP,"UPDATE group_messages SET deleted_at=? WHERE id=?",at,targetId));await broadcastChatMutation(env,row.group_id,true,user.id,{action:"delete",eventId:"chat-report-delete:"+row.group_id+":"+targetId+":"+at,messageId:targetId,deletedAt:at})}
  else if(type==="community_message"){const row=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_COMMUNITY,"UPDATE community_messages SET deleted_at=? WHERE id=?",at,targetId))}
  else return false;return true;
+}
+
+const MODERATION_DELETE_REASON_LABELS=Object.freeze({
+ "spam":"スパム",
+ "harassment":"誹謗中傷・嫌がらせ",
+ "inappropriate":"不適切な内容",
+ "rights":"権利侵害",
+ "personal_information":"個人情報",
+ "other":"その他"
+});
+const MODERATION_TARGET_LABELS=Object.freeze({
+ post:"投稿",comment:"コメント",story:"ストーリー",dm:"個人チャット",
+ group_message:"グループチャット",community_message:"コミュニティのメッセージ"
+});
+const moderationNotificationOutboxReadyDbs=new WeakSet();
+async function ensureModerationNotificationOutboxSchema(db){
+ if(!db||moderationNotificationOutboxReadyDbs.has(db))return;
+ await run(stmt(db,"CREATE TABLE IF NOT EXISTS moderation_notification_outbox (id TEXT PRIMARY KEY,report_id TEXT NOT NULL UNIQUE,recipient_id TEXT NOT NULL,actor_id TEXT,target_type TEXT NOT NULL,target_id TEXT NOT NULL,reason_code TEXT NOT NULL,reason_text TEXT NOT NULL,reason_detail TEXT NOT NULL DEFAULT '',moderator_id TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'prepared',attempts INTEGER NOT NULL DEFAULT 0,last_error TEXT NOT NULL DEFAULT '',delivery_state TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL,sent_at INTEGER)"));
+ await run(stmt(db,"CREATE INDEX IF NOT EXISTS idx_moderation_notification_outbox_state ON moderation_notification_outbox(state,created_at)"));
+ moderationNotificationOutboxReadyDbs.add(db);
+}
+async function moderationTargetStillExists(env,type,targetId){
+ let row=null;
+ if(type==="post")row=await first(stmt(env.DB_POSTS,"SELECT id FROM posts WHERE id=? LIMIT 1",targetId));
+ else if(type==="comment")row=await first(stmt(env.DB_COMMENTS,"SELECT id FROM comments WHERE id=? LIMIT 1",targetId));
+ else if(type==="story")row=await first(stmt(env.DB_SOCIAL,"SELECT id FROM stories WHERE id=? LIMIT 1",targetId));
+ else if(type==="dm")row=await first(stmt(env.DB_DM,"SELECT id FROM direct_messages WHERE id=? AND deleted_at IS NULL LIMIT 1",targetId));
+ else if(type==="group_message")row=await first(stmt(env.DB_GROUP,"SELECT id FROM group_messages WHERE id=? AND deleted_at IS NULL LIMIT 1",targetId));
+ else if(type==="community_message")row=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_messages WHERE id=? AND deleted_at IS NULL LIMIT 1",targetId));
+ return !!row;
+}
+async function deliverModerationNotification(env,outbox){
+ const recipientId=String(outbox.recipient_id||"");
+ if(!recipientId)throw new Error("削除通知の宛先がありません");
+ const targetLabel=MODERATION_TARGET_LABELS[String(outbox.target_type||"")]||"コンテンツ";
+ const reasonText=String(outbox.reason_text||"その他");
+ const detail=String(outbox.reason_detail||"").trim();
+ const textValue="KURO SNS運営によりあなたの"+targetLabel+"が削除されました。\\n削除理由："+reasonText+(detail?"\\n詳細："+detail:"");
+ const extra={
+  moderation:true,systemActorName:"KURO SNS運営",title:targetLabel+"が削除されました",
+  targetType:String(outbox.target_type||""),targetId:String(outbox.target_id||""),
+  reasonCode:String(outbox.reason_code||"other"),reasonText,reasonDetail:detail,
+  reportId:String(outbox.report_id||""),deletedAt:Number(outbox.created_at||now())
+ };
+ const payload=JSON.stringify(extra);
+ // Reusing the outbox ID as the notification ID makes retries idempotent.
+ await run(stmt(env.DB_SOCIAL,
+  "INSERT OR IGNORE INTO notifications(id,user_id,actor_id,kind,body,payload,created_at) VALUES(?,?,?,?,?,?,?)",
+  String(outbox.id),recipientId,String(outbox.moderator_id||"")||null,"moderation",textValue,payload,Number(outbox.created_at||now())
+ ));
+ let deliveryState="failed",lastError="";
+ try{
+  deliveryState=await broadcast(env,recipientId,{
+   type:"notification",eventId:"moderation-delete:"+String(outbox.id),
+   notification:{id:String(outbox.id),kind:"moderation",text:textValue,ts:Number(outbox.created_at||now()),read:false,...extra}
+  });
+ }catch(error){lastError=String(error?.message||error).slice(0,300);}
+ const sent=deliveryState==="delivered"||deliveryState==="queued";
+ await run(stmt(env.DB_SOCIAL,
+  "UPDATE moderation_notification_outbox SET state=?,attempts=attempts+1,last_error=?,delivery_state=?,sent_at=? WHERE id=?",
+  sent?"sent":"ready",lastError||(sent?"":"リアルタイム通知の配信に失敗しました"),deliveryState,sent?now():null,String(outbox.id)
+ ));
+ return{sent,deliveryState};
+}
+async function flushModerationNotificationOutbox(env){
+ if(!env?.DB_SOCIAL)return{checked:0,sent:0};
+ await ensureModerationNotificationOutboxSchema(env.DB_SOCIAL);
+ const pending=await all(stmt(env.DB_SOCIAL,"SELECT * FROM moderation_notification_outbox WHERE state='prepared' ORDER BY created_at ASC LIMIT 50"));
+ const promoted=[];
+ for(const row of pending){
+  try{
+   const exists=await moderationTargetStillExists(env,String(row.target_type||""),String(row.target_id||""));
+   // Recover a deletion that completed just before a Worker interruption.
+   if(!exists){
+    await run(stmt(env.DB_SOCIAL,"UPDATE moderation_notification_outbox SET state='ready',last_error='' WHERE id=? AND state='prepared'",row.id));
+    promoted.push({...row,state:"ready"});
+   }
+  }catch(error){console.warn("[kuro-sns-moderation] outbox reconcile failed",String(error?.message||error).slice(0,160));}
+ }
+ const ready=await all(stmt(env.DB_SOCIAL,"SELECT * FROM moderation_notification_outbox WHERE state='ready' ORDER BY created_at ASC LIMIT 50"));
+ const rows=[...promoted,...ready.filter(row=>!promoted.some(item=>String(item.id)===String(row.id)))];
+ let sent=0;
+ for(const row of rows){
+  try{const result=await deliverModerationNotification(env,row);if(result.sent)sent++;}
+  catch(error){console.error("[kuro-sns-moderation] notification retry failed",{id:row.id,error:String(error?.message||error).slice(0,200)});}
+ }
+ return{checked:pending.length+ready.length,sent};
 }
 
 async function route(request,env,u,ctx){
@@ -3507,7 +3596,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    allowed.push(row);
   }
   const profiles=await getSupabaseProfiles(env,u._accessToken,allowed.map(row=>row.actor_id));
-  const items=allowed.map(row=>{const extra=JSON.parse(row.payload||"{}"),profileRow=profiles.get(String(row.actor_id)),actor=profileRow?profileFromRow(profileRow):null;const text=row.kind==="follow"?((actor?.name||"ユーザー")+"さんがあなたをフォローしました"):row.body;return{...extra,id:row.id,text,actorId:row.actor_id,actorName:actor?.name||"",actorHandle:actor?.handle||"",actorAvatar:actor?.avatar||"",actorBio:actor?.bio||"",ts:row.created_at,read:!!row.read_at,kind:row.kind};});
+  const items=allowed.map(row=>{const extra=JSON.parse(row.payload||"{}"),profileRow=profiles.get(String(row.actor_id)),actor=profileRow?profileFromRow(profileRow):null;const text=row.kind==="follow"?((actor?.name||"ユーザー")+"さんがあなたをフォローしました"):row.body;return{...extra,id:row.id,text,actorId:row.actor_id,actorName:extra.systemActorName||actor?.name||"",actorHandle:actor?.handle||"",actorAvatar:actor?.avatar||"",actorBio:actor?.bio||"",ts:row.created_at,read:!!row.read_at,kind:row.kind};});
   return json(paged?{items,next}:items);
  }
  if(p==="/notifications/read"&&m==="POST"){
@@ -3746,17 +3835,51 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    await run(stmt(env.DB_SOCIAL,"UPDATE reports SET status=?,reviewed_by=?,reviewed_at=?,resolution_note=? WHERE id=?",status,reviewedBy,reviewedAt,note,reportId));
    return json({ok:true,id:reportId,status});
   }
-  const reportActionMatch=p.match(/^\/reports\/([^/]+)\/action$/);
+  const reportActionMatch=p.match(/^\\/reports\\/([^/]+)\\/action$/);
   if(reportActionMatch&&m==="POST"){
    if(!await hasReportModerationAccess(u,env))return bad("通報を管理する権限がありません。KUROLABのModerator以上の管理者権限が必要です",403);
    const reportId=String(reportActionMatch[1]||"");if(!PROFILE_UUID.test(reportId))return bad("通報IDが正しくありません",400);
    const report=await first(stmt(env.DB_SOCIAL,"SELECT * FROM reports WHERE id=?",reportId));if(!report)return bad("通報が見つかりません",404);
    const b=await body(request);if(String(b.action||"")!=="delete_content")return bad("処理内容が正しくありません",400);
-   if(String(report.target_type)==="user")return bad("ユーザーアカウントの削除はこの画面から実行できません",400);
-   const removed=await removeReportedContent(env,u,report);if(!removed)return bad("対象コンテンツは既に存在しないか、削除されています",404);
+   const targetType=String(report.target_type||"");
+   if(targetType==="user")return bad("ユーザーアカウントの削除はこの画面から実行できません",400);
+   const reasonCode=String(b.removalReasonCode||"").trim();
+   const reasonText=MODERATION_DELETE_REASON_LABELS[reasonCode];
+   const reasonDetail=String(b.removalReasonDetail||"").trim().slice(0,500);
+   if(!reasonText)return bad("削除理由を選択してください",400);
+   if(reasonCode==="other"&&!reasonDetail)return bad("「その他」の場合は削除理由の詳細を入力してください",400);
+   await ensureModerationNotificationOutboxSchema(env.DB_SOCIAL);
+   let outbox=await first(stmt(env.DB_SOCIAL,"SELECT * FROM moderation_notification_outbox WHERE report_id=? LIMIT 1",reportId));
+   if(outbox&&String(outbox.reason_code)!==reasonCode)return bad("この通報には別の削除理由で処理待ち・処理済みの記録があります。通報履歴を確認してください",409);
+   if(outbox&&String(outbox.state)==="sent")return json({ok:true,id:reportId,status:"resolved",contentRemoved:true,notificationSent:true,duplicate:true});
+   if(!outbox){
+    const target=await getReportTarget(env,u,targetType,String(report.target_id||""),false);
+    if(!target||!PROFILE_UUID.test(String(target.authorId||"")))return bad("削除対象または投稿主を確認できません",404);
+    const outboxId=id(),createdAt=now();
+    await run(stmt(env.DB_SOCIAL,
+     "INSERT OR IGNORE INTO moderation_notification_outbox(id,report_id,recipient_id,actor_id,target_type,target_id,reason_code,reason_text,reason_detail,moderator_id,state,attempts,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+     outboxId,reportId,String(target.authorId),String(target.authorId),targetType,String(report.target_id),reasonCode,reasonText,reasonDetail,String(u.id),"prepared",0,createdAt
+    ));
+    outbox=await first(stmt(env.DB_SOCIAL,"SELECT * FROM moderation_notification_outbox WHERE report_id=? LIMIT 1",reportId));
+   }
+   if(!outbox)return bad("削除通知の準備に失敗しました",503);
+   if(String(outbox.state)==="cancelled")return bad("この削除処理はキャンセルされています。対象を再確認してください",409);
+   if(String(outbox.state)==="prepared"){
+    const exists=await moderationTargetStillExists(env,targetType,String(report.target_id||""));
+    if(exists){
+     const removed=await removeReportedContent(env,u,report);
+     if(!removed&&await moderationTargetStillExists(env,targetType,String(report.target_id||""))){
+      await run(stmt(env.DB_SOCIAL,"UPDATE moderation_notification_outbox SET state='cancelled',last_error='content_removal_failed' WHERE id=? AND state='prepared'",outbox.id));
+      return bad("対象コンテンツを削除できませんでした。投稿はそのまま残っています",503);
+     }
+    }
+    await run(stmt(env.DB_SOCIAL,"UPDATE moderation_notification_outbox SET state='ready',last_error='' WHERE id=? AND state='prepared'",outbox.id));
+   }
    const note=String(b.resolutionNote||"通報に基づき対象コンテンツを削除").trim().slice(0,500);
    await run(stmt(env.DB_SOCIAL,"UPDATE reports SET status='resolved',reviewed_by=?,reviewed_at=?,resolution_note=? WHERE id=?",u.id,now(),note,reportId));
-   return json({ok:true,id:reportId,status:"resolved",contentRemoved:true});
+   outbox=await first(stmt(env.DB_SOCIAL,"SELECT * FROM moderation_notification_outbox WHERE id=? LIMIT 1",outbox.id));
+   const delivery=await deliverModerationNotification(env,outbox);
+   return json({ok:true,id:reportId,status:"resolved",contentRemoved:true,notificationSent:delivery.sent,notificationDelivery:delivery.deliveryState});
   }
   if(p==="/uploads/video/sign"&&m==="POST"){
    const cloudName=String(env.CLOUDINARY_CLOUD_NAME||"").trim();
@@ -4213,8 +4336,10 @@ export default {async fetch(request,env,ctx){
  async queue(batch,env){
   return await processRealtimeRetryBatch(batch,env);
  },
- async scheduled(controller,env){
+ async scheduled(controller,env,ctx){
   const currentTime=Date.now();
+  const moderationDelivery=await flushModerationNotificationOutbox(env);
+  if(moderationDelivery.sent)console.info("[kuro-sns-moderation] deletion notices delivered",moderationDelivery);
   if(String(controller?.cron||"")==="*/15 * * * *"){
    const removed=await cleanupExpiredStories(env,currentTime,500);
    if(removed)console.info("[kuro-sns-retention] expired stories removed",removed);

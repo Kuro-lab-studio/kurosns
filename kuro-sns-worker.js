@@ -1680,7 +1680,7 @@ async function deliverModerationNotification(env,outbox){
  const targetLabel=MODERATION_TARGET_LABELS[String(outbox.target_type||"")]||"コンテンツ";
  const reasonText=String(outbox.reason_text||"その他");
  const detail=String(outbox.reason_detail||"").trim();
- const textValue="KURO SNS運営によりあなたの"+targetLabel+"が削除されました。\\n削除理由："+reasonText+(detail?"\\n詳細："+detail:"");
+ const textValue="KURO SNS運営によりあなたの"+targetLabel+"が削除されました。\n削除理由："+reasonText+(detail?"\n詳細："+detail:"");
  const extra={
   moderation:true,systemActorName:"KURO SNS運営",title:targetLabel+"が削除されました",
   targetType:String(outbox.target_type||""),targetId:String(outbox.target_id||""),
@@ -3835,7 +3835,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    await run(stmt(env.DB_SOCIAL,"UPDATE reports SET status=?,reviewed_by=?,reviewed_at=?,resolution_note=? WHERE id=?",status,reviewedBy,reviewedAt,note,reportId));
    return json({ok:true,id:reportId,status});
   }
-  const reportActionMatch=p.match(/^\\/reports\\/([^/]+)\\/action$/);
+  const reportActionMatch=p.match(/^\/reports\\/([^/]+)\\/action$/);
   if(reportActionMatch&&m==="POST"){
    if(!await hasReportModerationAccess(u,env))return bad("通報を管理する権限がありません。KUROLABのModerator以上の管理者権限が必要です",403);
    const reportId=String(reportActionMatch[1]||"");if(!PROFILE_UUID.test(reportId))return bad("通報IDが正しくありません",400);

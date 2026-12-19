@@ -6317,7 +6317,7 @@ $('#cimg').onclick=()=>{
     try{
       for(const file of files){
         const mime=String(file.type||'').toLowerCase();
-        if(!file.size)throw new Error('添付ファイルの容量を確認できません');
+        if(!file.size||(!mime.startsWith('video/')&&file.size>50*1024*1024))throw new Error('動画以外の添付ファイルは1件50MB以下にしてください');
         if(mime.startsWith('video/')){
           if(file.size>100*1024*1024)throw new Error('動画は1件100MB以下にしてください');
           const uploaded=await API.uploadVideo(file);attachments.push({...uploaded,name:file.name,mime});
@@ -8456,7 +8456,7 @@ $('#chimg').onclick=()=>{
     try{
       for(const file of files){
         const mime=String(file.type||'').toLowerCase();
-        if(!file.size)throw new Error('添付ファイルの容量を確認できません');
+        if(!file.size||(!mime.startsWith('video/')&&file.size>50*1024*1024))throw new Error('動画以外の添付ファイルは1件50MB以下にしてください');
         if(mime.startsWith('video/')){
           if(file.size>100*1024*1024)throw new Error('動画は1件100MB以下にしてください');
           const uploaded=await API.uploadVideo(file);

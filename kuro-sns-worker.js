@@ -3469,13 +3469,21 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   if(!env.DB_SOCIAL)return bad("通知データベースに接続できません",503);
   const following=await getSupabaseFollowingIds(env,u._accessToken,u.id);
   if(!following.has(targetUserId))return bad("フォロー関係を確認できません",403);
+  let followBack=false;
+  try{
+   const targetFollowing=await getSupabaseFollowingIds(env,u._accessToken,targetUserId);
+   followBack=targetFollowing.has(String(u.id));
+  }catch(error){
+   console.warn("[follow-notification] reciprocal relation lookup failed",String(error?.message||error).slice(0,160));
+  }
+  const kind=followBack?"follow_back":"follow";
   const recent=await first(stmt(env.DB_SOCIAL,
-   "SELECT id FROM notifications WHERE user_id=? AND actor_id=? AND kind='follow' AND created_at>=? ORDER BY created_at DESC LIMIT 1",
+   "SELECT id FROM notifications WHERE user_id=? AND actor_id=? AND kind IN ('follow','follow_back') AND created_at>=? ORDER BY created_at DESC LIMIT 1",
    targetUserId,u.id,now()-60000
   ));
   if(recent)return json({ok:true,duplicate:true,notificationId:String(recent.id)});
   const message=String(u.name||u.handle||"ユーザー")+"さんがあなたをフォローしました";
-  const notification=await notify(env,targetUserId,u.id,"follow",message,{handle:String(u.handle||"")},ctx,u);
+  const notification=await notify(env,targetUserId,u.id,kind,message,{handle:String(u.handle||"")},ctx,u);
   return json({ok:true,notificationId:notification?.id||null,skipped:notification?null:"notification_disabled_or_blocked"});
  }
  if(p==="/notifications"&&m==="GET"){

@@ -1,7 +1,7 @@
 
 /* =====================================================================
  *  Kuro SNS — 接続設定
- *  このテストページはローカル保存を標準とし、設定ファイルにAPI URLとSupabase公開キーがある場合はCloudflare Worker経由のRemoteAPIを使用します。
+ *  公式公開サイトはCloudflare Worker / Supabaseを使うRemoteAPIで動作します。LocalAPIは未設定の開発・テスト環境専用です。
 
  *  RemoteAPI が呼ぶエンドポイント(JSON, 認証は Authorization: Bearer <token>):
  *   POST /login {name,handle,password} -> {token,user}      GET /me -> user
@@ -47,6 +47,46 @@ if("serviceWorker" in navigator && !window.location.pathname.startsWith("/mobile
 
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const OFFICIAL_PUBLIC_HOSTS = new Set(['kurosns.cc.cd','www.kurosns.cc.cd','kuro2.cc.cd','www.kuro2.cc.cd']);
+const IS_OFFICIAL_PUBLIC_HOST = OFFICIAL_PUBLIC_HOSTS.has(String(window.location.hostname||'').toLowerCase());
+const LOCAL_DEMO_MODE_ALLOWED = !REMOTE_API_ENABLED && !IS_OFFICIAL_PUBLIC_HOST;
+// The browser-only demo login is generated only in unconfigured non-production development builds.
+// Keeping it out of static HTML prevents crawlers from mistaking it for the official account system.
+if (LOCAL_DEMO_MODE_ALLOWED && !$('#llocalform')) {
+  const panel = $('#auth-login-panel');
+  if (panel) {
+    const form = h('div','auth-form');
+    form.id = 'llocalform';
+    const identifierLabel = h('label',null,'IDまたは名前');
+    identifierLabel.htmlFor = 'local-lidentifier';
+    const identifier = h('input');
+    identifier.id = 'local-lidentifier';
+    identifier.type = 'text';
+    identifier.required = true;
+    identifier.maxLength = 40;
+    identifier.autocomplete = 'username';
+    identifier.placeholder = 'IDまたは表示名';
+    identifierLabel.appendChild(identifier);
+    const passwordLabel = h('label',null,'パスワード');
+    passwordLabel.htmlFor = 'local-lpass';
+    const password = h('input');
+    password.id = 'local-lpass';
+    password.type = 'password';
+    password.required = true;
+    password.minLength = 6;
+    password.autocomplete = 'current-password';
+    password.placeholder = 'パスワード（6文字以上）';
+    passwordLabel.appendChild(password);
+    const note = h('p','auth-description','開発・テスト環境専用のローカルモードです。公式サイトのアカウントや他の端末とは共有されません。');
+    const submit = h('button','auth-primary','はじめる');
+    submit.type = 'button';
+    submit.dataset.submit = '';
+    form.append(identifierLabel,passwordLabel,note,submit);
+    const switcher = $('#auth-login-switch',panel);
+    panel.insertBefore(form,switcher||null);
+  }
+}
+
 /* [2026-12-15] Message actions (reactions/reply/delete...) open on
    long-press (touch/pen, ~450ms) or right-click, not on a plain tap/click.
    Moving/scrolling cancels the long-press. Links and buttons inside the
@@ -1229,7 +1269,7 @@ const CHAT_PREFS_KEY='kuro-sns-chat-prefs-v1';
 function chatPrefsStorageKey(){return CHAT_PREFS_KEY+':'+(ME&&ME.id?String(ME.id):'guest')}
 function readChatPrefs(){try{return JSON.parse(localStorage.getItem(chatPrefsStorageKey())||'{}')}catch(_){return{}}}
 function writeChatPrefs(prefs){try{localStorage.setItem(chatPrefsStorageKey(),JSON.stringify(prefs))}catch(_){}}
-let API=LocalAPI,REMOTE=false;
+let API=(REMOTE_API_ENABLED||IS_OFFICIAL_PUBLIC_HOST)?RemoteAPI:LocalAPI,REMOTE=false;
 
 /* ---------- 共通 ---------- */
 let ME=null;
@@ -3659,18 +3699,30 @@ if(homeFeedScroll&&homeFeedHead){
       if(data&&data.session)storeAuthSession(data.session);
     }catch(error){console.warn('Supabase session restore failed:',error)}
   })():Promise.resolve();
-  if(REMOTE_API_ENABLED){
+  if(REMOTE_API_ENABLED || IS_OFFICIAL_PUBLIC_HOST){
     API=RemoteAPI;
-    try{const r=await fetch(API_BASE+'/health',{cache:'no-store'});REMOTE=r.ok&&(await r.json()).app==='kuro-sns'}
-    catch(e){REMOTE=false;console.error('KURO SNS API health check failed:',e)}
+    if(REMOTE_API_ENABLED){
+      try{const r=await fetch(API_BASE+'/health',{cache:'no-store'});REMOTE=r.ok&&(await r.json()).app==='kuro-sns'}
+      catch(e){REMOTE=false;console.error('KURO SNS API health check failed:',e)}
+    }
   }
   window.dispatchEvent(new Event('kuro-sns-api-ready'));
-  $('#lform').hidden=!REMOTE_API_ENABLED;
-  $('#llocalform').hidden=REMOTE_API_ENABLED;
+  const standardLoginForm=$('#lform');
+  const localLoginForm=$('#llocalform');
+  if(standardLoginForm)standardLoginForm.hidden=!REMOTE_API_ENABLED;
+  if(localLoginForm)localLoginForm.hidden=!LOCAL_DEMO_MODE_ALLOWED;
   $('#auth-social-divider').hidden=!REMOTE;
   $('#auth-socials').hidden=!REMOTE;
   $('#auth-login-switch').hidden=!REMOTE;
-  $('#lmode').textContent=REMOTE?'Supabase Authでログイン・新規登録できます。':REMOTE_API_ENABLED?'サーバーに接続できません。ローカル保存には切り替えず、接続が復旧するまで投稿・ログインを停止しています。ページを再読み込みしてください。':ls?'ローカルモード:データはこのブラウザ内にのみ保存されます。':'この環境ではブラウザ保存が使えないため、ページを閉じるとデータは消えます。';
+  $('#lmode').textContent=REMOTE
+    ?'サーバー認証でログイン・新規登録できます。'
+    :REMOTE_API_ENABLED
+      ?'サーバーに接続できません。ローカル保存には切り替えず、接続が復旧するまでログイン・投稿を停止しています。ページを再読み込みしてください。'
+      :IS_OFFICIAL_PUBLIC_HOST
+        ?'公式サービスのサーバー接続設定を確認できません。ローカルモードでは利用できません。'
+        :ls
+          ?'開発・テスト専用のローカルモードです。データはこのブラウザ内に保存され、公式サービスのアカウントや他の端末とは共有されません。'
+          :'この開発環境ではブラウザ保存を利用できません。';
   showAuthMode('login');
   await sessionRestorePromise;
   const authError=new URLSearchParams(window.location.search).get('error_description')||new URLSearchParams(window.location.hash.replace(/^#/,'')).get('error_description');
@@ -3682,5 +3734,9 @@ if(homeFeedScroll&&homeFeedHead){
     if(pendingExternalVerification&&/^[0-9a-f-]{36}$/i.test(pendingExternalVerification)){
       setTimeout(()=>$('#editbtn').click(),0);
     }
-  }else{$('#login').hidden=false;(REMOTE_API_ENABLED?$('#lhandle'):$('#local-lidentifier')).focus()}
+  }else{
+    $('#login').hidden=false;
+    if(REMOTE_API_ENABLED)$('#lhandle').focus();
+    else if(LOCAL_DEMO_MODE_ALLOWED)$('#local-lidentifier').focus();
+  }
 })();

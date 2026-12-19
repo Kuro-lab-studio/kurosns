@@ -213,12 +213,13 @@ export function rememberKuroCallParticipant(packet){
 }
 
 let kuroCallJoinStage='接続準備';
+let kuroAgoraJoinTask=null;
 
 export async function requestKuroCallToken(){
  return R('POST','/calls/token',{conversationType:kuroCall.conversationType,conversationId:kuroCall.conversationId,callId:kuroCall.callId});
 }
 
-export async function joinKuroAgoraCall(){
+export async function joinKuroAgoraCall(waitingForPeer=false){
  if(!kuroCall)throw new Error('通話情報がありません');
  kuroCallJoinStage='Agora SDKの読み込み';
  const AgoraRTC=await loadKuroAgoraSdk();
@@ -275,7 +276,12 @@ export async function joinKuroAgoraCall(){
  $('#kuroCallVideos').replaceChildren();
  addKuroCallTile(credentials.uid,'あなた',kuroLocalVideo,ME?.avatar||'');
  kuroCallJoinStage='接続完了';
- markKuroCallConnected();
+ if(waitingForPeer){
+  // The caller joins and publishes immediately, but remains in the waiting state until the callee accepts.
+  updateKuroCallStatus('通話画面に接続しました。相手の応答を待っています…');
+ }else{
+  markKuroCallConnected();
+ }
  setKuroCallControlLabel('kuroCallMic','マイク OFF');setKuroCallControlLabel('kuroCallCamera',kuroLocalVideo?'カメラ OFF':'カメラ ON');
  $('#kuroCallCamera').hidden=false;$('#kuroCallCamera').disabled=false;setKuroCallControlLabel('kuroCallCamera',kuroLocalVideo?'カメラ OFF':'カメラ ON');$('#kuroCallCamera').setAttribute('aria-pressed','false');syncKuroCallMiniBar();
 }
@@ -289,7 +295,7 @@ export async function finishKuroCall(notify=true){
  const client=kuroAgoraClient;kuroAgoraClient=null;
  try{if(client)await client.leave()}catch(error){console.warn('Agora leave failed',error)}
  for(const track of [kuroLocalAudio,kuroLocalVideo]){try{track?.stop();track?.close()}catch(_){}}
- kuroLocalAudio=null;kuroLocalVideo=null;kuroCall=null;kuroMicEnabled=true;kuroCameraEnabled=true;kuroCallMinimized=false;kuroCallUiState='';
+ kuroLocalAudio=null;kuroLocalVideo=null;kuroAgoraJoinTask=null;kuroCall=null;kuroMicEnabled=true;kuroCameraEnabled=true;kuroCallMinimized=false;kuroCallUiState='';
  if($('#kuroCallOverlay'))$('#kuroCallOverlay').hidden=true;
  if($('#kuroCallMiniBar'))$('#kuroCallMiniBar').hidden=true;
  if($('#kuroCallVideos'))$('#kuroCallVideos').replaceChildren();
@@ -304,12 +310,17 @@ export async function startKuroCall(mode){
  renderKuroCallUi('outgoing');
  try{
   const signalResult=await R('POST','/calls/signal',{...kuroCallPayload('invite')});
-  const push=signalResult?.push;
-  if(push&&!push.ok)updateKuroCallStatus('呼び出し中（通知配信エラー）');
-  else if(push&&push.registered===0)updateKuroCallStatus('呼び出し中（相手の通知登録がありません）');
-  else if(push&&push.sent===0)updateKuroCallStatus('呼び出し中（通知を送信できませんでした）');
-  else updateKuroCallStatus('相手の応答を待っています…');
- }catch(error){await finishKuroCall(false);toast('通話を開始できませんでした：'+(error.message||'接続エラー'))}
+  // Join the Agora room immediately as the caller; do not wait for the callee to accept.
+  kuroAgoraJoinTask=joinKuroAgoraCall(true);
+  await kuroAgoraJoinTask;
+  if(kuroCall&&kuroCall.initiator&&kuroCallUiState==='outgoing'){
+   const push=signalResult?.push;
+   if(push&&!push.ok)updateKuroCallStatus('接続済み・呼び出し中（通知配信エラー）');
+   else if(push&&push.registered===0)updateKuroCallStatus('接続済み・相手の通知登録がありません');
+   else if(push&&push.sent===0)updateKuroCallStatus('接続済み・通知を送信できませんでした');
+   else updateKuroCallStatus('接続済み。相手の応答を待っています…');
+  }
+ }catch(error){console.error('[KURO call] caller setup failed',{stage:kuroCallJoinStage,name:error?.name||'',code:error?.code||'',message:error?.message||String(error)});await finishKuroCall(false);toast('通話を開始できませんでした（'+kuroCallJoinStage+'）：'+(error.message||'接続エラー'))}
 }
 
 export async function answerKuroCall(){
@@ -342,7 +353,11 @@ export function handleKuroCallSignal(event){
   rememberKuroCallParticipant(event);
   if(event.signalType==='accept'&&kuroCall.initiator){
    stopKuroCallTone();startKuroCallClock('connecting');updateKuroCallStatus('相手が応答しました。接続中…');
-   if(!kuroAgoraClient)joinKuroAgoraCall().catch(async error=>{console.error('[KURO call] initiator join failed',{stage:kuroCallJoinStage,name:error?.name||'',code:error?.code||'',message:error?.message||String(error)});await finishKuroCall(false);toast('通話に接続できませんでした（'+kuroCallJoinStage+'）：'+(error.message||'接続エラー'))});
+   if(kuroAgoraJoinTask){
+    kuroAgoraJoinTask.then(()=>{if(kuroCall&&String(kuroCall.callId)===String(event.callId))markKuroCallConnected()}).catch(async error=>{console.error('[KURO call] initiator join failed',{stage:kuroCallJoinStage,name:error?.name||'',code:error?.code||'',message:error?.message||String(error)});await finishKuroCall(false);toast('通話に接続できませんでした（'+kuroCallJoinStage+'）：'+(error.message||'接続エラー'))});
+   }else if(!kuroAgoraClient){
+    joinKuroAgoraCall().catch(async error=>{console.error('[KURO call] initiator join failed',{stage:kuroCallJoinStage,name:error?.name||'',code:error?.code||'',message:error?.message||String(error)});await finishKuroCall(false);toast('通話に接続できませんでした（'+kuroCallJoinStage+'）：'+(error.message||'接続エラー'))});
+   }else markKuroCallConnected();
   }
   else if(event.signalType==='reject'||event.signalType==='busy'){
    if(kuroCall.conversationType==='group'){

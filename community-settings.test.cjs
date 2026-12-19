@@ -3,9 +3,9 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const frontendFeatures = ["home", "posts", "community", "settings", "chat", "notifications", "profile", "calls"];
+const frontendFeatures = ["home", "posts", "search", "community", "settings", "chat", "notifications", "profile", "calls"];
 const html = [
-  fs.readFileSync(path.join(__dirname, "kuro-sns.html"), "utf8"),
+  fs.readFileSync(path.join(__dirname, "index.html"), "utf8"),
   ...frontendFeatures.map(name => fs.readFileSync(path.join(__dirname, "assets/js/features", name + ".js"), "utf8")),
   fs.readFileSync(path.join(__dirname, "assets/js/core.js"), "utf8")
 ].join("\n");
@@ -55,7 +55,7 @@ test("community notifications support per-channel mention/reply settings and per
   assert.match(html, /settings\.channelNotifications\[String\(channel\.id\)\]/);
   assert.match(html, /if\(!mentionsMe&&!isReply\)return/);
   assert.match(html, /ブラウザ通知を許可/);
-  assert.match(html, /ページを閉じた状態でのプッシュ通知.*未対応/);
+  assert.match(html, /document\.visibilityState==='hidden'/);
 });
 
 test("analytics dashboard is not added to community settings", () => {
@@ -182,7 +182,8 @@ test("community mention notifications match the complete account handle", () => 
 
 test("silent direct-message refresh replaces the old message DOM before rendering changed results", () => {
   assert.match(html, /if\(!silent\)body\.innerHTML=''/);
-  assert.match(html, /body\.innerHTML='';\s*lastChatMessageKey=chatMessageKey;lastChatMessageSignature=chatSignature/);
+  assert.match(html, /function renderChatMessageWindow\(body,messages,filtered,[\s\S]*?body\.replaceChildren\(\)/);
+  assert.match(html, /lastChatMessageKey=chatMessageKey;lastChatMessageSignature=chatSignature/);
 });
 
 

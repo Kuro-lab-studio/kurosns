@@ -764,6 +764,7 @@ export function openChatMessageMenu(message,event){
   }
   addAction('返信','↩',()=>setChatReply(message));
   addAction('転送','➜',()=>openForwardDialog(message,'chat'));
+  if(!message.mine)addAction('メッセージを通報','⚑',()=>window.KuroSNSReportContent(conv.group?'group_message':'dm',message.id,'メッセージ'),'danger');
   addAction('プロフィールを送信','👤',()=>openProfileShareDialog());
   if(conv.group&&REMOTE){
     menu.appendChild(h('div','menu-divider'));

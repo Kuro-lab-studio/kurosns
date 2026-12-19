@@ -1584,6 +1584,16 @@ async function route(request,env,u,ctx){
   const keyColumn=conversationType==="dm"?"conversation_id":"group_id";
   if(!db)return bad("チャットデータベースに接続できません",503);
 
+  const postId=String(b.postId||"");
+  if(postId){
+   if(!PROFILE_UUID.test(postId)||!env.DB_POSTS||!env.DB_LIKES)return bad("投稿データベースに接続できません",503);
+   const post=await first(stmt(env.DB_POSTS,"SELECT author_id FROM posts WHERE id=? AND parent_id IS NULL",postId));
+   if(!post||String(post.author_id||"")!==String(b.targetUserId||""))return bad("投稿の通知先を確認できません",403);
+   const liked=await first(stmt(env.DB_LIKES,"SELECT 1 AS liked FROM post_reactions WHERE user_id=? AND post_id=? AND reaction='like' LIMIT 1",u.id,postId));
+   if(!liked)return bad("いいね操作を確認できません",403);
+   return json({verified:true,recipientIds:[String(post.author_id)],postId});
+  }
+
   const messageId=String(b.messageId||"");
   if(messageId){
    if(!PROFILE_UUID.test(messageId))return bad("メッセージIDが正しくありません",400);

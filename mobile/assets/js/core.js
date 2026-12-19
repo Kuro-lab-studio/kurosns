@@ -1437,10 +1437,8 @@ function syncKuroPwaBadge(count){
   try{
     if(!('serviceWorker' in navigator))return;
     const message={type:'KURO_SYNC_APP_BADGE',count:value};
-    const controller=navigator.serviceWorker.controller;
-    if(controller){controller.postMessage(message);return;}
-    navigator.serviceWorker.ready.then(registration=>{
-      const worker=registration.active||registration.waiting;
+    navigator.serviceWorker.getRegistration("/").then(registration=>{
+      const worker=registration&&(registration.active||registration.waiting||registration.installing);
       if(worker)worker.postMessage(message);
     }).catch(()=>{});
   }catch(_){}

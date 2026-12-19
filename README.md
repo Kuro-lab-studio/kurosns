@@ -53,3 +53,15 @@ The sweep is bounded to 20 post roots and 200 messages per chat type per run, th
 - Shared sticker catalogue assets under `kurosns/stickers/` are deliberately excluded.
 - The daily Cron deletes queued image/video/raw assets using the Cloudinary Admin API and removes queue rows only after Cloudinary confirms deletion. Failed deletions stay queued for retry.
 - The Worker needs two Cloudflare secret bindings: `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET`. Configure these in the `kuro-sns-api` Worker Settings → Variables and Secrets, using the API key and secret from the Cloudinary console. Do not commit these values or send them in chat.
+
+
+## Public product information
+
+- Service overview: https://kurosns.cc.cd/about/
+- FAQ: https://kurosns.cc.cd/faq/
+- Getting started: https://kurosns.cc.cd/help/
+- Search crawler guidance: `/robots.txt` and `/sitemap.xml`
+
+The official public sites use the shared server-side KURO SNS account and data services. The browser-only LocalAPI is retained solely for unconfigured local development/testing and is not used as the production account or synchronization system. Device-specific presentation settings (such as theme and feed display) may still be stored in the browser.
+
+PC and mobile have independently maintained frontends, but share the same API, authentication, and account data. The public product pages describe the current shared features and distinguish profile links from external sign-in providers.

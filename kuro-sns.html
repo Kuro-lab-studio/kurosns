@@ -15,7 +15,7 @@ document.addEventListener('gesturechange',function(e){e.preventDefault()});
 if(window.screen&&screen.orientation&&typeof screen.orientation.lock==='function'){screen.orientation.lock('portrait').catch(function(){})}
 </script>
 <title>KURO SNS｜つながるソーシャルネットワーク</title>
-<meta name="description" content="KURO SNSは、投稿・写真や動画の共有・ストーリー・チャットを通じて人とつながれるソーシャルネットワークです。投稿・写真や動画の共有・ストーリー・チャットを通じて人とつながれます。">
+<meta name="description" content="KURO SNSは、KURO Labが運営するWeb型ソーシャルネットワークです。投稿・写真・動画・ストーリー、個人・グループチャット、コミュニティ、音声・ビデオ通話をPC・スマートフォンで利用できます。アカウントと共有データはサーバー側で管理されます。">
 <meta name="application-name" content="KURO SNS">
 <meta name="theme-color" content="#4F46E5">
 <meta name="robots" content="index,follow">
@@ -26,7 +26,7 @@ if(window.screen&&screen.orientation&&typeof screen.orientation.lock==='function
 <meta property="og:site_name" content="KURO SNS">
 <meta property="og:locale" content="ja_JP">
 <meta property="og:title" content="KURO SNS｜つながるソーシャルネットワーク">
-<meta property="og:description" content="投稿・写真や動画の共有・ストーリー・チャットでつながる、KUROのソーシャルネットワーク。">
+<meta property="og:description" content="投稿・写真・動画・ストーリー、個人・グループチャット、コミュニティ、通話をPC・スマートフォンで。KURO Labのソーシャルネットワーク。">
 <meta property="og:url" content="https://kurosns.cc.cd/">
 <meta property="og:image" content="https://kurosns.cc.cd/logo/kurolab_icon_maru_800.png">
 <meta property="og:image:width" content="800">
@@ -36,19 +36,21 @@ if(window.screen&&screen.orientation&&typeof screen.orientation.lock==='function
 <meta name="twitter:image" content="https://kurosns.cc.cd/logo/kurolab_icon_maru_800.png">
 <meta name="twitter:image:alt" content="KURO SNSのロゴ">
 <meta name="twitter:title" content="KURO SNS｜つながるソーシャルネットワーク">
-<meta name="twitter:description" content="投稿・写真や動画の共有・ストーリー・チャットでつながる、KUROのソーシャルネットワーク。">
+<meta name="twitter:description" content="投稿・写真・動画・ストーリー、個人・グループチャット、コミュニティ、通話をPC・スマートフォンで。KURO Labのソーシャルネットワーク。">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
-  "@type": "WebPage",
-  "name": "KURO SNS｜つながるソーシャルネットワーク",
+  "@type": "WebApplication",
+  "name": "KURO SNS",
   "url": "https://kurosns.cc.cd/",
-  "description": "KURO SNSは、投稿・写真や動画の共有・ストーリー・チャットを通じて人とつながれるソーシャルネットワークです。投稿・写真や動画の共有・ストーリー・チャットを通じて人とつながれます。",
+  "applicationCategory": "SocialNetworkingApplication",
+  "operatingSystem": "Web",
   "inLanguage": "ja",
-  "isPartOf": {
-    "@type": "WebSite",
-    "name": "KURO SNS",
-    "url": "https://kurosns.cc.cd/"
+  "description": "KURO SNSは、KURO Labが運営するWeb型ソーシャルネットワークです。投稿・写真・動画・ストーリー、個人・グループチャット、コミュニティ、音声・ビデオ通話をPC・スマートフォンで利用できます。アカウントと共有データはサーバー側で管理されます。",
+  "publisher": {
+    "@type": "Organization",
+    "name": "KURO Lab",
+    "url": "https://kurolab.cc.cd/"
   }
 }
 </script>
@@ -1823,16 +1825,6 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
         </label>
         <button type="button" class="auth-primary" data-submit>ログイン</button>
       </div>
-      <div id="llocalform" class="auth-form" hidden>
-        <label for="local-lidentifier">IDまたは名前
-          <input id="local-lidentifier" type="text" required maxlength="40" autocomplete="username" placeholder="IDまたは表示名">
-        </label>
-        <label for="local-lpass">パスワード
-          <input id="local-lpass" type="password" required minlength="6" autocomplete="current-password" placeholder="パスワード（6文字以上）">
-        </label>
-        <p class="auth-description">ローカルモード用のパスワードです。このブラウザ内でのみ利用され、Supabaseアカウントの認証には使われません。</p>
-        <button type="button" class="auth-primary" data-submit>はじめる</button>
-      </div>
       <p class="auth-switch" id="auth-login-switch">アカウントをお持ちでない方は <button type="button" id="auth-to-signup">新規登録</button></p>
     </section>
     <section id="auth-signup-panel" class="auth-panel" aria-labelledby="auth-tab-signup" hidden>
@@ -1860,6 +1852,11 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
       <button type="button" class="auth-social-btn auth-discord-btn" data-oauth-provider="discord"><span class="auth-discord-mark" aria-hidden="true">◉</span>Discordで続ける</button>
     </div>
     <p class="auth-note" id="lmode" aria-live="polite"></p>
+    <nav class="auth-public-links" aria-label="サービス情報">
+      <a href="/about/">KURO SNSについて</a>
+      <a href="/faq/">FAQ</a>
+      <a href="/help/">使い方</a>
+    </nav>
   </div>
 </div>
 <div class="modal" id="dlg" hidden><div id="dbox"></div></div>
@@ -2089,7 +2086,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
           <section class="profile-edit-section">
             <div class="profile-edit-section-title"><div><h2>プロフィール情報</h2><p>他のユーザーに表示される基本情報です。</p></div></div>
             <label>名前<input id="ename" required maxlength="20" autocomplete="name" placeholder="表示する名前"></label>
-            <label>ユーザーネーム<div class="profile-edit-handle"><span>@</span><input id="ehandle" readonly aria-describedby="ehandle-help"></div><small id="ehandle-help">ユーザーネームは現在の試作版では変更できません。</small></label>
+            <label>ユーザーネーム<div class="profile-edit-handle"><span>@</span><input id="ehandle" readonly aria-describedby="ehandle-help"></div><small id="ehandle-help">現在、ユーザーネームの変更には対応していません。</small></label>
             <label>自己紹介<textarea id="ebio" maxlength="160" placeholder="好きなことや興味のあることを書いてみましょう。"></textarea><small class="profile-edit-counter" id="ebio-count" aria-live="polite">0 / 160</small></label>
             <label>ウェブサイト<input id="elink" type="url" maxlength="200" inputmode="url" placeholder="https://example.com"></label>
           </section>

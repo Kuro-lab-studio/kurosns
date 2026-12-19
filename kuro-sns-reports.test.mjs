@@ -7,7 +7,7 @@ const read = path => fs.readFileSync(new URL(path, import.meta.url), "utf8");
 test("report submission supports approved target types and validates the target", () => {
   const worker = read("./kuro-sns-worker.js");
   assert.match(worker, /REPORT_TARGET_TYPES=new Set\(\["post","comment","story","dm","group_message","community_message","user"\]\)/);
-  assert.match(worker, /getReportTarget\(env,u,type,targetId,!isSuperAdmin\(u\)\)/);
+  assert.match(worker, /getReportTarget\(env,u,type,targetId,!isReportAdmin\(u,env\)\)/);
   assert.match(worker, /この内容は既に通報されています/);
   assert.match(worker, /通報回数の上限に達しました/);
 });

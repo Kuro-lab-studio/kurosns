@@ -286,6 +286,28 @@ function isReportAdmin(u,env){
  const userIds=new Set(String(env?.REPORT_ADMIN_USER_IDS||"").split(/[;,\r\n]+/).map(value=>value.trim().toLowerCase()).filter(Boolean));
  return handles.has(String(u.handle||"").trim().replace(/^@/,"").toLowerCase())||userIds.has(String(u.id||"").trim().toLowerCase());
 }
+
+// KUROLAB管理者権限の正本はSupabase public.admin_users。
+// admin-console Edge Function側でJWTと現在のロールを検証し、Moderator以上だけに通報管理を許可する。
+async function hasReportModerationAccess(u,env){
+ if(isReportAdmin(u,env))return true;
+ const token=String(u?._accessToken||"").trim(),base=String(env?.SUPABASE_URL||"").replace(/\/$/,""),key=String(env?.SUPABASE_ANON_KEY||"").trim();
+ if(!token||!base||!key)return false;
+ let response;
+ try{
+  response=await fetch(base+"/functions/v1/admin-console",{
+   method:"POST",
+   headers:{apikey:key,authorization:"Bearer "+token,"content-type":"application/json",accept:"application/json"},
+   body:JSON.stringify({action:"check_admin_access"})
+  });
+ }catch(error){throw Object.assign(new Error("KUROLAB管理者権限を確認できませんでした"),{status:503,cause:error});}
+ const result=await parse(response);
+ if(!response.ok){
+  if(response.status===401||response.status===403)return false;
+  throw Object.assign(new Error(String(result?.error||"KUROLAB管理者権限の確認に失敗しました")),{status:503});
+ }
+ return result?.isAdmin===true&&String(result.userId||"")===String(u?.id||"")&&["moderator","admin","owner"].includes(String(result.role||""));
+}
 async function supabaseRest(env,token,resource,options={}){
  if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY)throw Object.assign(new Error("Supabase環境変数が未設定です"),{status:503});
  const headers={apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+token,accept:"application/json"};
@@ -3606,7 +3628,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    const reason=String(b.reason||"その他").trim(),details=String(b.details||"").trim().slice(0,1000);
    if(!REPORT_REASONS.has(reason))return bad("通報理由を選択してください",400);
    if(type==="user"&&targetId===String(u.id))return bad("自分自身は通報できません",400);
-   const target=await getReportTarget(env,u,type,targetId,!isReportAdmin(u,env));
+   const reportAdmin=await hasReportModerationAccess(u,env);\n   const target=await getReportTarget(env,u,type,targetId,!reportAdmin);
    if(!target)return bad("通報対象が見つからないか、閲覧できません",404);
    if(String(target.authorId)===String(u.id))return bad("自分のコンテンツは通報できません",400);
    const cutoff=now()-24*60*60*1000;
@@ -3621,7 +3643,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   if(p==="/reports"&&m==="GET"){
    const status=String(url.searchParams.get("status")||"").trim(),limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit"))||50));
    if(status&&!["received","reviewing","resolved","dismissed"].includes(status))return bad("通報ステータスが正しくありません",400);
-   let where=isReportAdmin(u,env)?"1=1":"reporter_id=?",args=isReportAdmin(u,env)?[]:[u.id];if(status){where+=" AND status=?";args.push(status)}
+   const reportAdmin=await hasReportModerationAccess(u,env);\n   let where=reportAdmin?"1=1":"reporter_id=?",args=reportAdmin?[]:[u.id];if(status){where+=" AND status=?";args.push(status)}
    const rows=await all(stmt(env.DB_SOCIAL,"SELECT id,reporter_id,target_type,target_id,reason,details,status,created_at,reviewed_by,reviewed_at,resolution_note FROM reports WHERE "+where+" ORDER BY created_at DESC LIMIT ?",...args,limit));
    const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.reporter_id));
    return json(rows.map(row=>{const profileRow=profiles.get(String(row.reporter_id)),person=profileRow?profileFromRow(profileRow):null;return{...row,reporter:{id:row.reporter_id,name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||""}}}));
@@ -3630,13 +3652,13 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   if(reportMatch&&m==="GET"){
    const reportId=String(reportMatch[1]||"");if(!PROFILE_UUID.test(reportId))return bad("通報IDが正しくありません",400);
    const report=await first(stmt(env.DB_SOCIAL,"SELECT * FROM reports WHERE id=?",reportId));if(!report)return bad("通報が見つかりません",404);
-   if(!isReportAdmin(u,env)&&String(report.reporter_id)!==String(u.id))return bad("閲覧権限がありません",403);
+   const reportAdmin=await hasReportModerationAccess(u,env);\n   if(!reportAdmin&&String(report.reporter_id)!==String(u.id))return bad("閲覧権限がありません",403);
    const target=await getReportTarget(env,u,String(report.target_type||""),String(report.target_id||""),false);
    const reporterRow=await getSupabaseProfile(env,u._accessToken,report.reporter_id),reporter=reporterRow?profileFromRow(reporterRow):null;
    return json({report:{...report,reporter:{id:report.reporter_id,name:reporter?.name||"ユーザー",handle:reporter?.handle||"",avatar:reporter?.avatar||""}},target});
   }
   if(reportMatch&&m==="PATCH"){
-   if(!isReportAdmin(u,env))return bad("通報を管理する権限がありません",403);
+   if(!await hasReportModerationAccess(u,env))return bad("KUROLABのModerator以上の管理者権限が必要です",403);
    const reportId=String(reportMatch[1]||"");if(!PROFILE_UUID.test(reportId))return bad("通報IDが正しくありません",400);
    const report=await first(stmt(env.DB_SOCIAL,"SELECT id FROM reports WHERE id=?",reportId));if(!report)return bad("通報が見つかりません",404);
    const b=await body(request),status=String(b.status||"");if(!["received","reviewing","resolved","dismissed"].includes(status))return bad("処理状態が正しくありません",400);
@@ -3646,7 +3668,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   }
   const reportActionMatch=p.match(/^\/reports\/([^/]+)\/action$/);
   if(reportActionMatch&&m==="POST"){
-   if(!isReportAdmin(u,env))return bad("通報を管理する権限がありません",403);
+   if(!await hasReportModerationAccess(u,env))return bad("KUROLABのModerator以上の管理者権限が必要です",403);
    const reportId=String(reportActionMatch[1]||"");if(!PROFILE_UUID.test(reportId))return bad("通報IDが正しくありません",400);
    const report=await first(stmt(env.DB_SOCIAL,"SELECT * FROM reports WHERE id=?",reportId));if(!report)return bad("通報が見つかりません",404);
    const b=await body(request);if(String(b.action||"")!=="delete_content")return bad("処理内容が正しくありません",400);

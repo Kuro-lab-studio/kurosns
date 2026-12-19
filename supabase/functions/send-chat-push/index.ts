@@ -66,7 +66,7 @@ async function resolveEvent(admin: any, userId: string, event: Record<string, un
     const url = conversationType === "group"
       ? "/?group=" + encodeURIComponent(conversationId)
       : "/?chat=" + encodeURIComponent(conversationId);
-    return { recipientIds, title: conversationType === "group" ? "KURO SNS グループ" : "KURO SNS", message, tag, url, suppressWhenActive: false };
+    return { recipientIds, title: conversationType === "group" ? "KURO SNS グループ" : "KURO SNS", message, tag, url, suppressWhenActive: false, badgeEventId: "sns-message:" + messageId };
   }
   if (event.type === "call_invite" || event.type === "call_clear") {
     const callId = String(event.callId || "");
@@ -121,7 +121,7 @@ async function resolveEvent(admin: any, userId: string, event: Record<string, un
     if (memberError) throw memberError;
     const memberIds = uniqueIds((members || []).map((row: any) => row.user_id));
     if (!memberIds.includes(userId)) throw Object.assign(new Error("グループへの参加を確認できません。"), { status: 403, code: "GROUP_MEMBERSHIP_REQUIRED" });
-    return { recipientIds: memberIds.filter(id => id !== userId), title: await groupName(admin, String(message.group_id)), message: String(message.content || "新しいグループメッセージが届いたよ").slice(0, 160), tag: "kuro-group-" + String(message.group_id), url: "/?group=" + encodeURIComponent(String(message.group_id)) };
+    return { recipientIds: memberIds.filter(id => id !== userId), title: await groupName(admin, String(message.group_id)), message: String(message.content || "新しいグループメッセージが届いたよ").slice(0, 160), tag: "kuro-group-" + String(message.group_id), url: "/?group=" + encodeURIComponent(String(message.group_id)), badgeEventId: "group-message:" + groupMessageId };
   }
 
   const messageId = String(event.messageId || "");
@@ -135,7 +135,7 @@ async function resolveEvent(admin: any, userId: string, event: Record<string, un
       if (error) throw error;
       if (!conversation || ![conversation.user_a, conversation.user_b].includes(userId)) throw Object.assign(new Error("チャットへの参加を確認できません。"), { status: 403, code: "CONVERSATION_FORBIDDEN" });
       const recipientId = String(conversation.user_a === userId ? conversation.user_b : conversation.user_a);
-      return { recipientIds: [recipientId], title: "KURO", message: String(dmMessage.content || "新しいメッセージが届いたよ").slice(0, 160), tag: "kuro-message-" + String(dmMessage.conversation_id), url: "/?chat=" + encodeURIComponent(String(dmMessage.conversation_id)) };
+      return { recipientIds: [recipientId], title: "KURO", message: String(dmMessage.content || "新しいメッセージが届いたよ").slice(0, 160), tag: "kuro-message-" + String(dmMessage.conversation_id), url: "/?chat=" + encodeURIComponent(String(dmMessage.conversation_id)), badgeEventId: "chat-message:" + messageId };
     }
     const { data: groupMessage, error: groupError } = await admin.from("group_chat_messages").select("id,group_id,sender_id,content").eq("id", messageId).maybeSingle();
     if (groupError) throw groupError;
@@ -144,7 +144,7 @@ async function resolveEvent(admin: any, userId: string, event: Record<string, un
     if (memberError) throw memberError;
     const memberIds = uniqueIds((members || []).map((row: any) => row.user_id));
     if (!memberIds.includes(userId)) throw Object.assign(new Error("グループへの参加を確認できません。"), { status: 403, code: "GROUP_MEMBERSHIP_REQUIRED" });
-    return { recipientIds: memberIds.filter(id => id !== userId), title: await groupName(admin, String(groupMessage.group_id)), message: String(groupMessage.content || "新しいグループメッセージが届いたよ").slice(0, 160), tag: "kuro-group-" + String(groupMessage.group_id), url: "/?group=" + encodeURIComponent(String(groupMessage.group_id)) };
+    return { recipientIds: memberIds.filter(id => id !== userId), title: await groupName(admin, String(groupMessage.group_id)), message: String(groupMessage.content || "新しいグループメッセージが届いたよ").slice(0, 160), tag: "kuro-group-" + String(groupMessage.group_id), url: "/?group=" + encodeURIComponent(String(groupMessage.group_id)), badgeEventId: "chat-message:" + messageId };
   }
 
   const replyId = String(event.replyId || "");
@@ -157,7 +157,7 @@ async function resolveEvent(admin: any, userId: string, event: Record<string, un
     if (postError) throw postError;
     const recipientId = String(post?.user_id || "");
     if (!UUID_RE.test(recipientId) || recipientId === userId) return { recipientIds: [], title: "KURO", message: "新しい返信があります", tag: "kuro-reply-" + String(postReply.post_id) };
-    return { recipientIds: [recipientId], title: "KURO", message: ("あなたの投稿に返信しました: " + String(postReply.content || "返信が届きました")).slice(0, 160), tag: "kuro-reply-" + String(postReply.post_id), url: "/?post=" + encodeURIComponent(String(postReply.post_id)) };
+    return { recipientIds: [recipientId], title: "KURO", message: ("あなたの投稿に返信しました: " + String(postReply.content || "返信が届きました")).slice(0, 160), tag: "kuro-reply-" + String(postReply.post_id), url: "/?post=" + encodeURIComponent(String(postReply.post_id)), badgeEventId: "post-reply:" + replyId };
   }
 
   const notificationId = String(event.notificationId || "");
@@ -172,7 +172,7 @@ async function resolveEvent(admin: any, userId: string, event: Record<string, un
     const details = notification.notification_details && typeof notification.notification_details === "object" ? notification.notification_details : {};
     const title = notification.group_id ? await groupName(admin, String(notification.group_id)) : "KURO";
     const message = String(details.message || labels[String(notification.type || "").toLowerCase()] || "新しい通知が届きました").slice(0, 160);
-    return { recipientIds: [recipientId], title, message, tag: "kuro-notification-" + notificationId, url: "/?notification=" + encodeURIComponent(notificationId) };
+    return { recipientIds: [recipientId], title, message, tag: "kuro-notification-" + notificationId, url: "/?notification=" + encodeURIComponent(notificationId), badgeEventId: "notification:" + notificationId };
   }
 
   const groupMentionMessageId = String(event.groupMentionMessageId || "");
@@ -187,7 +187,7 @@ async function resolveEvent(admin: any, userId: string, event: Record<string, un
     if (memberError) throw memberError;
     const memberIds = new Set(uniqueIds((members || []).map((row: any) => row.user_id)));
     const recipientIds = uniqueIds((mentions || []).map((row: any) => row.mentioned_user_id)).filter(id => id !== userId && memberIds.has(id));
-    return { recipientIds, title: await groupName(admin, String(message.group_id)), message: ("あなたがメンションされました: " + String(message.content || "メッセージでメンションされました")).slice(0, 160), tag: "kuro-group-mention-" + groupMentionMessageId, url: "/?group=" + encodeURIComponent(String(message.group_id)) };
+    return { recipientIds, title: await groupName(admin, String(message.group_id)), message: ("あなたがメンションされました: " + String(message.content || "メッセージでメンションされました")).slice(0, 160), tag: "kuro-group-mention-" + groupMentionMessageId, url: "/?group=" + encodeURIComponent(String(message.group_id)), badgeEventId: "group-mention:" + groupMentionMessageId };
   }
 
   const targetId = String(event.targetUserId || "");
@@ -197,7 +197,7 @@ async function resolveEvent(admin: any, userId: string, event: Record<string, un
     const { data, error } = await admin.from("follows").select("follower_id").eq("follower_id", userId).eq("following_id", targetId).maybeSingle();
     if (error) throw error;
     if (!data) throw Object.assign(new Error("フォロー操作を確認できません。"), { status: 403 });
-    return { recipientIds: [targetId], title: "KURO", message: "あなたをフォローしました", tag: "kuro-follow-" + userId };
+    return { recipientIds: [targetId], title: "KURO", message: "あなたをフォローしました", tag: "kuro-follow-" + userId, badgeEventId: "follow:" + userId + ":" + targetId + ":" + Math.floor(Date.now() / 1000) };
   }
   const postId = String(event.postId || "");
   if (!UUID_RE.test(postId)) throw Object.assign(new Error("投稿IDが正しくありません。"), { status: 400 });
@@ -207,7 +207,7 @@ async function resolveEvent(admin: any, userId: string, event: Record<string, un
   const { data: like, error: likeError } = await admin.from("post_likes").select("post_id").eq("post_id", postId).eq("user_id", userId).maybeSingle();
   if (likeError) throw likeError;
   if (!like) throw Object.assign(new Error("いいね操作を確認できません。"), { status: 403 });
-  return { recipientIds: [targetId], title: "KURO", message: "あなたの投稿にいいねしました", tag: "kuro-like-" + userId };
+  return { recipientIds: [targetId], title: "KURO", message: "あなたの投稿にいいねしました", tag: "kuro-like-" + userId, badgeEventId: "like:" + userId + ":" + postId + ":" + Math.floor(Date.now() / 1000) };
 }
 async function mapWithConcurrency(items: any[], concurrency: number, mapper: (item: any, index: number) => Promise<any>) {
   const output = new Array(items.length);
@@ -318,6 +318,7 @@ Deno.serve(async (req: Request) => {
             body: String(resolved.message || "").slice(0, 160),
             url: String(resolved.url || "/").slice(0, 1200),
             tag,
+            ...(resolved.badgeEventId ? { badgeEventId: String(resolved.badgeEventId).slice(0, 200) } : {}),
             suppressWhenActive: resolved.suppressWhenActive === false ? false : true,
             ...(resolved.closeTag ? { closeTag: String(resolved.closeTag).slice(0, 120) } : {})
           })

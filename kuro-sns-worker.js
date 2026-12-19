@@ -290,7 +290,6 @@ function isReportAdmin(u,env){
 // KUROLAB管理者権限の正本はSupabase public.admin_users。
 // admin-console Edge Function側でJWTと現在のロールを検証し、Moderator以上だけに通報管理を許可する。
 async function hasReportModerationAccess(u,env){
- if(isReportAdmin(u,env))return true;
  const token=String(u?._accessToken||"").trim(),base=String(env?.SUPABASE_URL||"").replace(/\/$/,""),key=String(env?.SUPABASE_ANON_KEY||"").trim();
  if(!token||!base||!key)return false;
  let response;
@@ -3660,7 +3659,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    return json({report:{...report,reporter:{id:report.reporter_id,name:reporter?.name||"ユーザー",handle:reporter?.handle||"",avatar:reporter?.avatar||""}},target});
   }
   if(reportMatch&&m==="PATCH"){
-   if(!await hasReportModerationAccess(u,env))return bad("KUROLABのModerator以上の管理者権限が必要です",403);
+   if(!await hasReportModerationAccess(u,env))return bad("通報を管理する権限がありません。KUROLABのModerator以上の管理者権限が必要です",403);
    const reportId=String(reportMatch[1]||"");if(!PROFILE_UUID.test(reportId))return bad("通報IDが正しくありません",400);
    const report=await first(stmt(env.DB_SOCIAL,"SELECT id FROM reports WHERE id=?",reportId));if(!report)return bad("通報が見つかりません",404);
    const b=await body(request),status=String(b.status||"");if(!["received","reviewing","resolved","dismissed"].includes(status))return bad("処理状態が正しくありません",400);
@@ -3670,7 +3669,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   }
   const reportActionMatch=p.match(/^\/reports\/([^/]+)\/action$/);
   if(reportActionMatch&&m==="POST"){
-   if(!await hasReportModerationAccess(u,env))return bad("KUROLABのModerator以上の管理者権限が必要です",403);
+   if(!await hasReportModerationAccess(u,env))return bad("通報を管理する権限がありません。KUROLABのModerator以上の管理者権限が必要です",403);
    const reportId=String(reportActionMatch[1]||"");if(!PROFILE_UUID.test(reportId))return bad("通報IDが正しくありません",400);
    const report=await first(stmt(env.DB_SOCIAL,"SELECT * FROM reports WHERE id=?",reportId));if(!report)return bad("通報が見つかりません",404);
    const b=await body(request);if(String(b.action||"")!=="delete_content")return bad("処理内容が正しくありません",400);

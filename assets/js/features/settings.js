@@ -12,7 +12,7 @@ export function loadSettingsPage(){
     themeActions.appendChild(button);
   });
   themeRow.append(themeCopy,themeActions);themeBox.appendChild(themeRow);
-  if(ME&&ME.superAdmin){
+  if(ME&&ME.reportAdmin===true){
     const moderationRow=h('div','settings-row'),moderationCopy=h('div','settings-copy');
     moderationCopy.append(h('b',null,'通報管理センター'),h('small',null,'ユーザーから届いた通報の確認と対応'));
     const openModeration=bx('開く','',()=>{window.location.assign('/admin/reports/')});

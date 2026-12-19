@@ -596,7 +596,7 @@ export function postEl(p,full){
           const confirmedCount=responseCount===undefined?optimisticCount:Math.max(0,Number(responseCount)||0);
           const confirmedOn=result&&typeof result.liked==='boolean'?result.liked:next;
           apply(confirmedOn,confirmedCount);
-          if(confirmedOn&&REMOTE&&UUID_RE.test(String(p.uid||''))&&UUID_RE.test(String(p.id||''))){void sendKuroPushEvent({type:'like',targetUserId:String(p.uid),postId:String(p.id)}).catch(error=>console.warn('KURO like push skipped:',error))}
+          
         }catch(error){
           apply(previousOn,previousCount);
           toast(error.message||'いいねできませんでした');

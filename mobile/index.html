@@ -1,6 +1,38 @@
 <!doctype html>
 <html lang="ja" class="kuro-mobile-document">
 <head>
+<style>
+#llocalform{display:none!important}
+</style>
+<script>
+(() => {
+  const officialHosts = new Set(["kurosns.cc.cd","www.kurosns.cc.cd","kuro2.cc.cd","www.kuro2.cc.cd"]);
+  if (!officialHosts.has(String(window.location.hostname || "").toLowerCase())) return;
+  window.KURO_SNS_ENABLE_LOCAL_DEMO = false;
+  const legacyNote = /ローカルモード用のパスワード|開発・テスト環境専用のローカルモード|データはこのブラウザ内にのみ保存|このブラウザ内でのみ利用され|Supabaseアカウントの認証には使われません/;
+  const cleanup = () => {
+    const form = document.getElementById("llocalform");
+    if (form) form.remove();
+    const note = document.getElementById("lmode");
+    if (note && legacyNote.test(note.textContent || "")) {
+      note.textContent = "公式サービスではサーバー認証を使用します。";
+    }
+  };
+  const start = () => {
+    const panel = document.getElementById("auth-login-panel");
+    if (!panel) return;
+    cleanup();
+    const observer = new MutationObserver(cleanup);
+    observer.observe(panel, { childList: true, subtree: true, characterData: true });
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start, { once: true });
+  } else {
+    start();
+  }
+})();
+</script>
+
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
 <title>KURO SNS｜つながるソーシャルネットワーク</title>

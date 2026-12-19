@@ -347,6 +347,19 @@ async function getSupabaseFollowingIds(env,token,userId){
  const rows=await supabaseRest(env,token,"follows?"+query.toString());
  return new Set((Array.isArray(rows)?rows:[]).map(row=>String(row.following_id||"")).filter(value=>PROFILE_UUID.test(value)));
 }
+async function getSupabaseFollowCount(env,token,column,userId){
+ if(!["follower_id","following_id"].includes(column))throw new Error("Invalid follows count column");
+ const base=String(env.SUPABASE_URL||"").replace(/\/$/,"");
+ const query=new URLSearchParams({select:column,[column]:"eq."+String(userId||"")});
+ const response=await fetch(base+"/rest/v1/follows?"+query.toString(),{
+  method:"HEAD",
+  headers:{apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+token,prefer:"count=exact",range:"0-0"}
+ });
+ if(!response.ok)throw Object.assign(new Error("Supabaseフォロー数を取得できません"),{status:response.status===401?401:502});
+ const range=String(response.headers.get("content-range")||"");
+ const total=Number(range.split("/").pop());
+ return Number.isFinite(total)?total:0;
+}
 async function auth(request,env){
  const authorization=request.headers.get("authorization")||"";
  const protocolToken=(request.headers.get("sec-websocket-protocol")||"").split(",").map(v=>v.trim()).find(v=>v.startsWith("bearer."));
@@ -1577,7 +1590,7 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
   const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+memberId));
   await stub.fetch("https://internal/publish",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(event)});
  }));
- // Call pushes use the same Worker-owned D1 subscriptions as all other notifications.
+ // Call pushes use Supabase Edge delivery after Worker-side participant/history verification.
  let pushResult={ok:false,sent:0,registered:0,skipped:"not_attempted"};
  try{
   const allowedRecipients=[];
@@ -1641,6 +1654,13 @@ async function route(request,env,u,ctx){
 
  if(p==="/internal/push-targets"&&m==="POST"){
   const b=await body(request);
+  const followTargetId=String(b.followTargetId||"");
+  if(followTargetId){
+   if(!PROFILE_UUID.test(followTargetId)||followTargetId===String(u.id))return bad("フォロー通知の対象が正しくありません",400);
+   const following=await getSupabaseFollowingIds(env,u._accessToken,u.id);
+   if(!following.has(followTargetId))return bad("フォロー操作を確認できません",403);
+   return json({verified:true,recipientIds:[followTargetId],followTargetId});
+  }
   const notificationId=String(b.notificationId||"");
   if(notificationId){
    const targetUserId=String(b.targetUserId||"");
@@ -1805,12 +1825,14 @@ async function route(request,env,u,ctx){
    }
   }else{
    // 投稿イベントは作者のフォロワーにだけ配信する。ブロック関係は配信前に除外する。
-   const followers=await all(stmt(env.DB_SOCIAL,
-    "SELECT f.follower_id AS user_id FROM follows f WHERE f.followed_id=? AND f.follower_id<>? " +
-    "AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.blocker_id=f.follower_id AND b.blocked_id=?) OR (b.blocker_id=? AND b.blocked_id=f.follower_id)) " +
-    "ORDER BY f.created_at DESC LIMIT 1000",
-    u.id,u.id,u.id,u.id
-   ));
+   const followerQuery=new URLSearchParams({select:"follower_id",following_id:"eq."+u.id,follower_id:"neq."+u.id,order:"created_at.desc",limit:"1000"});
+   const followerRows=await supabaseRest(env,u._accessToken,"follows?"+followerQuery.toString());
+   const followers=[];
+   for(const row of Array.isArray(followerRows)?followerRows:[]){
+    const followerId=String(row.follower_id||"");
+    if(!PROFILE_UUID.test(followerId)||await blocked(env,u.id,followerId))continue;
+    followers.push({user_id:followerId});
+   }
    const postEvent={type:"post",eventId:id(),post:{id:postId,uid:u.id,name:u.name,handle:u.handle,avatar:u.avatar||"",bio:u.bio||"",text,media,img:media[0]?.url||"",ts,likes:0,reposts:0,liked:false,reposted:false,mine:false,replies:0,quotePostId:quotePostId||null}};
    const fanout=Promise.allSettled(followers.map(row=>broadcast(env,String(row.user_id),postEvent)));
    if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(fanout);else await fanout;
@@ -3509,12 +3531,14 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   const row=await getSupabaseProfile(env,u._accessToken,target);
   if(!row)return bad("ユーザーが見つかりません",404);
   const person=profileFromRow(row);
-  const [socialCounts,postCount]=await Promise.all([
-   first(stmt(env.DB_SOCIAL,"SELECT (SELECT COUNT(*) FROM follows WHERE followed_id=?) AS followers,(SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following",target,target)),
-   first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS posts FROM posts WHERE author_id=? AND parent_id IS NULL",target))
+  const [followers,following,postCount,relationRows]=await Promise.all([
+   getSupabaseFollowCount(env,u._accessToken,"following_id",target),
+   getSupabaseFollowCount(env,u._accessToken,"follower_id",target),
+   first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS posts FROM posts WHERE author_id=? AND parent_id IS NULL",target)),
+   supabaseRest(env,u._accessToken,"follows?"+new URLSearchParams({select:"follower_id",follower_id:"eq."+u.id,following_id:"eq."+target,limit:"1"}).toString())
   ]);
-  const relation=!!await first(stmt(env.DB_SOCIAL,"SELECT 1 FROM follows WHERE follower_id=? AND followed_id=?",u.id,target));
-  return json({...person,followers:Number(socialCounts?.followers||0),following:Number(socialCounts?.following||0),posts:Number(postCount?.posts||0),isMe:target===u.id,isFollowing:relation});
+  const relation=Array.isArray(relationRows)&&relationRows.length>0;
+  return json({...person,followers,following,posts:Number(postCount?.posts||0),isMe:target===u.id,isFollowing:relation});  return json({...person,followers:Number(socialCounts?.followers||0),following:Number(socialCounts?.following||0),posts:Number(postCount?.posts||0),isMe:target===u.id,isFollowing:relation});
  }
  x=p.match(/^\/users\/([^/]+)\/(followers|following)$/);
  if(x&&m==="GET"){
@@ -3522,22 +3546,40 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   if(!target)return bad("ユーザーが見つかりません",404);
   if(await blocked(env,u.id,target))return bad("ブロック中のユーザーです",403);
   const isFollowers=x[2]==="followers";
-  const rows=await all(stmt(env.DB_SOCIAL,
-   isFollowers
-    ? "SELECT follower_id AS user_id FROM follows WHERE followed_id=? ORDER BY created_at DESC LIMIT 100"
-    : "SELECT followed_id AS user_id FROM follows WHERE follower_id=? ORDER BY created_at DESC LIMIT 100",
-   target
-  ));
+  const relationColumn=isFollowers?"following_id":"follower_id";
+  const idColumn=isFollowers?"follower_id":"following_id";
+  const followQuery=new URLSearchParams({select:idColumn,[relationColumn]:"eq."+target,order:"created_at.desc",limit:"100"});
+  const rows=await supabaseRest(env,u._accessToken,"follows?"+followQuery.toString());
   const visibleIds=[];
-  for(const row of rows){
-   const personId=String(row.user_id||"");
-   if(personId&&!await blocked(env,u.id,personId))visibleIds.push(personId);
+  for(const row of Array.isArray(rows)?rows:[]){
+   const personId=String(row[idColumn]||"");
+   if(PROFILE_UUID.test(personId)&&!await blocked(env,u.id,personId))visibleIds.push(personId);
   }
   const people=await getSupabaseProfiles(env,u._accessToken,visibleIds);
   return json(visibleIds.map(personId=>people.get(personId)).filter(Boolean).map(profileFromRow));
  }
  x=p.match(/^\/users\/([^/]+)\/follow$/);
- if(x&&(m==="PUT"||m==="DELETE")){const target=await resolveUserId(env,x[1],u._accessToken);if(!target)return bad("ユーザーが見つかりません",404);if(target===u.id)return bad("自分自身はフォローできません");if(await blocked(env,u.id,target))return bad("ブロック関係があるため操作できません",403);if(m==="PUT"){const inserted=await first(stmt(env.DB_SOCIAL,"INSERT OR IGNORE INTO follows(follower_id,followed_id,created_at) VALUES(?,?,?) RETURNING follower_id",u.id,target,now()));if(inserted)await notify(env,target,u.id,"follow","新しいフォローがあります",{},ctx,u);}else await run(stmt(env.DB_SOCIAL,"DELETE FROM follows WHERE follower_id=? AND followed_id=?",u.id,target));return json({ok:true});}
+ if(x&&(m==="PUT"||m==="DELETE")){
+  const target=await resolveUserId(env,x[1],u._accessToken);
+  if(!target)return bad("ユーザーが見つかりません",404);
+  if(target===u.id)return bad("自分自身はフォローできません");
+  if(await blocked(env,u.id,target))return bad("ブロック関係があるため操作できません",403);
+  const query=new URLSearchParams({select:"follower_id",follower_id:"eq."+u.id,following_id:"eq."+target,limit:"1"});
+  if(m==="PUT"){
+   const existing=await supabaseRest(env,u._accessToken,"follows?"+query.toString());
+   let inserted=false;
+   if(!Array.isArray(existing)||!existing.length){
+    const rows=await supabaseRest(env,u._accessToken,"follows?on_conflict=follower_id%2Cfollowing_id",{
+     method:"POST",body:{follower_id:u.id,following_id:target},prefer:"resolution=ignore-duplicates,return=representation"
+    });
+    inserted=Array.isArray(rows)&&rows.length>0;
+   }
+   if(inserted)await notify(env,target,u.id,"follow","新しいフォローがあります",{},ctx,u);
+  }else{
+   await supabaseRest(env,u._accessToken,"follows?"+query.toString(),{method:"DELETE",prefer:"return=minimal"});
+  }
+  return json({ok:true});
+ }
  if(p==="/followed-users"&&m==="GET"){
   const followingIds=[...await getSupabaseFollowingIds(env,u._accessToken,u.id)];
   if(!followingIds.length)return json([]);

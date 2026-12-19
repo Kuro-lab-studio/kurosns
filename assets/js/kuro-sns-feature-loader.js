@@ -10,7 +10,7 @@
     "chat": () => import("./features/chat.js?v=20261219-pushfix2"),
     "notifications": () => import("./features/notifications.js?v=20261219-pushfix2"),
     "profile": () => import("./features/profile.js?v=20261218-ui1"),
-    "calls": () => import("./features/calls.js?v=20261217-paging4")
+    "calls": () => import("./features/calls.js?v=20261219-callfix1")
   };
   const routes = {
     home: "home", search: "search", discover: "home", thread: "home", workspace: "home",

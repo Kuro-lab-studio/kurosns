@@ -153,7 +153,8 @@ async function resolvePushEvent(
         title: "KURO SNS",
         body: "あなたの投稿にいいねしました",
         tag: "kuro-like-" + userId,
-        url: "/?post=" + encodeURIComponent(postId)
+        url: "/?post=" + encodeURIComponent(postId),
+        badgeEventId: "like:" + userId + ":" + postId + ":" + Math.floor(Date.now() / 1000)
       }
     };
   }
@@ -170,7 +171,8 @@ async function resolvePushEvent(
         title: "KURO SNS",
         body: "あなたをフォローしました",
         tag: "kuro-follow-" + userId,
-        url: "/"
+        url: "/",
+        badgeEventId: "follow:" + userId + ":" + targetUserId + ":" + Math.floor(Date.now() / 1000)
       }
     };
   }
@@ -190,7 +192,8 @@ async function resolvePushEvent(
         title: conversationType === "group" ? "KURO SNS グループ" : "KURO SNS",
         body: "新しいメッセージが届きました",
         tag: "kuro-message-" + messageId,
-        url: (conversationType === "group" ? "/?group=" : "/?chat=") + encodeURIComponent(conversationId)
+        url: (conversationType === "group" ? "/?group=" : "/?chat=") + encodeURIComponent(conversationId),
+        badgeEventId: "sns-message:" + messageId
       }
     };
   }
@@ -211,7 +214,8 @@ async function resolvePushEvent(
         body: String(verified.message || "新しい通知が届きました").slice(0, 180),
         tag: "kuro-notification-" + notificationId,
         url: safeNotificationUrl(details),
-        notificationId
+        notificationId,
+        badgeEventId: "notification:" + notificationId
       }
     };
   }

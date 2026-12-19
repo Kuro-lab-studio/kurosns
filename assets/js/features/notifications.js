@@ -198,6 +198,7 @@ export async function testKuroPush(){
 export function getNotificationKind(notification){
   const kind=String(notification.kind||notification.type||notification.event||'').toLowerCase();
   const text=String(notification.text||'').toLowerCase();
+  if(kind==='moderation'||notification.moderation===true)return 'moderation';
   if(kind.includes('follow')||text.includes('フォロー'))return 'follow';
   if(kind.includes('mention')||text.includes('メンション'))return 'mention';
   if(kind.includes('reply')||text.includes('返信'))return 'reply';
@@ -448,7 +449,9 @@ export async function loadNotifs(options={}){
     box.replaceChildren();
     const prefs=preferences.notificationPrefs||{},muted=(preferences.mutedWords||[]).map(word=>String(word).trim().toLowerCase()).filter(Boolean);
     const allowed=list.filter(notification=>{
-      const kind=getNotificationKind(notification),prefKey=kind==='other'?null:kind;
+      const kind=getNotificationKind(notification);
+      if(kind==='moderation')return true;
+      const prefKey=kind==='other'?null:kind;
       if(prefKey&&prefs[prefKey]===false)return false;
       return !muted.some(word=>String(notification.text||'').toLowerCase().includes(word));
     });

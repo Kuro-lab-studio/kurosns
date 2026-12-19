@@ -860,6 +860,19 @@ export async function broadcastToRecipients(env,recipients,events,concurrency=RE
  }));
  return{recipientCount:recipientIds.length,deliveredRecipients,queuedRecipients,failedRecipients};
 }
+async function broadcastChatMutation(env,conversationId,group,actorId,event){
+ const recipients=group
+  ?await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND user_id<>? AND left_at IS NULL",conversationId,actorId))
+  :await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",conversationId,actorId));
+ if(!recipients.length)return{recipientCount:0,deliveredRecipients:0,queuedRecipients:0,failedRecipients:0};
+ return broadcastToRecipients(env,recipients.map(row=>String(row.user_id||"").trim()).filter(Boolean),{
+  type:"message_update",
+  eventId:String(event.eventId||id()),
+  conversationId:String(conversationId),
+  group:!!group,
+  ...event
+ });
+}
 async function blocked(env,a,b){
  if(!a||!b||a===b)return false;
  return !!await first(stmt(env.DB_SOCIAL,"SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?) LIMIT 1",a,b,b,a));
@@ -2248,6 +2261,20 @@ async function route(request,env,u,ctx){
    groupMemberCount=Number(memberCountRow?.count||0);
    for(const row of countRows)readCounts.set(String(row.message_id),Number(row.count||0));
   }
+  const reactionTable=direct?"direct_reactions":"group_reactions";
+  const reactionIds=page.map(row=>String(row.id));
+  const reactionRows=reactionIds.length
+   ?await all(stmt(db,"SELECT message_id,user_id,reaction FROM "+reactionTable+" WHERE message_id IN ("+reactionIds.map(()=>"?").join(",")+") ORDER BY created_at ASC",...reactionIds))
+   :[];
+  const reactionsByMessage=new Map();
+  for(const row of reactionRows){
+   const messageId=String(row.message_id),emoji=String(row.reaction||"");
+   if(!emoji)continue;
+   if(!reactionsByMessage.has(messageId))reactionsByMessage.set(messageId,{});
+   const reactions=reactionsByMessage.get(messageId);
+   if(!Array.isArray(reactions[emoji]))reactions[emoji]=[];
+   reactions[emoji].push(String(row.user_id));
+  }
   const inviteIds=[...new Set(page.flatMap(row=>{try{const inviteId=JSON.parse(row.payload||"{}").groupInvite?.id;return inviteId?[String(inviteId)]:[]}catch{return[]}}))];
   const inviteStatuses=new Map();
   if(inviteIds.length){
@@ -2270,7 +2297,7 @@ async function route(request,env,u,ctx){
    const profileRow=profiles.get(String(row.sender_id)),person=profileRow?profileFromRow(profileRow):null;
    const mine=String(row.sender_id)===String(u.id),readCount=!direct&&mine?Number(readCounts.get(String(row.id))||0):0;
    const readTotal=!direct&&mine?Math.max(0,groupMemberCount-1):0;
-   const media=JSON.parse(row.media_json||"[]");return{...extras,id:row.id,uid:row.sender_id,mine,name:person?.name||(mine?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,media,img:mediaUrl(media[0])||"",ts:row.created_at,edited:!!row.edited_at,readAt:row.read_at||null,readBy:[],readCount,readTotal,pinned:!!row.pinned,replyTo:row.reply_to||extras.replyTo||null};
+   const media=JSON.parse(row.media_json||"[]");return{...extras,id:row.id,uid:row.sender_id,mine,name:person?.name||(mine?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,media,img:mediaUrl(media[0])||"",ts:row.created_at,edited:!!row.edited_at,readAt:row.read_at||null,readBy:[],readCount,readTotal,pinned:!!row.pinned,reactions:reactionsByMessage.get(String(row.id))||{},replyTo:row.reply_to||extras.replyTo||null};
   });
   return json({items,next});
  }
@@ -2288,20 +2315,42 @@ async function route(request,env,u,ctx){
   const direct=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id));
   if(direct){
    const existing=await first(stmt(env.DB_DM,"SELECT id,sender_id,body,media_json,payload,created_at FROM direct_messages WHERE id=? AND conversation_id=?",mid,x[1]));
-   if(existing){if(String(existing.sender_id)!==String(u.id))return bad("メッセージIDが既に使用されています",409);let prior={},priorMedia=[];try{prior=JSON.parse(existing.payload||"{}")}catch{}try{priorMedia=JSON.parse(existing.media_json||"[]")}catch{}return json({id:existing.id,mine:true,name:u.name,text:existing.body||"",img:mediaUrl(priorMedia[0])||"",media:priorMedia,ts:existing.created_at,replyTo:prior.replyTo||null,storyReply:prior.storyReply||null,forwardedFrom:prior.forwardedFrom||null,sticker:normalizeStoredSticker(prior.sticker),profileShare:prior.profileShare||null});}
+   if(existing){
+    if(String(existing.sender_id)!==String(u.id))return bad("メッセージIDが既に使用されています",409);
+    let prior={},priorMedia=[];
+    try{prior=JSON.parse(existing.payload||"{}")}catch{}
+    try{priorMedia=JSON.parse(existing.media_json||"[]")}catch{}
+    const recipients=await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",x[1],u.id));
+    const message={id:existing.id,text:existing.body||"",img:mediaUrl(priorMedia[0])||"",media:priorMedia,ts:existing.created_at,...realtimeSenderFields(u),replyTo:prior.replyTo||null,storyReply:prior.storyReply||null,forwardedFrom:prior.forwardedFrom||null,sticker:normalizeStoredSticker(prior.sticker),profileShare:prior.profileShare||null};
+    await broadcastToRecipients(env,recipients.map(row=>String(row.user_id)),{type:"message",eventId:"chat:"+x[1]+":"+mid+":message",conversationId:x[1],group:false,message});
+    return json({id:existing.id,mine:true,name:u.name,text:existing.body||"",img:mediaUrl(priorMedia[0])||"",media:priorMedia,ts:existing.created_at,replyTo:prior.replyTo||null,storyReply:prior.storyReply||null,forwardedFrom:prior.forwardedFrom||null,sticker:normalizeStoredSticker(prior.sticker),profileShare:prior.profileShare||null});
+   }
    await run(stmt(env.DB_DM,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",mid,x[1],u.id,messageText,JSON.stringify(media),b.replyTo?.id||null,JSON.stringify({replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}),ts));
    await run(stmt(env.DB_DM,"UPDATE direct_conversations SET updated_at=? WHERE id=?",ts,x[1]));
    const recipients=await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",x[1],u.id));
-   for(const recipient of recipients){
-    await notify(env,recipient.user_id,u.id,"dm",u.name+"さんからメッセージが届きました",{conversationId:x[1],messageId:mid,handle:u.handle},ctx,u);
-    await broadcast(env,recipient.user_id,{type:"message",conversationId:x[1],message:{id:mid,text:messageText,img:mediaUrl(media[0])||"",media,ts,...realtimeSenderFields(u),replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}});
-   }
-   await notifyMentions(env,u,messageText,{conversationId:x[1],messageId:mid,direct:true},[],recipients.map(recipient=>recipient.user_id),ctx);
+   const messageEvent={type:"message",eventId:"chat:"+x[1]+":"+mid+":message",conversationId:x[1],group:false,message:{id:mid,text:messageText,img:mediaUrl(media[0])||"",media,ts,...realtimeSenderFields(u),replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}};
+   const delivery=await broadcastToRecipients(env,recipients.map(row=>String(row.user_id)),messageEvent);
+   if(delivery.failedRecipients)console.error("[kuro-sns-worker] DM message realtime delivery failed",{conversationId:x[1],messageId:mid,...delivery});
+   await Promise.all(recipients.map(async recipient=>{
+    try{await notify(env,recipient.user_id,u.id,"dm",u.name+"さんからメッセージが届きました",{conversationId:x[1],messageId:mid,handle:u.handle},ctx,u)}
+    catch(error){console.warn("[kuro-sns-worker] DM notification failed after message delivery",{conversationId:x[1],messageId:mid,recipientId:recipient.user_id,error:String(error?.message||error).slice(0,160)})}
+   }));
+   try{await notifyMentions(env,u,messageText,{conversationId:x[1],messageId:mid,direct:true},[],recipients.map(recipient=>recipient.user_id),ctx)}
+   catch(error){console.warn("[kuro-sns-worker] DM mention notification failed",{conversationId:x[1],messageId:mid,error:String(error?.message||error).slice(0,160)})}
   }else{
    const group=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id));
    if(!group)return bad("会話に参加していません",403);
    const existing=await first(stmt(env.DB_GROUP,"SELECT id,sender_id,body,media_json,payload,created_at FROM group_messages WHERE id=? AND group_id=?",mid,x[1]));
-   if(existing){if(String(existing.sender_id)!==String(u.id))return bad("メッセージIDが既に使用されています",409);let prior={},priorMedia=[];try{prior=JSON.parse(existing.payload||"{}")}catch{}try{priorMedia=JSON.parse(existing.media_json||"[]")}catch{}return json({id:existing.id,mine:true,name:u.name,text:existing.body||"",img:mediaUrl(priorMedia[0])||"",media:priorMedia,ts:existing.created_at,replyTo:prior.replyTo||null,storyReply:prior.storyReply||null,forwardedFrom:prior.forwardedFrom||null,sticker:normalizeStoredSticker(prior.sticker),profileShare:prior.profileShare||null});}
+   if(existing){
+    if(String(existing.sender_id)!==String(u.id))return bad("メッセージIDが既に使用されています",409);
+    let prior={},priorMedia=[];
+    try{prior=JSON.parse(existing.payload||"{}")}catch{}
+    try{priorMedia=JSON.parse(existing.media_json||"[]")}catch{}
+    const recipients=await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND user_id<>? AND left_at IS NULL",x[1],u.id));
+    const message={id:existing.id,text:existing.body||"",img:mediaUrl(priorMedia[0])||"",media:priorMedia,ts:existing.created_at,...realtimeSenderFields(u),replyTo:prior.replyTo||null,storyReply:prior.storyReply||null,forwardedFrom:prior.forwardedFrom||null,sticker:normalizeStoredSticker(prior.sticker),profileShare:prior.profileShare||null};
+    await broadcastToRecipients(env,recipients.map(row=>String(row.user_id)),{type:"message",eventId:"chat:"+x[1]+":"+mid+":message",conversationId:x[1],group:true,message});
+    return json({id:existing.id,mine:true,name:u.name,text:existing.body||"",img:mediaUrl(priorMedia[0])||"",media:priorMedia,ts:existing.created_at,replyTo:prior.replyTo||null,storyReply:prior.storyReply||null,forwardedFrom:prior.forwardedFrom||null,sticker:normalizeStoredSticker(prior.sticker),profileShare:prior.profileShare||null});
+   }
    await run(stmt(env.DB_GROUP,"INSERT INTO group_messages(id,group_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",mid,x[1],u.id,messageText,JSON.stringify(media),b.replyTo?.id||null,JSON.stringify({replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}),ts));
    await run(stmt(env.DB_GROUP,"UPDATE group_conversations SET updated_at=? WHERE id=?",ts,x[1]));
    const recipients=await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND user_id<>? AND left_at IS NULL",x[1],u.id));
@@ -2311,83 +2360,100 @@ async function route(request,env,u,ctx){
     loadMutedRecipientIds(env.DB_GROUP,"group_member_settings","group_id",x[1],recipientIds)
    ]);
    const notificationRecipientIds=recipientIds.filter(userId=>!mutedRecipientIds.has(userId));
-   const messageEvent={type:"message",conversationId:x[1],group:true,message:{id:mid,text:messageText,img:mediaUrl(media[0])||"",media,ts,...realtimeSenderFields(u),replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}};
-   await broadcastToRecipients(env,recipientIds,messageEvent,REALTIME_FANOUT_CONCURRENCY,async recipientId=>{
-    if(mutedRecipientIds.has(recipientId))return "delivered";
-    const result=await notify(env,recipientId,u.id,"dm",u.name+"さんからグループメッセージが届きました",{conversationId:x[1],group:true,messageId:mid,handle:u.handle},ctx,u,{settingsBundle:notificationSettingsByUser.get(recipientId),includeDeliveryState:true});
-    return result?.deliveryState||"delivered";
-   });
+   const messageEvent={type:"message",eventId:"chat:"+x[1]+":"+mid+":message",conversationId:x[1],group:true,message:{id:mid,text:messageText,img:mediaUrl(media[0])||"",media,ts,...realtimeSenderFields(u),replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}};
+   const delivery=await broadcastToRecipients(env,recipientIds,messageEvent,REALTIME_FANOUT_CONCURRENCY);
+   if(delivery.failedRecipients)console.error("[kuro-sns-worker] group message realtime delivery failed",{conversationId:x[1],messageId:mid,...delivery});
+   await Promise.all(notificationRecipientIds.map(async recipientId=>{
+    try{await notify(env,recipientId,u.id,"dm",u.name+"さんからグループメッセージが届きました",{conversationId:x[1],group:true,messageId:mid,handle:u.handle},ctx,u,{settingsBundle:notificationSettingsByUser.get(recipientId),includeDeliveryState:true})}
+    catch(error){console.warn("[kuro-sns-worker] group notification failed after message delivery",{conversationId:x[1],messageId:mid,recipientId,error:String(error?.message||error).slice(0,160)})}
+   }));
    if(b.replyTo&&b.replyTo.id){
-    const parent=await first(stmt(env.DB_GROUP,"SELECT sender_id,body FROM group_messages WHERE id=? AND group_id=? AND deleted_at IS NULL",String(b.replyTo.id),x[1]));
-    if(parent&&notificationRecipientIds.includes(String(parent.sender_id)))await notify(env,parent.sender_id,u.id,"reply",u.name+"さんがあなたのメッセージに返信しました",{conversationId:x[1],group:true,messageId:mid,replyTo:String(b.replyTo.id),snippet:messageText.slice(0,180)},ctx,u);
+    try{
+     const parent=await first(stmt(env.DB_GROUP,"SELECT sender_id,body FROM group_messages WHERE id=? AND group_id=? AND deleted_at IS NULL",String(b.replyTo.id),x[1]));
+     if(parent&&notificationRecipientIds.includes(String(parent.sender_id)))await notify(env,parent.sender_id,u.id,"reply",u.name+"さんがあなたのメッセージに返信しました",{conversationId:x[1],group:true,messageId:mid,replyTo:String(b.replyTo.id),snippet:messageText.slice(0,180)},ctx,u);
+    }catch(error){console.warn("[kuro-sns-worker] group reply notification failed",{conversationId:x[1],messageId:mid,error:String(error?.message||error).slice(0,160)})}
    }
+   try{await notifyMentions(env,u,messageText,{conversationId:x[1],group:true,messageId:mid},[],notificationRecipientIds,ctx)}
+   catch(error){console.warn("[kuro-sns-worker] group mention notification failed",{conversationId:x[1],messageId:mid,error:String(error?.message||error).slice(0,160)})}
    await notifyMentions(env,u,messageText,{conversationId:x[1],group:true,messageId:mid},[],notificationRecipientIds,ctx);
   }
   return json({id:mid,mine:true,name:u.name,text:messageText,img:mediaUrl(media[0])||"",media,ts,replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker,profileShare},201);
  }
  x=p.match(/^\/conversations\/([^/]+)\/messages\/([^/]+)$/);
- if(x&&m==="PATCH"){const b=await body(request),direct=await first(stmt(env.DB_DM,"SELECT sender_id FROM direct_messages WHERE id=? AND conversation_id=?",x[2],x[1]));if(direct){if(direct.sender_id!==u.id)return bad("自分のメッセージだけ編集できます",403);await run(stmt(env.DB_DM,"UPDATE direct_messages SET body=?,edited_at=? WHERE id=?",String(b.text||"").slice(0,5000),now(),x[2]));return json({ok:true});}const group=await first(stmt(env.DB_GROUP,"SELECT sender_id FROM group_messages WHERE id=? AND group_id=?",x[2],x[1]));if(!group)return bad("メッセージが見つかりません",404);if(group.sender_id!==u.id)return bad("自分のメッセージだけ編集できます",403);await run(stmt(env.DB_GROUP,"UPDATE group_messages SET body=?,edited_at=? WHERE id=?",String(b.text||"").slice(0,5000),now(),x[2]));return json({ok:true});}
- if(x&&m==="DELETE"){const direct=await first(stmt(env.DB_DM,"SELECT sender_id FROM direct_messages WHERE id=? AND conversation_id=?",x[2],x[1]));if(direct){if(direct.sender_id!==u.id&&!isSuperAdmin(u))return bad("自分のメッセージだけ削除できます",403); /* [2026-12-15] スーパー管理者も可 */await run(stmt(env.DB_DM,"UPDATE direct_messages SET deleted_at=? WHERE id=?",now(),x[2]));return json({ok:true});}const group=await first(stmt(env.DB_GROUP,"SELECT sender_id FROM group_messages WHERE id=? AND group_id=?",x[2],x[1]));if(!group)return bad("メッセージが見つかりません",404);if(group.sender_id!==u.id&&!isSuperAdmin(u))return bad("自分のメッセージだけ削除できます",403); /* [2026-12-15] スーパー管理者も可 */await run(stmt(env.DB_GROUP,"UPDATE group_messages SET deleted_at=? WHERE id=?",now(),x[2]));return json({ok:true});}
- x=p.match(/^\/conversations\/([^/]+)\/messages\/([^/]+)\/reactions$/);
- if(x&&m==="PUT"){
-  const b=await body(request),emoji=String(b.emoji||"❤️");
-  const direct=await first(stmt(env.DB_DM,"SELECT sender_id FROM direct_messages WHERE id=? AND conversation_id=?",x[2],x[1]));
+ if(x&&m==="PATCH"){
+  const b=await body(request),messageText=String(b.text||"").slice(0,5000),editedAt=now();
+  const direct=await first(stmt(env.DB_DM,"SELECT sender_id FROM direct_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL",x[2],x[1]));
   if(direct){
-   const existing=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_reactions WHERE message_id=? AND user_id=? AND reaction=?",x[2],u.id,emoji));
-   await run(stmt(env.DB_DM,"INSERT INTO direct_reactions(message_id,user_id,reaction,created_at) VALUES(?,?,?,?) ON CONFLICT(message_id,user_id,reaction) DO NOTHING",x[2],u.id,emoji,now()));
-   if(!existing&&direct.sender_id!==u.id)await notify(env,direct.sender_id,u.id,"like",u.name+"さんがあなたのメッセージにリアクションしました",{conversationId:x[1],messageId:x[2],emoji},ctx);
+   if(direct.sender_id!==u.id)return bad("自分のメッセージだけ編集できます",403);
+   await run(stmt(env.DB_DM,"UPDATE direct_messages SET body=?,edited_at=? WHERE id=?",messageText,editedAt,x[2]));
+   await broadcastChatMutation(env,x[1],false,u.id,{action:"edit",eventId:"chat-edit:"+x[1]+":"+x[2]+":"+editedAt,message:{id:x[2],text:messageText,edited:true,editedAt}});
+   return json({ok:true,editedAt});
+  }
+  const group=await first(stmt(env.DB_GROUP,"SELECT sender_id FROM group_messages WHERE id=? AND group_id=? AND deleted_at IS NULL",x[2],x[1]));
+  if(!group)return bad("メッセージが見つかりません",404);
+  if(group.sender_id!==u.id)return bad("自分のメッセージだけ編集できます",403);
+  const member=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id));
+  if(!member)return bad("グループに参加していません",403);
+  await run(stmt(env.DB_GROUP,"UPDATE group_messages SET body=?,edited_at=? WHERE id=?",messageText,editedAt,x[2]));
+  await broadcastChatMutation(env,x[1],true,u.id,{action:"edit",eventId:"chat-edit:"+x[1]+":"+x[2]+":"+editedAt,message:{id:x[2],text:messageText,edited:true,editedAt}});
+  return json({ok:true,editedAt});
+ }
+ if(x&&m==="DELETE"){
+  const deletedAt=now();
+  const direct=await first(stmt(env.DB_DM,"SELECT sender_id FROM direct_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL",x[2],x[1]));
+  if(direct){
+   if(direct.sender_id!==u.id&&!isSuperAdmin(u))return bad("自分のメッセージだけ削除できます",403);
+   await run(stmt(env.DB_DM,"UPDATE direct_messages SET deleted_at=? WHERE id=?",deletedAt,x[2]));
+   await broadcastChatMutation(env,x[1],false,u.id,{action:"delete",eventId:"chat-delete:"+x[1]+":"+x[2]+":"+deletedAt,messageId:x[2],deletedAt});
    return json({ok:true});
   }
-  const group=await first(stmt(env.DB_GROUP,"SELECT sender_id FROM group_messages WHERE id=? AND group_id=?",x[2],x[1]));
+  const group=await first(stmt(env.DB_GROUP,"SELECT sender_id FROM group_messages WHERE id=? AND group_id=? AND deleted_at IS NULL",x[2],x[1]));
   if(!group)return bad("メッセージが見つかりません",404);
-  const existing=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_reactions WHERE message_id=? AND user_id=? AND reaction=?",x[2],u.id,emoji));
-  await run(stmt(env.DB_GROUP,"INSERT INTO group_reactions(message_id,user_id,reaction,created_at) VALUES(?,?,?,?) ON CONFLICT(message_id,user_id,reaction) DO NOTHING",x[2],u.id,emoji,now()));
-  if(!existing&&group.sender_id!==u.id){
-   const setting=await first(stmt(env.DB_GROUP,"SELECT muted FROM group_member_settings WHERE group_id=? AND user_id=?",x[1],group.sender_id));
-   if(Number(setting?.muted)!==1)await notify(env,group.sender_id,u.id,"like",u.name+"さんがあなたのメッセージにリアクションしました",{conversationId:x[1],group:true,messageId:x[2],emoji},ctx);
-  }
+  if(group.sender_id!==u.id&&!isSuperAdmin(u))return bad("自分のメッセージだけ削除できます",403);
+  const member=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id));
+  if(!member)return bad("グループに参加していません",403);
+  await run(stmt(env.DB_GROUP,"UPDATE group_messages SET deleted_at=? WHERE id=?",deletedAt,x[2]));
+  await broadcastChatMutation(env,x[1],true,u.id,{action:"delete",eventId:"chat-delete:"+x[1]+":"+x[2]+":"+deletedAt,messageId:x[2],deletedAt});
   return json({ok:true});
  }
- x=p.match(/^\/conversations\/([^/]+)\/read$/);
- if(x&&m==="POST"){
-  const conversationId=String(x[1]||""),ts=now();
-  const direct=env.DB_DM?await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",conversationId,u.id)):null;
+ x=p.match(/^\/conversations\/([^/]+)\/messages\/([^/]+)\/reactions$/);
+ if(x&&m==="PUT"){
+  const b=await body(request),emoji=String(b.emoji||"❤️").slice(0,32);
+  if(!emoji)return bad("リアクションを指定してください",400);
+  const direct=await first(stmt(env.DB_DM,"SELECT sender_id FROM direct_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL",x[2],x[1]));
+  let group=false,db,table,existing,messageSender="";
   if(direct){
-   const pending=await all(stmt(env.DB_DM,
-    "SELECT m.id FROM direct_messages m WHERE m.conversation_id=? AND m.sender_id<>? AND m.created_at<=? AND m.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM direct_read_receipts rr WHERE rr.message_id=m.id AND rr.user_id=?) ORDER BY m.created_at ASC,m.id ASC",
-    conversationId,u.id,ts,u.id
-   ));
-   await env.DB_DM.batch([
-    stmt(env.DB_DM,"UPDATE direct_participants SET last_read_at=? WHERE conversation_id=? AND user_id=?",ts,conversationId,u.id),
-    stmt(env.DB_DM,"INSERT OR IGNORE INTO direct_read_receipts(message_id,user_id,read_at) SELECT id,?,? FROM direct_messages WHERE conversation_id=? AND sender_id<>? AND created_at<=? AND deleted_at IS NULL",u.id,ts,conversationId,u.id,ts)
-   ]);
-   const recipients=pending.length?await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",conversationId,u.id)):[];
-   const reader={id:String(u.id),name:String(u.name||"ユーザー"),handle:String(u.handle||""),avatar:String(u.avatar||""),readAt:ts};
-   const messageIds=pending.map(row=>String(row.id));
-   for(let offset=0;offset<messageIds.length;offset+=200){
-    const event={type:"read_receipt",conversationId,group:false,readerId:String(u.id),reader,readAt:ts,messageIds:messageIds.slice(offset,offset+200)};
-    await Promise.all(recipients.map(row=>broadcast(env,String(row.user_id),event)));
-   }
-   return json({ok:true,updated:messageIds.length,readAt:ts});
+   const member=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id));
+   if(!member)return bad("会話に参加していません",403);
+   db=env.DB_DM;table="direct_reactions";messageSender=String(direct.sender_id||"");
+   existing=await first(stmt(db,"SELECT 1 FROM "+table+" WHERE message_id=? AND user_id=? AND reaction=?",x[2],u.id,emoji));
+  }else{
+   const row=await first(stmt(env.DB_GROUP,"SELECT sender_id FROM group_messages WHERE id=? AND group_id=? AND deleted_at IS NULL",x[2],x[1]));
+   if(!row)return bad("メッセージが見つかりません",404);
+   const member=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id));
+   if(!member)return bad("グループに参加していません",403);
+   group=true;db=env.DB_GROUP;table="group_reactions";messageSender=String(row.sender_id||"");
+   existing=await first(stmt(db,"SELECT 1 FROM "+table+" WHERE message_id=? AND user_id=? AND reaction=?",x[2],u.id,emoji));
   }
-  const groupMember=env.DB_GROUP?await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",conversationId,u.id)):null;
-  if(!groupMember)return bad("会話に参加していません",403);
-  const pending=await all(stmt(env.DB_GROUP,
-   "SELECT m.id FROM group_messages m WHERE m.group_id=? AND m.sender_id<>? AND m.created_at<=? AND m.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM group_read_receipts rr WHERE rr.message_id=m.id AND rr.user_id=?) ORDER BY m.created_at ASC,m.id ASC",
-   conversationId,u.id,ts,u.id
-  ));
-  await env.DB_GROUP.batch([
-   stmt(env.DB_GROUP,"UPDATE group_members SET last_read_at=? WHERE group_id=? AND user_id=? AND left_at IS NULL",ts,conversationId,u.id),
-   stmt(env.DB_GROUP,"INSERT OR IGNORE INTO group_read_receipts(message_id,user_id,read_at) SELECT id,?,? FROM group_messages WHERE group_id=? AND sender_id<>? AND created_at<=? AND deleted_at IS NULL",u.id,ts,conversationId,u.id,ts)
-  ]);
-  const recipients=pending.length?await all(stmt(env.DB_GROUP,"SELECT user_id FROM group_members WHERE group_id=? AND left_at IS NULL AND user_id<>?",conversationId,u.id)):[];
-  const reader={id:String(u.id),name:String(u.name||"ユーザー"),handle:String(u.handle||""),avatar:String(u.avatar||""),readAt:ts};
-  const messageIds=pending.map(row=>String(row.id));
-  for(let offset=0;offset<messageIds.length;offset+=200){
-   const event={type:"read_receipt",conversationId,group:true,readerId:String(u.id),reader,readAt:ts,messageIds:messageIds.slice(offset,offset+200)};
-   await Promise.all(recipients.map(row=>broadcast(env,String(row.user_id),event)));
+  const active=typeof b.active==="boolean"?b.active:!existing;
+  if(active)await run(stmt(db,"INSERT INTO "+table+"(message_id,user_id,reaction,created_at) VALUES(?,?,?,?) ON CONFLICT(message_id,user_id,reaction) DO NOTHING",x[2],u.id,emoji,now()));
+  else await run(stmt(db,"DELETE FROM "+table+" WHERE message_id=? AND user_id=? AND reaction=?",x[2],u.id,emoji));
+  const reactionRows=await all(stmt(db,"SELECT user_id,reaction FROM "+table+" WHERE message_id=? ORDER BY created_at ASC",x[2]));
+  const reactions={};
+  for(const row of reactionRows){
+   const key=String(row.reaction||"");if(!key)continue;
+   if(!Array.isArray(reactions[key]))reactions[key]=[];
+   reactions[key].push(String(row.user_id));
   }
-  return json({ok:true,updated:messageIds.length,readAt:ts});
+  const eventAt=now();
+  await broadcastChatMutation(env,x[1],group,u.id,{action:"reaction",eventId:"chat-reaction:"+x[1]+":"+x[2]+":"+u.id+":"+eventAt,message:{id:x[2],reactions}});
+  if(active&&messageSender&&messageSender!==u.id){
+   try{
+    const muted=group?await first(stmt(env.DB_GROUP,"SELECT muted FROM group_member_settings WHERE group_id=? AND user_id=?",x[1],messageSender)):null;
+    if(!group||Number(muted?.muted)!==1)await notify(env,messageSender,u.id,"like",u.name+"さんがあなたのメッセージにリアクションしました",{conversationId:x[1],group,messageId:x[2],emoji},ctx);
+   }catch(error){console.warn("[kuro-sns-worker] chat reaction notification failed",{conversationId:x[1],messageId:x[2],error:String(error?.message||error).slice(0,160)})}
+  }
+  return json({ok:true,active,reactions});
  }
  x=p.match(/^\/conversations\/([^/]+)\/notifications\/read$/);
  if(x&&m==="POST"){

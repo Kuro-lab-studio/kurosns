@@ -1697,7 +1697,7 @@ async function route(request,env,u,ctx){
   const historyRow=await first(stmt(db,"SELECT payload FROM "+table+" WHERE "+keyColumn+"=? AND json_valid(payload)=1 AND json_extract(payload,'$.callHistory.callId')=? LIMIT 1",conversationId,callId));
   if(!historyRow)return bad("通話履歴が見つかりません",404);
   let history={};try{history=JSON.parse(historyRow.payload||"{}").callHistory||{}}catch{}
-  if(String(history.callerId||"")!==String(u.id))return bad("この通話の発信者ではありません",403);
+  if(b.requireCaller===true&&String(history.callerId||"")!==String(u.id))return bad("この通話の発信者ではありません",403);
   const members=await getCallParticipants(env,conversationType,conversationId,u.id);
   return json({verified:true,recipientIds:members.filter(memberId=>memberId!==String(u.id)),callStatus:String(history.status||"")});
  }
@@ -4154,11 +4154,11 @@ export default {async fetch(request,env,ctx){
   if(publicProfileMatch&&request.method==="GET"){
    const target=String(publicProfileMatch[1]||"");
    if(!PROFILE_UUID.test(target))return cors(bad("ユーザーIDが正しくありません",400),request,env);
-   const counts=await first(stmt(env.DB_SOCIAL,
-    "SELECT (SELECT COUNT(*) FROM follows WHERE followed_id=?) AS followers,(SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following",
-    target,target
-   ));
-   return cors(json({followers:Number(counts?.followers||0),following:Number(counts?.following||0)}),request,env);
+   const [followers,following]=await Promise.all([
+    getSupabaseFollowCount(env,env.SUPABASE_ANON_KEY,"following_id",target),
+    getSupabaseFollowCount(env,env.SUPABASE_ANON_KEY,"follower_id",target)
+   ]);
+   return cors(json({followers,following}),request,env);   return cors(json({followers:Number(counts?.followers||0),following:Number(counts?.following||0)}),request,env);
   }
   if(url.pathname==="/api/push/public-key"&&request.method==="GET"){
    try{return cors(json({publicKey:pushGetVapidConfig(env).publicKey}),request,env)}

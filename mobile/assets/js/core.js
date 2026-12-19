@@ -3413,7 +3413,7 @@ $('#kuro-push-test')?.addEventListener('click',testKuroPush);
 
 let notificationFilter='all';
 const NOTIFICATION_FILTERS=[
-  ['all','すべて'],['unread','未読'],['follow','フォロー'],['mention','メンション'],['reply','返信'],['like','いいね'],['dm','DM'],['community','コミュニティ']
+  ['all','すべて'],['unread','未読'],['follow','フォロー'],['mention','メンション'],['reply','返信'],['like','いいね'],['dm','DM'],['community','コミュニティ'],['moderation','運営']
 ];
 /* KURO SNS lazy feature: notifications.getNotificationKind */
 /* KURO SNS lazy feature: notifications.markNotificationRead */

@@ -335,10 +335,12 @@ const stmt=(db,sql,...args)=>{if(!db||typeof db.prepare!=="function")throw new E
 const all=async s=>(await s.all()).results||[];
 const first=async s=>await s.first();
 const run=async s=>await s.run();
+const chatChangeLogReadyDbs=new WeakSet();
 async function ensureChatChangeLogSchema(db){
- if(!db)return;
+ if(!db||chatChangeLogReadyDbs.has(db))return;
  await run(stmt(db,"CREATE TABLE IF NOT EXISTS kuro_chat_message_changes (event_id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL,message_id TEXT NOT NULL,actor_id TEXT NOT NULL,action TEXT NOT NULL,payload_json TEXT NOT NULL DEFAULT '{}',created_at INTEGER NOT NULL)"));
  await run(stmt(db,"CREATE INDEX IF NOT EXISTS idx_kuro_chat_message_changes_cursor ON kuro_chat_message_changes(conversation_id,created_at,event_id)"));
+ chatChangeLogReadyDbs.add(db);
 }
 async function recordChatMessageChange(db,conversationId,actorId,event){
  const action=String(event?.action||"");

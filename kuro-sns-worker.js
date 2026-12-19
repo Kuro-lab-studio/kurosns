@@ -353,7 +353,7 @@ async function getSupabaseFollowCount(env,token,column,userId){
  const query=new URLSearchParams({select:column,[column]:"eq."+String(userId||"")});
  const response=await fetch(base+"/rest/v1/follows?"+query.toString(),{
   method:"HEAD",
-  headers:{apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+token,prefer:"count=exact",range:"0-0"}
+  headers:{apikey:env.SUPABASE_ANON_KEY,...(token?{authorization:"Bearer "+token}:{}),prefer:"count=exact",range:"0-0"}
  });
  if(!response.ok)throw Object.assign(new Error("Supabaseフォロー数を取得できません"),{status:response.status===401?401:502});
  const range=String(response.headers.get("content-range")||"");
@@ -3922,8 +3922,8 @@ export async function handleKuroAdminUserSocialStats(request, env = {}) {
     ]);
 
      const [followers,following]=await Promise.all([
-      getSupabaseFollowCount(env,env.SUPABASE_ANON_KEY,"following_id",userId),
-      getSupabaseFollowCount(env,env.SUPABASE_ANON_KEY,"follower_id",userId)
+      getSupabaseFollowCount(env,"","following_id",userId),
+      getSupabaseFollowCount(env,"","follower_id",userId)
      ]);
     const countReceivedLikes = async (table, idColumn, rows) => {
       const ids = rows.map(row => String(row?.id || "")).filter(Boolean);
@@ -4155,8 +4155,8 @@ export default {async fetch(request,env,ctx){
    const target=String(publicProfileMatch[1]||"");
    if(!PROFILE_UUID.test(target))return cors(bad("ユーザーIDが正しくありません",400),request,env);
    const [followers,following]=await Promise.all([
-    getSupabaseFollowCount(env,env.SUPABASE_ANON_KEY,"following_id",target),
-    getSupabaseFollowCount(env,env.SUPABASE_ANON_KEY,"follower_id",target)
+    getSupabaseFollowCount(env,"","following_id",target),
+    getSupabaseFollowCount(env,"","follower_id",target)
    ]);
    return cors(json({followers,following}),request,env);
   }

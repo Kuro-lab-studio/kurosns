@@ -1203,12 +1203,12 @@ const RemoteAPI={
       const result=await supabaseAuth.from('follows').insert({follower_id:viewer.id,following_id:target.id});
       if(result.error&&result.error.code!=='23505')throw result.error;
       if(!result.error){
-        const back=await supabaseAuth.from('follows').select('follower_id').eq('follower_id',target.id).eq('following_id',viewer.id).maybeSingle();
-        if(back.error)console.warn('KURO SNS reciprocal follow lookup failed:',back.error);
-        const notification=await supabaseAuth.from('notifications').insert({
-          recipient_id:target.id,actor_id:viewer.id,type:back&&back.data?'follow_back':'follow'
-        });
-        if(notification.error)console.warn('KURO SNS follow notification was not created:',notification.error);
+        try{
+          // Follow relationships stay in Supabase; in-app notifications live in SNS D1.
+          await R('POST','/notifications/follow',{targetUserId:String(target.id)});
+        }catch(error){
+          console.warn('KURO SNS follow notification was not created:',error);
+        }
       }
     }else{
       const result=await supabaseAuth.from('follows').delete().eq('follower_id',viewer.id).eq('following_id',target.id);

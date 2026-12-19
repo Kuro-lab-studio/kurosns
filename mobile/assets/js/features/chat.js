@@ -595,8 +595,11 @@ export function appendChatReactions(message,target,conversationId){
     button.type='button';button.title=emoji+'でリアクション';button.setAttribute('aria-pressed',String(active));
     button.onclick=async()=>{
       button.disabled=true;
-      try{await API.reactMessage(conversationId,message.id,emoji);await loadMsgs()}
-      catch(error){toast(error.message||'リアクションできませんでした')}
+      try{
+        const active=users.includes(String(ME&&ME.id||''));
+        await API.reactMessage(conversationId,message.id,emoji,!active);
+        await loadMsgs({silent:true,preserveScroll:true});
+      }catch(error){toast(error.message||'リアクションできませんでした')}
       finally{button.disabled=false}
     };
     bar.appendChild(button);
@@ -673,8 +676,11 @@ export function openChatMessageMenu(message,event){
     button.onclick=async()=>{
       closeChatMessageMenu();
       button.disabled=true;
-      try{await API.reactMessage(conv.id,message.id,emoji);await loadMsgs()}
-      catch(error){toast(error.message||'リアクションできませんでした')}
+      try{
+        const active=Array.isArray(message.reactions&&message.reactions[emoji])&&message.reactions[emoji].map(String).includes(String(ME&&ME.id||''));
+        await API.reactMessage(conv.id,message.id,emoji,!active);
+        await loadMsgs({silent:true,preserveScroll:true});
+      }catch(error){toast(error.message||'リアクションできませんでした')}
     };
     picker.appendChild(button);
   });

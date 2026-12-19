@@ -19,12 +19,9 @@ export async function refreshFollowingFeedAfterFollowChange(){
 }
 
 export async function followAndPush(handle,following,targetUserId){
-  await API.follow(handle,following);
-  await refreshFollowingFeedAfterFollowChange();
-  if(following&&REMOTE&&UUID_RE.test(String(targetUserId||''))){
-    void sendKuroPushEvent({type:'follow',targetUserId:String(targetUserId)}).catch(error=>console.warn('KURO follow push skipped:',error));
-  }
-}
+   await API.follow(handle,following);
+   await refreshFollowingFeedAfterFollowChange();
+ }
 
 export async function kuroPushAccessToken(){
   if(!supabaseAuth)throw new Error('Supabaseのログイン機能を利用できません。');

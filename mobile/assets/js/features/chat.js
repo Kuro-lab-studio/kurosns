@@ -950,14 +950,6 @@ export async function sendPendingChatMessage(clientId){
     renderChatMessageUpdate(pending.conversationId,clientId,message);
     updateConversationPreview(pending.conversationId,message,false);
     if(typeof pending.onDelivery==='function')pending.onDelivery({ok:true,message});
-    // Push notification is ancillary: it must never turn a successfully saved message into a failed send.
-    try{
-      if(REMOTE&&message.id&&UUID_RE.test(String(message.id))){
-        const pushEvent=pending.group?{groupMessageId:String(message.id)}:{messageId:String(message.id)};
-        void sendKuroPushEvent(pushEvent).catch(error=>console.warn('KURO chat push skipped:',error));
-        if(pending.group)void sendKuroPushEvent({groupMentionMessageId:String(message.id)}).catch(error=>console.warn('KURO group mention push skipped:',error));
-      }
-    }catch(error){console.warn('KURO chat push skipped:',error)}
     return true;
   }catch(error){
     pending.message.delivery='failed';

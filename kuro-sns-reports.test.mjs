@@ -47,6 +47,20 @@ test("report moderation uses the canonical KUROLAB admin role, not a separate Wo
   assert.doesNotMatch(accessCheck, /REPORT_ADMIN_HANDLES|REPORT_ADMIN_USER_IDS/);
 });
 
+test("moderation deletion requires a reason and persists one author notice", () => {
+  const worker = read("./kuro-sns-worker.js");
+  const desktopNotifications = read("./assets/js/features/notifications.js");
+  const mobileNotifications = read("./mobile/assets/js/features/notifications.js");
+  assert.match(worker, /MODERATION_DELETE_REASON_LABELS/);
+  assert.match(worker, /removalReasonCode/);
+  assert.match(worker, /moderation_notification_outbox/);
+  assert.match(worker, /INSERT OR IGNORE INTO notifications/);
+  assert.match(worker, /moderation-delete:/);
+  assert.match(worker, /flushModerationNotificationOutbox/);
+  assert.match(desktopNotifications, /kind==='moderation'/);
+  assert.match(mobileNotifications, /kind==='moderation'/);
+});
+
 test("standalone KURO SNS report admin page is removed in favour of Kuroadmin", () => {
   assert.equal(fs.existsSync(new URL("./admin/reports/index.html", import.meta.url)), false);
   assert.doesNotMatch(read("./assets/js/features/settings.js"), /admin\/reports/);

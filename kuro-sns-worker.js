@@ -3538,7 +3538,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    supabaseRest(env,u._accessToken,"follows?"+new URLSearchParams({select:"follower_id",follower_id:"eq."+u.id,following_id:"eq."+target,limit:"1"}).toString())
   ]);
   const relation=Array.isArray(relationRows)&&relationRows.length>0;
-  return json({...person,followers,following,posts:Number(postCount?.posts||0),isMe:target===u.id,isFollowing:relation});  return json({...person,followers:Number(socialCounts?.followers||0),following:Number(socialCounts?.following||0),posts:Number(postCount?.posts||0),isMe:target===u.id,isFollowing:relation});
+  return json({...person,followers,following,posts:Number(postCount?.posts||0),isMe:target===u.id,isFollowing:relation});
  }
  x=p.match(/^\/users\/([^/]+)\/(followers|following)$/);
  if(x&&m==="GET"){
@@ -4158,7 +4158,7 @@ export default {async fetch(request,env,ctx){
     getSupabaseFollowCount(env,env.SUPABASE_ANON_KEY,"following_id",target),
     getSupabaseFollowCount(env,env.SUPABASE_ANON_KEY,"follower_id",target)
    ]);
-   return cors(json({followers,following}),request,env);   return cors(json({followers:Number(counts?.followers||0),following:Number(counts?.following||0)}),request,env);
+   return cors(json({followers,following}),request,env);
   }
   if(url.pathname==="/api/push/public-key"&&request.method==="GET"){
    try{return cors(json({publicKey:pushGetVapidConfig(env).publicKey}),request,env)}

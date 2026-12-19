@@ -206,7 +206,7 @@ function corsPreflight(request,env){
  return new Response(null,{status:204,headers:corsHeaders(request,env)});
 }
 function allowedOrigins(env){
- return new Set([...String(env.ALLOWED_ORIGIN||"").split(","),"https://kurosns.cc.cd","https://www.kurosns.cc.cd","https://kuro2.cc.cd","https://kurolab.cc.cd","https://admin.kurolab.cc.cd"].map(normalizeOrigin).filter(Boolean));
+ return new Set([...String(env.ALLOWED_ORIGIN||"").split(","),"https://kurosns.cc.cd","https://www.kurosns.cc.cd","https://kuro2.cc.cd","https://admin.kurolab.cc.cd"].map(normalizeOrigin).filter(Boolean));
 }
 const PROFILE_COLUMNS="id,username,display_name,bio,avatar_url,website,social_links,kuro_id,updated_at";
 const PROFILE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1786,7 +1786,7 @@ async function route(request,env,u,ctx){
   const historyRow=await first(stmt(db,"SELECT payload FROM "+table+" WHERE "+keyColumn+"=? AND json_valid(payload)=1 AND json_extract(payload,'$.callHistory.callId')=? LIMIT 1",conversationId,callId));
   if(!historyRow)return bad("通話履歴が見つかりません",404);
   let history={};try{history=JSON.parse(historyRow.payload||"{}").callHistory||{}}catch{}
-  if(b.requireCaller===true&&String(history.callerId||"")!==String(u.id))return bad("この通話の発信者ではありません",403);
+  if(String(history.callerId||"")!==String(u.id)&&b.allowNonCallerClear!==true)return bad("この通話の発信者ではありません",403);
   const members=await getCallParticipants(env,conversationType,conversationId,u.id);
   return json({verified:true,recipientIds:members.filter(memberId=>memberId!==String(u.id)),callStatus:String(history.status||"")});
  }
@@ -4394,7 +4394,7 @@ export class RealtimeHub {
   const stableEventId=String(event.eventId||"").slice(0,200);
   const eventId=stableEventId||id();
   // Claim stable IDs only when at least one live session can receive the event.
-  if(stableEventId&&!await this.claimEventId(stableEventId))return json({ok:true,duplicate:true,connected:true,delivered:ready.length});
+  if(stableEventId&&!await this.claimEventId(stableEventId))return json({ok:true,duplicate:true,connected:true,delivered:0});
   const packet=JSON.stringify({...event,eventId,at:Date.now()});
   let delivered=0;
   for(const socket of ready){

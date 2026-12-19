@@ -67,7 +67,7 @@ export function loadKuroAgoraSdk(){
   script.onerror=()=>reject(new Error('Agora SDKの読み込みに失敗しました'));
   document.head.appendChild(script);
  });
- return kuroAgoraSdkPromise;
+ return kuroAgoraSdkPromise.catch(error=>{kuroAgoraSdkPromise=null;throw error});
 }
 
 export function kuroCallPayload(signalType){
@@ -220,7 +220,7 @@ export async function joinKuroAgoraCall(){
  if(!kuroCall)throw new Error('通話情報がありません');
  const AgoraRTC=await loadKuroAgoraSdk();
  const credentials=await requestKuroCallToken();
- if(!credentials||!credentials.token||!credentials.appId)throw new Error('通話トークンを取得できませんでした');
+ if(!credentials||!credentials.appId||!credentials.channel||!Number.isFinite(Number(credentials.uid))||(credentials.tokenRequired!==false&&!credentials.token))throw new Error('通話トークンを取得できませんでした');
  const client=AgoraRTC.createClient({mode:'rtc',codec:'vp8'});kuroAgoraClient=client;
  client.on('user-published',async(user,mediaType)=>{
   try{
@@ -252,7 +252,8 @@ export async function joinKuroAgoraCall(){
  const audio=await AgoraRTC.createMicrophoneAudioTrack();kuroLocalAudio=audio;
  const tracks=[audio];
  if(kuroCall.mode==='video'){const video=await AgoraRTC.createCameraVideoTrack();kuroLocalVideo=video;tracks.push(video)}
- await client.join(credentials.appId,credentials.channel,credentials.token,credentials.uid);
+ // Agora App-ID-only test mode explicitly returns tokenRequired:false; pass null as required by the Agora SDK.
+ await client.join(credentials.appId,credentials.channel,credentials.tokenRequired===false?null:credentials.token,credentials.uid);
  await client.publish(tracks);
  $('#kuroCallVideos').replaceChildren();
  addKuroCallTile(credentials.uid,'あなた',kuroLocalVideo,ME?.avatar||'');

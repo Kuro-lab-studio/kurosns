@@ -240,6 +240,7 @@ export function openCommunityMessageMenu(message,event,ch){
   const picker=h('div','emoji-options');
   CHAT_REACTION_EMOJIS.slice(0,8).forEach(emoji=>{const b=h('button');b.type='button';b.textContent=emoji;b.title=emoji+'でリアクション';b.onclick=async()=>{closeCommunityMessageMenu();try{if(typeof API.reactChMessage!=='function')throw new Error('この接続ではコミュニティのリアクションに未対応です');await API.reactChMessage(ch.id,message.id,emoji);await loadChMsgs()}catch(error){toast(error.message||'リアクションできませんでした')}};picker.appendChild(b)});
   menu.appendChild(picker);add('返信','↩',()=>setCommunityReply(message));
+  if(!message.mine)add('メッセージを通報','⚑',()=>window.KuroSNSReportContent('community_message',message.id,'コミュニティメッセージ'),'danger');
   add('転送','➜',()=>openForwardDialog(message,'community'));
   if(canManageCommunity(cur()))add(message.pinned?'ピン留めを解除':'メッセージを固定','📌',async()=>{if(message.pinned)await API.unpinCommunityMessage(ch.id,message.id);else await API.pinCommunityMessage(ch.id,message.id);await loadChMsgs()});
   if(message.text)add('コピー','▢',async()=>{try{await navigator.clipboard.writeText(String(message.text));toast('メッセージをコピーしました')}catch(_){toast('コピーできませんでした')}});

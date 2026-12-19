@@ -1520,7 +1520,11 @@ async function syncChatMutationChanges(conversationId){
    const response=await API.messageChanges(id,cursor);
    if(!conv||String(conv.id)!==id||!$('#view-chat').classList.contains('active'))break;
    const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
-   items.forEach(event=>applyRealtimeChatMessageUpdate({...event,type:'message_update',conversationId:id}));
+   items.forEach(event=>{
+    const packet={...event,conversationId:id};
+    if(String(event.action||'')==='read'||event.type==='read_receipt')applyRealtimeChatRead({...packet,type:'read_receipt'});
+    else applyRealtimeChatMessageUpdate({...packet,type:'message_update'});
+   });
    pages++;
    const next=response&&!Array.isArray(response)?response.next:null;
    if(next&&typeof next==='object')cursor=next;
@@ -1570,7 +1574,7 @@ async function syncNewChatMessages(){
    if(!hasMore||!batch.pages)break;
   }
   await syncChatMutationChanges(conversationId);
-  if(totalPages)scheduleChatReadStateRefresh(conversationId);
+  scheduleChatReadStateRefresh(conversationId);
   // Continue in bounded batches; this avoids both an endless request loop and a 3-page sync ceiling.
   if(hasMore&&nextCursor&&!stopped){
    window.setTimeout(()=>{

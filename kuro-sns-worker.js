@@ -3895,7 +3895,7 @@ export async function handleKuroAdminUserSocialStats(request, env = {}) {
   try {
     const [
       postsRow, postRepliesRow, commentsRow, postIds, commentIds,
-      likesGivenRow, followRow, directMessagesRow, groupMessagesRow,
+      likesGivenRow, directMessagesRow, groupMessagesRow,
       groupsJoinedRow, conversationsRow
     ] = await Promise.all([
       first(stmt(env.DB_POSTS, "SELECT COUNT(*) AS total FROM posts WHERE author_id=? AND parent_id IS NULL", userId)),
@@ -3906,10 +3906,6 @@ export async function handleKuroAdminUserSocialStats(request, env = {}) {
       first(stmt(env.DB_LIKES,
         "SELECT (SELECT COUNT(*) FROM post_reactions WHERE user_id=? AND reaction='like') + " +
         "(SELECT COUNT(*) FROM comment_reactions WHERE user_id=? AND reaction='like') AS total",
-        userId, userId)),
-      first(stmt(env.DB_SOCIAL,
-        "SELECT (SELECT COUNT(*) FROM follows WHERE followed_id=?) AS followers, " +
-        "(SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following",
         userId, userId)),
       first(stmt(env.DB_DM,
         "SELECT COUNT(*) AS total FROM direct_messages WHERE sender_id=? AND deleted_at IS NULL " +
@@ -3925,6 +3921,10 @@ export async function handleKuroAdminUserSocialStats(request, env = {}) {
         "SELECT COUNT(DISTINCT conversation_id) AS total FROM direct_participants WHERE user_id=?", userId))
     ]);
 
+     const [followers,following]=await Promise.all([
+      getSupabaseFollowCount(env,env.SUPABASE_ANON_KEY,"following_id",userId),
+      getSupabaseFollowCount(env,env.SUPABASE_ANON_KEY,"follower_id",userId)
+     ]);
     const countReceivedLikes = async (table, idColumn, rows) => {
       const ids = rows.map(row => String(row?.id || "")).filter(Boolean);
       if (!ids.length) return 0;
@@ -3947,13 +3947,13 @@ export async function handleKuroAdminUserSocialStats(request, env = {}) {
         replies: Number(postRepliesRow?.total || 0) + Number(commentsRow?.total || 0),
         likes_given: Number(likesGivenRow?.total || 0),
         likes_received: postLikesReceived + commentLikesReceived,
-        followers: Number(followRow?.followers || 0),
-        following: Number(followRow?.following || 0),
+        followers,
+        following,
         direct_messages_sent: Number(directMessagesRow?.total || 0),
         group_messages_sent: Number(groupMessagesRow?.total || 0),
         groups_joined: Number(groupsJoinedRow?.total || 0),
         direct_conversations: Number(conversationsRow?.total || 0),
-        source: "kurosns-live-d1"
+        source: "kurosns-live-d1+supabase"
       }
     });
   } catch (error) {

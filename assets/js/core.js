@@ -1500,17 +1500,33 @@ async function syncNewChatMessages(){
   const group=!!conv.group;
   const cursor=getRealtimeCatchupCursor('chat',conversationId)||(String(lastChatMessageKey||'')===conversationId?latestEventCursor(chatMessagesCache):null);
   if(!cursor){await loadMsgs({silent:true,preserveScroll:true});return true}
-  const batch=await runRealtimeCatchupBatch({
-    type:'chat',key:conversationId,cursor,
+  let nextCursor=cursor,totalPages=0,hasMore=false,stopped=false;
+  while(nextCursor&&totalPages<30&&conv&&String(conv.id)===conversationId&&$('#view-chat').classList.contains('active')){
+   const batch=await runRealtimeCatchupBatch({
+    type:'chat',key:conversationId,cursor:nextCursor,
     fetchPage:pageCursor=>API.messagesAfter(conversationId,pageCursor),
     consumePage:response=>{
-      if(!conv||String(conv.id)!==conversationId||!$('#view-chat').classList.contains('active'))return false;
-      const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
-      items.forEach(message=>appendRealtimeChatMessage({type:'message',conversationId,group,message}));
-      return true;
+     if(!conv||String(conv.id)!==conversationId||!$('#view-chat').classList.contains('active'))return false;
+     const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+     items.forEach(message=>appendRealtimeChatMessage({type:'message',conversationId,group,message}));
+     return true;
     }
-  });
-  if(batch.pages)scheduleChatReadStateRefresh(conversationId); /* [2026-12-15] 再接続時の差分取得後に既読表示も追いつかせる */
+   });
+   totalPages+=batch.pages;
+   nextCursor=batch.nextCursor;
+   hasMore=!!batch.hasMore;
+   if(batch.stopped){stopped=true;break}
+   if(!hasMore||!batch.pages)break;
+  }
+  if(totalPages)scheduleChatReadStateRefresh(conversationId);
+  // Continue in bounded batches; this avoids both an endless request loop and a 3-page sync ceiling.
+  if(hasMore&&nextCursor&&!stopped){
+   window.setTimeout(()=>{
+    if(realtimeConnected()&&document.visibilityState!=='hidden'&&$('#view-chat').classList.contains('active')&&conv&&String(conv.id)===conversationId){
+     syncActiveData({reason:'realtime-connected'}).catch(error=>console.warn('KURO chat catch-up continuation failed:',error));
+    }
+   },400);
+  }
   return true;
 }
 async function syncNewCommunityMessages(){
@@ -2191,6 +2207,40 @@ function applyRealtimeChatRead(event){
   }
 }
 
+function applyRealtimeChatMessageUpdate(event){
+  const conversationId=String(event&&event.conversationId||''),messageId=String(event&&((event.message&&event.message.id)||event.messageId)||'');
+  const action=String(event&&event.action||'');
+  if(!conversationId||!messageId||!['edit','delete','reaction'].includes(action))return;
+  const selected=!!(conv&&String(conv.id)===conversationId);
+  const chatViewActive=$('#view-chat').classList.contains('active');
+  if(selected){
+   const index=chatMessagesCache.findIndex(message=>String(message&&message.id||'')===messageId);
+   const body=$('#chatbody'),node=body&&body.querySelector('[data-message-id="'+CSS.escape(messageId)+'"]');
+   if(action==='delete'){
+    if(index>=0)chatMessagesCache.splice(index,1);
+    if(node)node.remove();
+   }else if(index>=0){
+    const updated={...chatMessagesCache[index],...(event.message||{})};
+    chatMessagesCache[index]=updated;
+    if(node&&typeof window.renderChatMessageUpdate==='function'){
+     Promise.resolve(window.renderChatMessageUpdate(conversationId,messageId,updated))
+      .catch(error=>console.warn('KURO chat realtime update render failed:',error));
+    }
+   }else if(chatViewActive){
+    Promise.resolve(loadMsgs({silent:true,preserveScroll:true}))
+     .catch(error=>console.warn('KURO chat realtime update refresh failed:',error));
+   }
+   lastChatMessageSignature='';
+   if(typeof writeMobileChatCache==='function'){
+    Promise.resolve(writeMobileChatCache('conversation',conversationId,chatMessagesCache,chatMessageNext))
+     .catch(error=>console.warn('KURO chat update cache save failed:',error));
+   }
+  }
+  if(chatViewActive){
+   Promise.resolve(loadConvs({preserveScroll:true}))
+    .catch(error=>console.warn('KURO chat list refresh after message update failed:',error));
+  }
+}
 const realtimeSeenEventIds=new Set();
 function handleRealtimeEvent(raw){
   let event;try{event=JSON.parse(raw.data)}catch(error){console.warn('Realtime event parse failed',error);return}
@@ -2206,6 +2256,7 @@ function handleRealtimeEvent(raw){
     appendRealtimeNotification(event.notification);
     
   }else if(event.type==='read_receipt')applyRealtimeChatRead(event);
+  else if(event.type==='message_update')applyRealtimeChatMessageUpdate(event);
   else if(event.type==='message')appendRealtimeChatMessage(event);
   else if(event.type==='call_signal')handleKuroCallSignal(event);
   else if(event.type==='group_invite'){

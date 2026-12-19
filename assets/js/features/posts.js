@@ -180,20 +180,15 @@ export function openPostEditor(post){
 }
 
 export function openPostSafetyMenu(post){
-  if(REMOTE){toast('報告・ブロックのAPI対応は後の工程で追加します');return}
-  dlg('投稿のメニュー',(box,close)=>{
-    box.appendChild(h('div','dtext','この投稿や投稿者に対する操作です。'));
-    box.appendChild(row(bx('投稿を報告','ghost',()=>{
-      close();
-      dlg('投稿を報告',(reportBox,reportClose)=>{
-        const select=h('select');['スパム','嫌がらせ・いじめ','不適切な内容','なりすまし','その他'].forEach(value=>{const option=h('option',null,value);option.value=value;select.appendChild(option)});
-        reportBox.append(fld('報告理由',select),row(bx('キャンセル','ghost',reportClose),bx('報告する','danger',async()=>{await API.reportPost(post.id,select.value);reportClose();toast('報告を受け付けました')})));
-      });
-    }),bx('このユーザーをブロック','danger',async()=>{
-      if(!await ask(post.name+'さんをブロックしますか？',false))return;
-      await API.blockUser(post.uid);close();toast('ユーザーをブロックしました');refreshAll();
-    })));
-  });
+ if(!post)return;
+ dlg('投稿のメニュー',(box,close)=>{
+  box.appendChild(h('div','dtext','この投稿や投稿者に対する操作です。'));
+  box.appendChild(row(
+   bx('投稿を通報','ghost',()=>{close();window.KuroSNSReportContent('post',post.id,'投稿')}),
+   bx('このユーザーを通報','ghost',()=>{close();window.KuroSNSReportContent('user',post.uid,'ユーザー')}),
+   bx('このユーザーをブロック','danger',async()=>{if(!await ask(post.name+'さんをブロックしますか？',false))return;try{await API.blockUser(post.uid);close();toast('ユーザーをブロックしました');refreshAll()}catch(error){toast(error.message||'ユーザーをブロックできませんでした')}})
+  ));
+ });
 }
 
 export function openQuoteComposer(post){

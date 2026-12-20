@@ -1442,6 +1442,71 @@ test("Supabase proxy rejects unapproved paths",async()=>{
  assert.equal(response.status,404);
 });
 
+test("Supabase proxy allows only the profile external-account tables and required CRUD methods",async t=>{
+ const originalFetch=globalThis.fetch,calls=[];
+ globalThis.fetch=async(input,init={})=>{
+  const url=new URL(typeof input==="string"?input:input.url);
+  calls.push({url,method:init.method||"GET",headers:new Headers(init.headers||{})});
+  return jsonResponse([],200);
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const requests=[
+  ["GET","/rest/v1/account_external_accounts?select=id&limit=30"],
+  ["POST","/rest/v1/account_external_accounts"],
+  ["PATCH","/rest/v1/account_external_accounts?id=eq."+USER_ID],
+  ["DELETE","/rest/v1/account_external_accounts?id=eq."+USER_ID],
+  ["GET","/rest/v1/account_external_account_verifications?select=account_id"]
+ ];
+ for(const [method,path] of requests){
+  const init={method,headers:{origin:"https://kurosns.cc.cd",authorization:"Bearer external-account-user-token","content-type":"application/json"}};
+  if(["POST","PATCH"].includes(method))init.body=JSON.stringify({is_public:true});
+  const response=await worker.fetch(new Request("https://example.test/api/supabase-proxy"+path,init),{
+   ALLOWED_ORIGIN:"https://kurosns.cc.cd",SUPABASE_URL,SUPABASE_ANON_KEY
+  });
+  assert.equal(response.status,200,method+" "+path);
+ }
+ assert.equal(calls.length,requests.length);
+ assert.deepEqual(calls.map(call=>call.method),requests.map(([method])=>method));
+ assert.ok(calls.every(call=>call.url.origin===SUPABASE_URL));
+ assert.equal(calls[0].url.pathname,"/rest/v1/account_external_accounts");
+ assert.equal(calls[4].url.pathname,"/rest/v1/account_external_account_verifications");
+ assert.equal(calls[0].headers.get("authorization"),"Bearer external-account-user-token");
+});
+
+test("Supabase proxy permits the authenticated external-account verification Edge Function",async t=>{
+ const originalFetch=globalThis.fetch;let captured=null;
+ globalThis.fetch=async(input,init={})=>{
+  captured={url:new URL(typeof input==="string"?input:input.url),headers:new Headers(init.headers||{}),method:init.method||"GET"};
+  return jsonResponse({ok:true,verifiedAccounts:[]});
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const response=await worker.fetch(new Request("https://example.test/api/supabase-proxy/functions/v1/external-account-verification",{
+  method:"POST",headers:{origin:"https://kurosns.cc.cd",authorization:"Bearer external-account-user-token","content-type":"application/json"},
+  body:JSON.stringify({action:"status"})
+ }),{ALLOWED_ORIGIN:"https://kurosns.cc.cd",SUPABASE_URL,SUPABASE_ANON_KEY});
+ assert.equal(response.status,200);
+ assert.equal(captured.url.pathname,"/functions/v1/external-account-verification");
+ assert.equal(captured.method,"POST");
+ assert.equal(captured.headers.get("authorization"),"Bearer external-account-user-token");
+});
+
+test("Supabase proxy forwards generated public avatar paths without requiring an image Origin header",async t=>{
+ const originalFetch=globalThis.fetch;let captured=null;
+ globalThis.fetch=async(input,init={})=>{
+  captured={url:new URL(typeof input==="string"?input:input.url),method:init.method||"GET"};
+  return new Response(new Uint8Array([0xff,0xd8,0xff]),{status:200,headers:{"content-type":"image/jpeg","cache-control":"public, max-age=3600"}});
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const objectPath="/storage/v1/object/public/avatars/"+USER_ID+"/avatar-22222222-2222-4222-8222-222222222222.jpg";
+ const response=await worker.fetch(new Request("https://api.kurosns.cc.cd/api/supabase-proxy"+objectPath+"?_kuro_avatar_retry=1"),{
+  ALLOWED_ORIGIN:"https://kurosns.cc.cd",SUPABASE_URL,SUPABASE_ANON_KEY
+ });
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get("content-type"),"image/jpeg");
+ assert.equal(captured.url.pathname,objectPath);
+ assert.equal(captured.url.search,"?_kuro_avatar_retry=1");
+});
+
 test("KURO SNS browser config contains only the Cloudflare proxy endpoint",()=>{
  const config=fs.readFileSync(new URL("./kuro-sns-config.js",import.meta.url),"utf8");
  const html=readFrontendSource("./kuro-sns.html");

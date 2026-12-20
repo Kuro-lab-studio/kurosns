@@ -70,16 +70,17 @@ function streamedProfileRequest(body, chunkSize = 16 * 1024) {
     }
   });
   return {
-    request: new Request("https://api.kurosns.cc.cd/api/me", {
+    // Keep the original stream observable: Request may tee/wrap its body stream in Node.
+    request: {
+      url: "https://api.kurosns.cc.cd/api/me",
       method: "PATCH",
-      headers: {
+      headers: new Headers({
         origin: "https://kurosns.cc.cd",
         authorization: "Bearer test-access-token",
         "content-type": "application/json"
-      },
-      body: stream,
-      duplex: "half"
-    }),
+      }),
+      body: stream
+    },
     wasCanceled: () => canceled
   };
 }

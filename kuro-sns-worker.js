@@ -347,6 +347,41 @@ async function getSupabaseFollowingIds(env,token,userId){
  const rows=await supabaseRest(env,token,"follows?"+query.toString());
  return new Set((Array.isArray(rows)?rows:[]).map(row=>String(row.following_id||"")).filter(value=>PROFILE_UUID.test(value)));
 }
+async function getProfileUpdateRecipients(env,token,userId){
+ const recipients=new Set();
+ try{
+  const [followingIds,followerRows]=await Promise.all([
+   getSupabaseFollowingIds(env,token,userId),
+   supabaseRest(env,token,"follows?"+new URLSearchParams({select:"follower_id",following_id:"eq."+String(userId),limit:"500"}).toString())
+  ]);
+  for(const target of followingIds)if(target!==String(userId))recipients.add(target);
+  for(const row of Array.isArray(followerRows)?followerRows:[]){
+   const target=String(row.follower_id||"");
+   if(PROFILE_UUID.test(target)&&target!==String(userId))recipients.add(target);
+  }
+ }catch(error){
+  console.warn("[kuro-sns-worker] profile update social recipients unavailable",String(error?.message||error).slice(0,180));
+ }
+ const queries=[];
+ if(env.DB_DM)queries.push(all(stmt(env.DB_DM,
+  "SELECT DISTINCT peer.user_id FROM direct_participants mine JOIN direct_participants peer ON peer.conversation_id=mine.conversation_id WHERE mine.user_id=? AND peer.user_id<>? LIMIT 500",
+  userId,userId)));
+ if(env.DB_GROUP)queries.push(all(stmt(env.DB_GROUP,
+  "SELECT DISTINCT peer.user_id FROM group_members mine JOIN group_members peer ON peer.group_id=mine.group_id WHERE mine.user_id=? AND mine.left_at IS NULL AND peer.left_at IS NULL AND peer.user_id<>? LIMIT 500",
+  userId,userId)));
+ if(env.DB_COMMUNITY)queries.push(all(stmt(env.DB_COMMUNITY,
+  "SELECT DISTINCT peer.user_id FROM community_members mine JOIN community_members peer ON peer.community_id=mine.community_id WHERE mine.user_id=? AND peer.user_id<>? LIMIT 500",
+  userId,userId)));
+ const results=await Promise.allSettled(queries);
+ for(const result of results){
+  if(result.status!=="fulfilled")continue;
+  for(const row of result.value||[]){
+   const target=String(row.user_id||"");
+   if(PROFILE_UUID.test(target)&&target!==String(userId))recipients.add(target);
+  }
+ }
+ return [...recipients].slice(0,500);
+}
 async function getSupabaseFollowCount(env,token,column,userId){
  if(!["follower_id","following_id"].includes(column))throw new Error("Invalid follows count column");
  const base=String(env.SUPABASE_URL||"").replace(/\/$/,"");
@@ -1808,6 +1843,21 @@ async function route(request,env,u,ctx){
   const rows=await supabaseRest(env,u._accessToken,"profiles?"+query.toString(),{method:"PATCH",body:values,prefer:"return=representation"});
   if(!Array.isArray(rows)||!rows[0])return bad("Supabaseプロフィールが見つからないか、更新権限がありません",404);
   Object.assign(u,profileFromRow(rows[0]));
+  const publishProfileUpdate=async()=>{
+   try{
+    const recipients=await getProfileUpdateRecipients(env,u._accessToken,u.id);
+    if(recipients.length){
+     const delivery=await broadcastToRecipients(env,recipients,{
+      type:"profile_updated",userId:String(u.id),handle:String(u.handle||""),updatedAt:values.updated_at
+     });
+     if(delivery.failedRecipients)console.warn("[kuro-sns-worker] profile update realtime delivery incomplete",delivery);
+    }
+   }catch(error){
+    console.warn("[kuro-sns-worker] profile update realtime fanout failed",String(error?.message||error).slice(0,180));
+   }
+  };
+  if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(publishProfileUpdate());
+  else await publishProfileUpdate();
   return json(profile(u,env));
  }
  if(p==="/posts"&&m==="GET"){

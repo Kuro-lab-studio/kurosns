@@ -16,6 +16,15 @@ function readFrontendSource(relativeHtmlPath) {
   return [html, ...modules, core].join("\n");
 }
 
+test("desktop and mobile profile screens bypass stale Supabase profile caches",()=>{
+  for(const path of ["assets/js/core.js","mobile/assets/js/core.js"]){
+    const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
+    assert.match(source,/fetchSupabaseProfile\(\{username:handle,forceRefresh:true\}\)/);
+    assert.match(source,/forceRefresh=false/);
+    assert.match(source,/cache:'no-store'/);
+  }
+});
+
 const env={};
 const SUPABASE_URL="https://example.supabase.co";
 const SUPABASE_ANON_KEY="test-publishable-key";

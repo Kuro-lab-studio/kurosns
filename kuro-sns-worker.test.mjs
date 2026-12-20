@@ -25,6 +25,7 @@ test("desktop and mobile avatar resolvers normalize canonical Worker storage URL
   const resolver=source.slice(start,end);
   const sandbox={
    window:{location:{href:"https://kuro2.cc.cd/profile"}},
+   URL,
    KURO_SUPABASE_URL:"https://kuro2.cc.cd",
    API_BASE:"https://kuro2.cc.cd/api",
    SUPABASE_PROXY_BASE:"https://kuro2.cc.cd/api/supabase-proxy",

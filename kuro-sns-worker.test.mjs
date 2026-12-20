@@ -16,11 +16,17 @@ function readFrontendSource(relativeHtmlPath) {
   return [html, ...modules, core].join("\n");
 }
 
-test("desktop and mobile profile screens bypass stale Supabase profile caches",()=>{
+test("desktop and mobile profile paths read and write the canonical Worker endpoints",()=>{
   for(const path of ["assets/js/core.js","mobile/assets/js/core.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
-    assert.match(source,/fetchSupabaseProfile\(\{username:handle,forceRefresh:true\}\)/);
-    assert.match(source,/forceRefresh=false/);
+    const remote=source.slice(source.indexOf("const RemoteAPI="));
+    assert.match(remote,/me:async\(\)=>R\('GET','\/me'\)/);
+    assert.match(remote,/updateMe:async b=>\{\s*const updated=await R\('PATCH','\/me',b\)/);
+    const userStart=remote.indexOf("user:async h=>{"),userEnd=remote.indexOf("relationships:async h=>",userStart);
+    const userApi=remote.slice(userStart,userEnd);
+    assert.match(userApi,/R\('GET','\/users\/'\+encodeURIComponent\(handle\)\)/);
+    assert.doesNotMatch(userApi,/fetchSupabaseProfile/);
+    assert.match(source,/event\.type==='profile_updated'/);
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
@@ -44,18 +50,21 @@ const profileRow={
  updated_at:"2026-12-04T00:00:00.000Z"
 };
 const jsonResponse=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{"content-type":"application/json"}});
-function mockSupabase(t,{updatedProfile}={}){
+function mockSupabase(t,{updatedProfile,followerRows=[]}={}){
  const originalFetch=globalThis.fetch;
  const calls=[];
+ let canonicalProfile=profileRow;
  globalThis.fetch=async(input,init={})=>{
   const url=new URL(typeof input==="string"?input:input.url);
-  calls.push({url,method:init.method||"GET",headers:init.headers||{},body:init.body?JSON.parse(init.body):undefined});
-  if(url.pathname==="/auth/v1/user"&&(init.method||"GET")==="GET")return jsonResponse(authUser);
+  const method=init.method||"GET";
+  calls.push({url,method,headers:init.headers||{},body:init.body?JSON.parse(init.body):undefined});
+  if(url.pathname==="/auth/v1/user"&&method==="GET")return jsonResponse(authUser);
   if(url.pathname==="/rest/v1/profiles"){
-   if((init.method||"GET")==="PATCH")return jsonResponse([updatedProfile||profileRow]);
+   if(method==="PATCH"){canonicalProfile=updatedProfile||profileRow;return jsonResponse([canonicalProfile]);}
    if(url.searchParams.get("username")==="eq.kuro_admin")return jsonResponse([{id:OFFICIAL_ADMIN_ID,username:"kuro_admin"}]);
-   return jsonResponse([profileRow]);
+   return jsonResponse([canonicalProfile]);
   }
+  if(url.pathname==="/rest/v1/follows")return jsonResponse(followerRows);
   throw new Error("Unexpected mocked request: "+url.pathname);
  };
  t.after(()=>{globalThis.fetch=originalFetch});
@@ -154,6 +163,29 @@ test("PATCH /me writes profile fields into Supabase public.profiles",async t=>{
  assert.equal(patch.body.display_name,"変更後の名前");
  assert.deepEqual(patch.body.social_links,{instagram:"https://instagram.com/example"});
  assert.equal(calls.some(call=>call.url.pathname==="/auth/v1/user"&&call.method==="PUT"),false);
+});
+
+test("PATCH /me broadcasts profile_updated to followers",async t=>{
+ const updated={...profileRow,display_name:"反映確認後の名前",bio:"新しい自己紹介",website:"https://fresh.example",avatar_url:"https://example.test/fresh-avatar.png",updated_at:"2026-12-20T12:00:00.000Z"};
+ const calls=mockSupabase(t,{updatedProfile:updated,followerRows:[{follower_id:PEER_ID,following_id:USER_ID}]});
+ const realtimeEvents=[];
+ const REALTIME={idFromName:name=>name,get:name=>({fetch:async request=>{
+  realtimeEvents.push({name,event:await request.json()});
+  return jsonResponse({connected:true,delivered:1});
+ }})};
+ const response=await worker.fetch(new Request("https://example.test/api/me",{
+  method:"PATCH",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({name:updated.display_name,bio:updated.bio,link:updated.website,avatar:updated.avatar_url})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,REALTIME});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.name,updated.display_name);
+ assert.equal(realtimeEvents.length,1);
+ assert.equal(realtimeEvents[0].name,"user:"+PEER_ID);
+ assert.equal(realtimeEvents[0].event.type,"profile_updated");
+ assert.equal(realtimeEvents[0].event.userId,USER_ID);
+ assert.ok(calls.some(call=>call.url.pathname==="/rest/v1/follows"));
 });
 
 

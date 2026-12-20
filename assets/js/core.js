@@ -250,13 +250,17 @@ function avatarImageSource(value){
     const imageUrl=new URL(safe,window.location.href);
     const supabaseOrigin=new URL(KURO_SUPABASE_URL).origin;
     const isProjectStorage=imageUrl.hostname==='cprvpphlfpmiegjiutjn.supabase.co';
+    // Profiles created through the canonical Worker domain may contain a direct
+    // Storage URL. Normalize it too, including when viewed from kuro2.cc.cd.
+    const isCanonicalWorkerStorage=imageUrl.origin==='https://api.kurosns.cc.cd';
     // Existing profiles may still store the former KUROLAB API proxy URL.
     // Rewrite only this exact legacy host and avatar-only proxy path.
     const legacyProxyPrefix='/kurosns-api/api/supabase-proxy';
     const isLegacyAvatar=imageUrl.hostname==='kurolab.cc.cd'&&
       imageUrl.pathname.startsWith(legacyProxyPrefix+'/storage/v1/object/public/avatars/');
     const storagePath=isLegacyAvatar?imageUrl.pathname.slice(legacyProxyPrefix.length):imageUrl.pathname;
-    if((imageUrl.origin===supabaseOrigin||isProjectStorage)&&/^\/storage\/v1\/object\/public\/avatars\//i.test(storagePath)||isLegacyAvatar){
+    const isAvatarStoragePath=/^\/storage\/v1\/object\/public\/avatars\//i.test(storagePath);
+    if((isAvatarStoragePath&&(imageUrl.origin===supabaseOrigin||isProjectStorage||isCanonicalWorkerStorage))||isLegacyAvatar){
       return SUPABASE_PROXY_BASE+storagePath+imageUrl.search;
     }
   }catch(_){}

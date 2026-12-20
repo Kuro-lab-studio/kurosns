@@ -169,7 +169,8 @@ test("PATCH /me broadcasts profile_updated to followers",async t=>{
  const updated={...profileRow,display_name:"反映確認後の名前",bio:"新しい自己紹介",website:"https://fresh.example",avatar_url:"https://example.test/fresh-avatar.png",updated_at:"2026-12-20T12:00:00.000Z"};
  const calls=mockSupabase(t,{updatedProfile:updated,followerRows:[{follower_id:PEER_ID,following_id:USER_ID}]});
  const realtimeEvents=[];
- const REALTIME={idFromName:name=>name,get:name=>({fetch:async request=>{
+ const REALTIME={idFromName:name=>name,get:name=>({fetch:async(input,init={})=>{
+  const request=new Request(input,init);
   realtimeEvents.push({name,event:await request.json()});
   return jsonResponse({connected:true,delivered:1});
  }})};
@@ -3212,8 +3213,8 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261219-pwabedge2"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261219-reports1"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261220-profileworker2"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261220-profileworker2"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");

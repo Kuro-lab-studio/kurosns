@@ -22,6 +22,13 @@ test("desktop and mobile profile screens bypass stale Supabase profile caches",(
     assert.match(source,/fetchSupabaseProfile\(\{username:handle,forceRefresh:true\}\)/);
     assert.match(source,/forceRefresh=false/);
     assert.match(source,/cache:'no-store'/);
+    const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
+    const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
+    assert.ok(html.includes("core.js?v=20261220-profilefresh1"),htmlPath+" must request the versioned core bundle");
+  }
+  for(const path of ["sw.js","mobile/mobile-sw.js"]){
+    const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
+    assert.ok(source.includes("20261220-profilefresh1"),path+" must rotate its static cache generation");
   }
 });
 

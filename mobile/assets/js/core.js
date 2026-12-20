@@ -639,7 +639,7 @@ const supabaseProxyFetch=async(input,init)=>{
   const target=SUPABASE_PROXY_BASE+relativePath+sourceUrl.search;
   const headers=new Headers(source.headers);
   const requestBody=['GET','HEAD'].includes(source.method)?undefined:await source.arrayBuffer();
-  return fetch(target,{method:source.method,headers,body:requestBody,redirect:'manual'});
+  return fetch(target,{method:source.method,headers,body:requestBody,...(source.method==='GET'&&relativePath==='/rest/v1/profiles'?{cache:'no-store'}:{}),redirect:'manual'});
 };
 const supabaseAuth = REMOTE_API_ENABLED && window.supabase && typeof window.supabase.createClient==='function'
   ? window.supabase.createClient(KURO_SUPABASE_URL,KURO_CONFIG.supabaseAnonKey,{global:{fetch:supabaseProxyFetch},auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})
@@ -653,14 +653,15 @@ function mapSupabaseProfile(profile,base={}){
 }
 const SUPABASE_PROFILE_CACHE_TTL=30000;
 const supabaseProfileCache=new Map(),supabaseProfileRequests=new Map();
-async function fetchSupabaseProfile({id,username}={}){
+async function fetchSupabaseProfile({id,username,forceRefresh=false}={}){
   if(!supabaseAuth)return null;
   const normalizedUsername=String(username||'').replace(/^@/,'').trim().toLowerCase();
   const key=id?'id:'+String(id):normalizedUsername?'username:'+normalizedUsername:'';
   if(!key)return null;
-  const cached=supabaseProfileCache.get(key);
+  // Public profile screens must be able to bypass both the in-memory cache and an older in-flight request.
+  const cached=forceRefresh?null:supabaseProfileCache.get(key);
   if(cached&&cached.expiresAt>Date.now())return cached.value;
-  const pending=supabaseProfileRequests.get(key);
+  const pending=forceRefresh?null:supabaseProfileRequests.get(key);
   if(pending)return pending;
   const request=(async()=>{
     let query=supabaseAuth.from('profiles').select(SUPABASE_PROFILE_FIELDS).limit(1);
@@ -669,9 +670,12 @@ async function fetchSupabaseProfile({id,username}={}){
     const {data,error}=await query.maybeSingle();
     if(error)throw error;
     const value=data||null,expiresAt=Date.now()+(value?SUPABASE_PROFILE_CACHE_TTL:5000);
-    supabaseProfileCache.set(key,{value,expiresAt});
-    if(value&&value.id)supabaseProfileCache.set('id:'+String(value.id),{value,expiresAt});
-    if(value&&value.username)supabaseProfileCache.set('username:'+String(value.username).toLowerCase(),{value,expiresAt});
+    // A superseded request must never overwrite the newer profile value in the cache.
+    if(supabaseProfileRequests.get(key)===request){
+      supabaseProfileCache.set(key,{value,expiresAt});
+      if(value&&value.id)supabaseProfileCache.set('id:'+String(value.id),{value,expiresAt});
+      if(value&&value.username)supabaseProfileCache.set('username:'+String(value.username).toLowerCase(),{value,expiresAt});
+    }
     return value;
   })();
   supabaseProfileRequests.set(key,request);
@@ -927,7 +931,7 @@ const RemoteAPI={
   trends:()=>R('GET','/trends'),post:(id,cursor)=>R('GET','/posts/'+id+'?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),user:async h=>{
      if(!supabaseAuth)return R('GET','/users/'+encodeURIComponent(h));
      const handle=String(h||'').replace(/^@/,'').trim();
-     const profile=await fetchSupabaseProfile({username:handle});
+     const profile=await fetchSupabaseProfile({username:handle,forceRefresh:true});
      if(!profile)return R('GET','/users/'+encodeURIComponent(handle));
      let base=null;
      try{base=await R('GET','/users/'+encodeURIComponent(handle))}catch(error){console.warn('KURO SNS supplemental profile data unavailable:',error)}

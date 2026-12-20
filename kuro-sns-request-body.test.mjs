@@ -51,6 +51,39 @@ function profileRequest(body) {
   });
 }
 
+function streamedProfileRequest(body, chunkSize = 16 * 1024) {
+  const bytes = new TextEncoder().encode(body);
+  let offset = 0;
+  let canceled = false;
+  const stream = new ReadableStream({
+    pull(controller) {
+      if (offset >= bytes.byteLength) {
+        controller.close();
+        return;
+      }
+      const end = Math.min(offset + chunkSize, bytes.byteLength);
+      controller.enqueue(bytes.slice(offset, end));
+      offset = end;
+    },
+    cancel() {
+      canceled = true;
+    }
+  });
+  return {
+    request: new Request("https://api.kurosns.cc.cd/api/me", {
+      method: "PATCH",
+      headers: {
+        origin: "https://kurosns.cc.cd",
+        authorization: "Bearer test-access-token",
+        "content-type": "application/json"
+      },
+      body: stream,
+      duplex: "half"
+    }),
+    wasCanceled: () => canceled
+  };
+}
+
 test("oversized JSON is rejected while streaming before profile writes", async t => {
   const calls = mockSupabase(t);
   const oversized = JSON.stringify({ bio: "x".repeat(MAX_JSON_BODY_BYTES + 1) });
@@ -62,6 +95,39 @@ test("oversized JSON is rejected while streaming before profile writes", async t
   assert.equal(response.status, 413);
   assert.equal(response.headers.get("access-control-allow-origin"), "https://kurosns.cc.cd");
   assert.equal(calls.some(call => call.url.pathname === "/rest/v1/profiles" && call.method === "PATCH"), false);
+});
+
+test("chunked JSON without Content-Length is stopped above 1 MiB", async t => {
+  const calls = mockSupabase(t);
+  // Multibyte text ensures the limit is measured in UTF-8 bytes, not characters.
+  const oversized = JSON.stringify({ bio: "あ".repeat(350_000) });
+  const streamed = streamedProfileRequest(oversized);
+  assert.equal(streamed.request.headers.get("content-length"), null);
+
+  const response = await worker.fetch(streamed.request, {
+    SUPABASE_URL: "https://example.supabase.co",
+    SUPABASE_ANON_KEY: "test-anon-key"
+  });
+
+  assert.equal(response.status, 413);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://kurosns.cc.cd");
+  assert.equal(streamed.wasCanceled(), true);
+  assert.equal(calls.some(call => call.url.pathname === "/rest/v1/profiles" && call.method === "PATCH"), false);
+});
+
+test("streamed JSON at exactly 1 MiB remains accepted", async t => {
+  const calls = mockSupabase(t);
+  const exactLimit = `{"bio":"${"x".repeat(MAX_JSON_BODY_BYTES - 10)}"}`;
+  assert.equal(new TextEncoder().encode(exactLimit).byteLength, MAX_JSON_BODY_BYTES);
+  const streamed = streamedProfileRequest(exactLimit);
+
+  const response = await worker.fetch(streamed.request, {
+    SUPABASE_URL: "https://example.supabase.co",
+    SUPABASE_ANON_KEY: "test-anon-key"
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(calls.some(call => call.url.pathname === "/rest/v1/profiles" && call.method === "PATCH"), true);
 });
 
 test("normal JSON profile updates still reach Supabase", async t => {

@@ -688,7 +688,33 @@ async function cleanupRetentionData(env,currentTime){
 }
 
 const bad=(m,s=400)=>json({error:m},s);
-const body=async r=>{const b=await parse(r);return b&&typeof b==="object"?b:{}};
+const MAX_JSON_BODY_BYTES=1024*1024;
+const body=async r=>{
+ const declared=Number(r.headers.get("content-length")||0);
+ if(Number.isFinite(declared)&&declared>MAX_JSON_BODY_BYTES){
+  throw Object.assign(new Error("Request body is too large"),{status:413});
+ }
+ if(!r.body)return{};
+ const reader=r.body.getReader(),chunks=[];
+ let total=0;
+ while(true){
+  const {done,value}=await reader.read();
+  if(done)break;
+  total+=value.byteLength;
+  if(total>MAX_JSON_BODY_BYTES){
+   try{await reader.cancel()}catch{}
+   throw Object.assign(new Error("Request body is too large"),{status:413});
+  }
+  chunks.push(value);
+ }
+ const bytes=new Uint8Array(total);
+ let offset=0;
+ for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength}
+ try{
+  const parsed=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+  return parsed&&typeof parsed==="object"?parsed:{};
+ }catch{return{}}
+};
 const KURO_ID_PATTERN=/^KURO-[A-Z0-9]{16}$/i;
 async function createKuroIdGateIdentity(value){
  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("kuro-auth-kuro-id:"+String(value).toUpperCase()));

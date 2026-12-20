@@ -1,5 +1,5 @@
 const KURO_STATIC_CACHE_PREFIX = "kuro-sns-shell-";
-const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261219-pwabedge2";
+const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261220-profilefresh1";
 const KURO_APP_DOCUMENT_URL = "/";
 const KURO_SUPABASE_SDK_URL = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0";
 const KURO_APP_SHELL_ASSETS = [
@@ -9,7 +9,7 @@ const KURO_APP_SHELL_ASSETS = [
   "/christmas.css?v=20261216-light1",
   "/kuro-sns-config.js?v=20261214-kuro2-same-origin3",
   "/assets/js/kuro-sns-feature-loader.js?v=20261219-callfix1",
-  "/assets/js/core.js?v=20261219-pwabedge2",
+  "/assets/js/core.js?v=20261220-profilefresh1",
   "/assets/js/features/home.js?v=20261219-reports1",
   "/assets/js/features/search.js?v=20261218-ui1",
   "/assets/js/features/posts.js?v=20261219-reports1",

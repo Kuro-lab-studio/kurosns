@@ -2345,7 +2345,22 @@ function handleRealtimeEvent(raw){
   else if(event.type==='post_reply'||event.type==='post_comment'||event.type==='comment_reaction'){
     if($('#view-thread').classList.contains('active')&&String(tid||'')===String(event.postId||''))loadThread({silent:true,preserveScroll:true});
   }else if(event.type==='post_reaction')applyRealtimePostReaction(event);
-  else if(event.type==='notification'){
+  else if(event.type==='profile_updated'){
+    const changedId=String(event.userId||''),changedHandle=String(event.handle||'').replace(/^@/,'').toLowerCase();
+    supabaseProfileCache.clear();
+    supabaseProfileRequests.clear();
+    const active=activeSyncView();
+    const viewingChangedProfile=$('#view-profile').classList.contains('active')&&(
+      String(viewHandle||'').replace(/^@/,'').toLowerCase()===changedHandle||
+      (!viewHandle&&ME&&String(ME.id)===changedId)
+    );
+    if(viewingChangedProfile)loadProfile({preserveScroll:true}).catch(error=>console.warn('Realtime profile refresh failed:',error));
+    if(active==='home')loadFeed().catch(error=>console.warn('Realtime author profile refresh failed:',error));
+    else if(active==='chat'){
+      loadConvs({preserveScroll:true}).catch(error=>console.warn('Realtime chat profile refresh failed:',error));
+      if(conv&&!conv.group)loadMsgs({silent:true}).catch(error=>console.warn('Realtime direct-message profile refresh failed:',error));
+    }
+  }else if(event.type==='notification'){
     appendRealtimeNotification(event.notification);
     
   }else if(event.type==='read_receipt')applyRealtimeChatRead(event);

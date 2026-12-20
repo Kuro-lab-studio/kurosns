@@ -997,17 +997,7 @@ async function prepareKuroUploadFile(file){
   }finally{if(typeof bitmap.close==='function')bitmap.close()}
 }
 const RemoteAPI={
-  me:async()=>{
-     /* [2026-12-15] 高速化: /me と認証ユーザー取得を並列化（直列3往復→2往復） */
-     const basePromise=token?R('GET','/me').catch(()=>null):Promise.resolve(null);
-     if(!supabaseAuth)return basePromise;
-     try{
-       const [base,{data}]=await Promise.all([basePromise,supabaseAuth.auth.getUser()]);
-       if(!data||!data.user)return base;
-       return await hydrateSupabaseProfile(base||{id:data.user.id,handle:data.user.user_metadata&&data.user.user_metadata.handle||'',name:data.user.user_metadata&&data.user.user_metadata.name||''},data.user);
-     }catch(error){console.warn('Supabase profile load failed:',error);return basePromise}
-   },
-  login:async b=>{
+  me:async()=>R('GET','/me'),login:async b=>{
     if(!REMOTE_API_ENABLED)throw new Error('Supabase接続設定がありません');
     const identifier=String(b.identifier||b.email||b.handle||'').trim();
     const password=String(b.password||'');
@@ -1073,8 +1063,10 @@ const RemoteAPI={
     token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}
   },
   updateMe:async b=>{
-     const updated=await saveSupabaseProfile(b);
-     try{await R('PATCH','/me',b)}catch(error){console.warn('Legacy profile mirror update skipped:',error)}
+     const updated=await R('PATCH','/me',b);
+     // Worker /me is the only profile writer and source of truth for every client.
+     supabaseProfileCache.clear();
+     supabaseProfileRequests.clear();
      return updated;
    },
   feed:o=>R('GET','/posts?'+new URLSearchParams({limit:20,...Object.fromEntries(Object.entries(o||{}).filter(([,v])=>v))})),
@@ -1161,18 +1153,11 @@ const RemoteAPI={
     }
   },readNotifs:ids=>R('POST','/notifications/read',Array.isArray(ids)?{ids}:{}),
   trends:()=>R('GET','/trends'),post:(id,cursor)=>R('GET','/posts/'+id+'?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),user:async h=>{
-     if(!supabaseAuth)return R('GET','/users/'+encodeURIComponent(h));
-     const handle=String(h||'').replace(/^@/,'').trim();
-     const profile=await fetchSupabaseProfile({username:handle,forceRefresh:true});
-     if(!profile)return R('GET','/users/'+encodeURIComponent(handle));
-     let base=null;
-     try{base=await R('GET','/users/'+encodeURIComponent(handle))}catch(error){console.warn('KURO SNS supplemental profile data unavailable:',error)}
-     const auth=await supabaseAuth.auth.getUser();
-     if(auth.error)throw auth.error;
-     const viewer=auth.data&&auth.data.user;
-     const follows=await readSupabaseFollowStats(profile.id,viewer&&viewer.id);
-     return {...(base||{}),...mapSupabaseProfile(profile,base||{}),followers:follows.followers,following:follows.following,isFollowing:follows.isFollowing,isMutual:follows.isMutual};
-   },
+      const handle=String(h||'').replace(/^@/,'').trim();
+      if(!handle)throw new Error('ユーザーIDを確認してください');
+      // Public profiles are always read from the same Worker endpoint that writes them.
+      return R('GET','/users/'+encodeURIComponent(handle));
+    },
   relationships:async h=>{
     if(!supabaseAuth)throw new Error('Supabaseに接続できません');
     const handle=String(h||'').replace(/^@/,'').trim();

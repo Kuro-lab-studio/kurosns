@@ -16,6 +16,26 @@ function readFrontendSource(relativeHtmlPath) {
   return [html, ...modules, core].join("\n");
 }
 
+test("desktop and mobile avatar resolvers normalize canonical Worker storage URLs from either public domain",()=>{
+ for(const path of ["assets/js/core.js","mobile/assets/js/core.js"]){
+  const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
+  const start=source.indexOf("function avatarImageSource(value){");
+  const end=source.indexOf("\nconst bottom=",start);
+  assert.ok(start>=0&&end>start,path+" must contain the avatar URL resolver");
+  const resolver=source.slice(start,end);
+  const sandbox={
+   window:{location:{href:"https://kuro2.cc.cd/profile"}},
+   KURO_SUPABASE_URL:"https://kuro2.cc.cd",
+   API_BASE:"https://kuro2.cc.cd/api",
+   SUPABASE_PROXY_BASE:"https://kuro2.cc.cd/api/supabase-proxy",
+   safeImg:value=>String(value||""),
+   input:"https://api.kurosns.cc.cd/storage/v1/object/public/avatars/"+USER_ID+"/avatar-22222222-2222-4222-8222-222222222222.jpg?v=1"
+  };
+  vm.runInNewContext(resolver+"\nresult=avatarImageSource(input);",sandbox);
+  assert.equal(sandbox.result,"https://kuro2.cc.cd/api/supabase-proxy/storage/v1/object/public/avatars/"+USER_ID+"/avatar-22222222-2222-4222-8222-222222222222.jpg?v=1");
+ }
+});
+
 test("desktop and mobile profile paths read and write the canonical Worker endpoints",()=>{
   for(const path of ["assets/js/core.js","mobile/assets/js/core.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
@@ -30,11 +50,11 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    assert.ok(html.includes("core.js?v=20261220-profileworker2"),htmlPath+" must request the versioned core bundle");
+    assert.ok(html.includes("core.js?v=20261221-avatarproxy1"),htmlPath+" must request the versioned core bundle");
   }
   for(const path of ["sw.js","mobile/mobile-sw.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
-    assert.ok(source.includes("20261220-profileworker2"),path+" must rotate its static cache generation");
+    assert.ok(source.includes("20261221-avatarproxy1"),path+" must rotate its static cache generation");
   }
 });
 
@@ -3278,8 +3298,8 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261220-profileworker2"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261220-profileworker2"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261221-avatarproxy1"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261221-avatarproxy1"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");

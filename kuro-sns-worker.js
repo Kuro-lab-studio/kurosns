@@ -692,6 +692,8 @@ const MAX_JSON_BODY_BYTES=1024*1024;
 const body=async r=>{
  const declared=Number(r.headers.get("content-length")||0);
  if(Number.isFinite(declared)&&declared>MAX_JSON_BODY_BYTES){
+  // Release the unread request stream immediately when the declared size is already over the limit.
+  try{await r.body?.cancel()}catch{}
   throw Object.assign(new Error("Request body is too large"),{status:413});
  }
  if(!r.body)return{};

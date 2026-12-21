@@ -724,7 +724,39 @@ async function cleanupRetentionData(env,currentTime){
 }
 
 const bad=(m,s=400)=>json({error:m},s);
-const body=async r=>{const b=await parse(r);return b&&typeof b==="object"?b:{}};
+const MAX_JSON_BODY_BYTES=64*1024;
+export async function readRequestBytesLimited(request,maxBytes){
+ const limit=Math.max(1,Math.floor(Number(maxBytes)||0));
+ const declared=Number(request.headers.get("content-length")||0);
+ if(Number.isFinite(declared)&&declared>limit)throw Object.assign(new Error("リクエスト本文が大きすぎます"),{status:413});
+ const reader=request.body&&request.body.getReader?request.body.getReader():null;
+ if(!reader)return new Uint8Array();
+ const chunks=[];let total=0;
+ try{
+  while(true){
+   const {done,value}=await reader.read();
+   if(done)break;
+   if(!value)continue;
+   total+=value.byteLength;
+   if(total>limit){
+    try{await reader.cancel()}catch{}
+    throw Object.assign(new Error("リクエスト本文が大きすぎます"),{status:413});
+   }
+   chunks.push(value);
+  }
+ }finally{
+  try{reader.releaseLock()}catch{}
+ }
+ const output=new Uint8Array(total);let offset=0;
+ for(const chunk of chunks){output.set(chunk,offset);offset+=chunk.byteLength;}
+ return output;
+}
+export async function readJsonBody(request,maxBytes=MAX_JSON_BODY_BYTES){
+ const bytes=await readRequestBytesLimited(request,maxBytes);
+ if(!bytes.byteLength)return {};
+ try{return JSON.parse(new TextDecoder().decode(bytes))}catch{return {}}
+}
+const body=async r=>{const b=await readJsonBody(r);return b&&typeof b==="object"?b:{}};
 const KURO_ID_PATTERN=/^KURO-[A-Z0-9]{16}$/i;
 async function createKuroIdGateIdentity(value){
  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("kuro-auth-kuro-id:"+String(value).toUpperCase()));
@@ -734,6 +766,51 @@ async function createKuroIdGateIdentity(value){
 async function sha256Hex(value){
  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(value)));
  return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+function apiWriteRateRule(path,method){
+ if(!["POST","PUT","PATCH","DELETE"].includes(method))return null;
+ if(method==="POST"&&path==="/posts")return{bucket:"posts",userLimit:15,userWindowMs:10*60*1000,ipLimit:80,ipWindowMs:10*60*1000};
+ if(method==="POST"&&/^\/(?:conversations\/[^/]+\/messages|channels\/[^/]+\/messages)$/.test(path))return{bucket:"messages",userLimit:50,userWindowMs:60*1000,ipLimit:240,ipWindowMs:60*1000};
+ if(method==="POST"&&/^\/uploads(?:\/video\/(?:sign|complete))?$/.test(path))return{bucket:"uploads",userLimit:12,userWindowMs:5*60*1000,ipLimit:40,ipWindowMs:5*60*1000};
+ return{bucket:"writes",userLimit:180,userWindowMs:60*1000,ipLimit:900,ipWindowMs:60*1000};
+}
+async function consumeApiRateLimit(env,subject,bucket,limit,windowMs){
+ const subjectHash=await sha256Hex("kurosns-api-rate:"+String(subject));
+ const stub=env.REALTIME.get(env.REALTIME.idFromName("api-rate:"+subjectHash.slice(0,40)));
+ const response=await stub.fetch("https://api-rate-limit.internal/check",{
+  method:"POST",headers:{"content-type":"application/json"},
+  body:JSON.stringify({bucket,limit,windowMs})
+ });
+ if(!response.ok)throw new Error("API rate-limit service returned HTTP "+response.status);
+ const result=await response.json();
+ if(!result||typeof result.allowed!=="boolean")throw new Error("API rate-limit service returned an invalid response");
+ return result;
+}
+export async function enforceApiWriteRateLimit(request,env,user){
+ const method=String(request.method||"").toUpperCase();
+ const path=new URL(request.url).pathname.replace(/^\/api/,"").replace(/\/$/,"")||"/";
+ const rule=apiWriteRateRule(path,method);
+ if(!rule||!user||!String(user.id||""))return null;
+ if(!env.REALTIME||typeof env.REALTIME.idFromName!=="function"||typeof env.REALTIME.get!=="function"){
+  if(String(env.RATE_LIMITS_REQUIRED||"").toLowerCase()==="true")return json({error:"リクエスト保護サービスを利用できません。時間をおいて再度お試しください"},503);
+  return null;
+ }
+ const checks=[consumeApiRateLimit(env,"user:"+user.id,rule.bucket,rule.userLimit,rule.userWindowMs)];
+ const ip=String(request.headers.get("CF-Connecting-IP")||"").trim();
+ if(ip&&ip.length<=64)checks.push(consumeApiRateLimit(env,"ip:"+ip,rule.bucket,rule.ipLimit,rule.ipWindowMs));
+ let decisions;
+ try{decisions=await Promise.all(checks)}
+ catch(error){
+  console.error("[kuro-sns-rate-limit] request check failed",String(error?.message||error).slice(0,180));
+  if(String(env.RATE_LIMITS_REQUIRED||"").toLowerCase()==="true")return json({error:"リクエスト保護サービスでエラーが発生しました。時間をおいて再度お試しください"},503);
+  return null;
+ }
+ const blocked=decisions.find(result=>!result.allowed);
+ if(!blocked)return null;
+ const retryAfter=Math.max(1,Math.min(86400,Math.ceil(Number(blocked.retryAfterSeconds)||1)));
+ const response=json({error:"リクエストが多すぎます。しばらく待ってから再度お試しください",retryAfterSeconds:retryAfter},429);
+ response.headers.set("retry-after",String(retryAfter));
+ return response;
 }
 async function cloudinarySha1Hex(value){
  const digest=await crypto.subtle.digest("SHA-1",new TextEncoder().encode(String(value)));
@@ -801,8 +878,7 @@ async function handleSupabaseProxy(request,env){
   const maxBodyBytes=avatarUploadRoute?5*1024*1024:1024*1024;
   const declared=Number(request.headers.get("content-length")||0);
   if(declared>maxBodyBytes)return bad("Request body is too large",413);
-  requestBody=await request.arrayBuffer();
-  if(requestBody.byteLength>maxBodyBytes)return bad("Request body is too large",413);
+  requestBody=await readRequestBytesLimited(request,maxBodyBytes);
  }
  const target=env.SUPABASE_URL.replace(/\/$/,"")+path+url.search;
  const upstream=await fetch(target,{method,headers,body:requestBody,redirect:"manual"});
@@ -4033,9 +4109,10 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    const maxBytes=isVideo?50*1024*1024:10*1024*1024;
    const declaredLength=Number(request.headers.get("content-length")||0);
    if(declaredLength>maxBytes)return bad(isVideo?"動画は50MB以下にしてください":"画像・音声・文書は10MB以下にしてください",413);
-   const fileBytes=await request.arrayBuffer();
+   let fileBytes;
+   try{fileBytes=await readRequestBytesLimited(request,maxBytes)}
+   catch(error){if(Number(error?.status)===413)return bad(isVideo?"動画は50MB以下にしてください":"画像・音声・文書は10MB以下にしてください",413);throw error}
    if(!fileBytes.byteLength)return bad("アップロードするファイルが空です",400);
-   if(fileBytes.byteLength>maxBytes)return bad(isVideo?"動画は50MB以下にしてください":"画像・音声・文書は10MB以下にしてください",413);
    const form=new FormData();
    form.append("file",new Blob([fileBytes],{type:contentType}));
    form.append("folder","kurosns/user-media-30d");
@@ -4400,6 +4477,8 @@ export default {async fetch(request,env,ctx){
   const user=publicRead
    ?{id:"",_accessToken:String(env.SUPABASE_ANON_KEY),email:"",name:"ゲスト",handle:"",avatar:""}
    :await auth(request,env);
+  const rateLimitResponse=await enforceApiWriteRateLimit(request,env,user);
+  if(rateLimitResponse)return cors(rateLimitResponse,request,env);
   const realtime=url.pathname.match(/^\/api\/realtime\/(user|dm|group|channel):([A-Za-z0-9_-]+)$/);
   if(realtime){
    if(!env.REALTIME)return bad("Durable Objectsのバインディングが未設定です",503);
@@ -4485,6 +4564,22 @@ export class RealtimeHub {
  }
  async fetch(request){
   const path=new URL(request.url).pathname;
+  if(request.method==="POST"&&path==="/rate-limit"){
+   const input=await request.json().catch(()=>null);
+   const bucket=String(input?.bucket||"");
+   const limit=Number(input?.limit),windowMs=Number(input?.windowMs);
+   if(!/^[a-z0-9:_-]{1,80}$/.test(bucket)||!Number.isSafeInteger(limit)||limit<1||limit>10000||!Number.isSafeInteger(windowMs)||windowMs<1000||windowMs>86400000)return json({allowed:false,error:"invalid_rate_limit_request"},400);
+   const now=Date.now();
+   const decision=await this.state.storage.transaction(async tx=>{
+    const key="rate-limit:"+bucket,current=await tx.get(key);
+    const active=!!(current&&Number.isFinite(current.windowStartedAt)&&now>=current.windowStartedAt&&now-current.windowStartedAt<windowMs);
+    const windowStartedAt=active?current.windowStartedAt:now;
+    const count=active?Math.max(0,Number(current.count)||0)+1:1;
+    await tx.put(key,{windowStartedAt,count});
+    return{allowed:count<=limit,count,remaining:Math.max(0,limit-count),retryAfterSeconds:Math.max(1,Math.ceil((windowStartedAt+windowMs-now)/1000))};
+   });
+   return json(decision);
+  }
   if(request.method==="POST"&&path==="/issue"){
    const input=await request.json().catch(()=>null);
    const identityHash=String(input?.identityHash||""),authAction=String(input?.authAction||""),token=String(input?.token||"");

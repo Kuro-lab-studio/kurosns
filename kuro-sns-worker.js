@@ -359,7 +359,8 @@ async function getSupabaseProfiles(env,token,userIds){
 async function getSupabaseProfileByUsername(env,token,username){
  const value=String(username||"").trim();
  if(!/^[A-Za-z0-9_]{3,24}$/.test(value))return null;
- const query=new URLSearchParams({select:PROFILE_COLUMNS,username:"ilike."+value,limit:"1"});
+ const escaped=value.replace(/[\\%_]/g,character=>"\\"+character);
+ const query=new URLSearchParams({select:PROFILE_COLUMNS,username:"ilike."+escaped,limit:"1"});
  const rows=await supabaseRest(env,token,"profiles?"+query.toString());
  return Array.isArray(rows)?rows[0]||null:null;
 }
@@ -620,6 +621,52 @@ async function selectRetentionIds(db,table,filterColumn,values){
  }
  return [...new Set(found)];
 }
+async function deleteReportedCommentThread(env,commentId){
+ const rows=await all(stmt(env.DB_COMMENTS,
+  "WITH RECURSIVE comment_tree(id,depth) AS ("+
+  "SELECT id,0 FROM comments WHERE id=? UNION ALL "+
+  "SELECT child.id,comment_tree.depth+1 FROM comments child JOIN comment_tree ON child.parent_id=comment_tree.id"+
+  ") SELECT id,depth FROM comment_tree ORDER BY depth DESC,id ASC",
+  commentId
+ ));
+ const commentIds=[...new Set(rows.map(row=>String(row.id||"")).filter(Boolean))];
+ if(!commentIds.includes(String(commentId)))return false;
+ await deleteRetentionRows(env.DB_LIKES,"comment_reactions","comment_id",commentIds);
+ await deleteRetentionRows(env.DB_COMMENTS,"comment_edits","comment_id",commentIds);
+ await deleteRetentionRows(env.DB_COMMENTS,"comment_reports","comment_id",commentIds);
+ await deleteRetentionRows(env.DB_COMMENTS,"comments","id",commentIds);
+ return true;
+}
+async function deleteReportedPostThread(env,rootId){
+ const threadRows=await all(stmt(env.DB_POSTS,
+  "WITH RECURSIVE post_tree(id,depth,created_at) AS ("+
+  "SELECT id,0,created_at FROM posts WHERE id=? UNION ALL "+
+  "SELECT p.id,post_tree.depth+1,p.created_at FROM posts p JOIN post_tree ON p.parent_id=post_tree.id"+
+  ") SELECT id,depth,created_at,media_json FROM post_tree JOIN posts USING(id) ORDER BY depth DESC,id ASC",
+  rootId
+ ));
+ const postIds=[...new Set(threadRows.map(row=>String(row.id||"")).filter(Boolean))];
+ if(!postIds.includes(String(rootId)))return false;
+ for(const row of threadRows)await enqueueCloudinaryMediaValue(env,row.media_json,Number(row.created_at||0)+CLOUDINARY_MEDIA_RETENTION_MS,"post");
+ const commentIds=await selectRetentionIds(env.DB_COMMENTS,"comments","post_id",postIds);
+ const pollIds=await selectRetentionIds(env.DB_SOCIAL,"polls","post_id",postIds);
+ await deleteRetentionRows(env.DB_LIKES,"post_reactions","post_id",postIds);
+ await deleteRetentionRows(env.DB_LIKES,"comment_reactions","comment_id",commentIds);
+ await deleteRetentionRows(env.DB_SOCIAL,"poll_votes","poll_id",pollIds);
+ await deleteRetentionRows(env.DB_SOCIAL,"polls","id",pollIds);
+ await deleteRetentionRows(env.DB_COMMENTS,"comment_edits","comment_id",commentIds);
+ await deleteRetentionRows(env.DB_COMMENTS,"comment_reports","comment_id",commentIds);
+ await deleteRetentionRows(env.DB_COMMENTS,"comments","id",commentIds);
+ await deleteRetentionRows(env.DB_POSTS,"post_edits","post_id",postIds);
+ await deleteRetentionRows(env.DB_POSTS,"post_reposts","post_id",postIds);
+ await deleteRetentionRows(env.DB_POSTS,"post_bookmarks","post_id",postIds);
+ const childIds=threadRows.filter(row=>String(row.id)!==String(rootId))
+  .sort((a,b)=>Number(b.depth||0)-Number(a.depth||0)).map(row=>String(row.id));
+ await deleteRetentionRows(env.DB_POSTS,"posts","id",childIds);
+ await deleteRetentionRows(env.DB_POSTS,"posts","id",[rootId]);
+ return true;
+}
+
 async function cleanupExpiredPostRoots(env,cutoff,currentTime){
  if(!env.DB_POSTS)return 0;
  const candidates=await all(stmt(env.DB_POSTS,
@@ -741,6 +788,16 @@ async function cleanupRetentionData(env,currentTime){
    [env.DB_LIKES,"community_message_reactions","message_id"]
   ])
  };
+ const pendingMessages=async(db,table)=>{
+  if(!db)return 0;
+  const row=await first(stmt(db,"SELECT COUNT(*) AS total FROM "+table+" WHERE (deleted_at IS NOT NULL AND deleted_at<?) OR (deleted_at IS NULL AND created_at<?)",deletedChatCutoff,chatCutoff));
+  return Number(row?.total)||0;
+ };
+ const pendingPostRow=env.DB_POSTS?await first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS total FROM posts WHERE parent_id IS NULL AND created_at<?",postCutoff)):null;
+ counts.pendingPosts=Number(pendingPostRow?.total)||0;
+ counts.pendingDirectMessages=await pendingMessages(env.DB_DM,"direct_messages");
+ counts.pendingGroupMessages=await pendingMessages(env.DB_GROUP,"group_messages");
+ counts.pendingCommunityMessages=await pendingMessages(env.DB_COMMUNITY,"community_messages");
  return counts;
 }
 
@@ -1776,13 +1833,24 @@ async function getReportTarget(env,user,type,targetId,enforceMembership=true){
 }
 async function removeReportedContent(env,user,report){
  const targetId=String(report.target_id||""),type=String(report.target_type||""),at=now();
- if(type==="post"){const row=await first(stmt(env.DB_POSTS,"SELECT id FROM posts WHERE id=?",targetId));if(!row)return false;await run(stmt(env.DB_POSTS,"DELETE FROM posts WHERE id=?",targetId));await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE post_id=?",targetId))}
- else if(type==="comment"){const row=await first(stmt(env.DB_COMMENTS,"SELECT id FROM comments WHERE id=?",targetId));if(!row)return false;await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE id=?",targetId));await run(stmt(env.DB_COMMENTS,"DELETE FROM comment_reports WHERE comment_id=?",targetId))}
- else if(type==="story"){const row=await first(stmt(env.DB_SOCIAL,"SELECT id FROM stories WHERE id=?",targetId));if(!row)return false;if(env.DB_LIKES)await run(stmt(env.DB_LIKES,"DELETE FROM story_reactions WHERE story_id=?",targetId));await run(stmt(env.DB_SOCIAL,"DELETE FROM stories WHERE id=?",targetId))}
+ if(type==="post")return await deleteReportedPostThread(env,targetId);
+ if(type==="comment")return await deleteReportedCommentThread(env,targetId);
+ if(type==="story"){const row=await first(stmt(env.DB_SOCIAL,"SELECT id FROM stories WHERE id=?",targetId));if(!row)return false;if(env.DB_LIKES)await run(stmt(env.DB_LIKES,"DELETE FROM story_reactions WHERE story_id=?",targetId));await run(stmt(env.DB_SOCIAL,"DELETE FROM stories WHERE id=?",targetId))}
  else if(type==="dm"){const row=await first(stmt(env.DB_DM,"SELECT conversation_id FROM direct_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_DM,"UPDATE direct_messages SET deleted_at=? WHERE id=?",at,targetId));await broadcastChatMutation(env,row.conversation_id,false,user.id,{action:"delete",eventId:"chat-report-delete:"+row.conversation_id+":"+targetId+":"+at,messageId:targetId,deletedAt:at})}
  else if(type==="group_message"){const row=await first(stmt(env.DB_GROUP,"SELECT group_id FROM group_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_GROUP,"UPDATE group_messages SET deleted_at=? WHERE id=?",at,targetId));await broadcastChatMutation(env,row.group_id,true,user.id,{action:"delete",eventId:"chat-report-delete:"+row.group_id+":"+targetId+":"+at,messageId:targetId,deletedAt:at})}
- else if(type==="community_message"){const row=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_COMMUNITY,"UPDATE community_messages SET deleted_at=? WHERE id=?",at,targetId))}
- else return false;return true;
+ else if(type==="community_message"){
+  const row=await first(stmt(env.DB_COMMUNITY,"SELECT m.id,m.channel_id,c.community_id FROM community_messages m JOIN community_channels c ON c.id=m.channel_id WHERE m.id=? AND m.deleted_at IS NULL",targetId));
+  if(!row)return false;
+  await run(stmt(env.DB_COMMUNITY,"UPDATE community_messages SET deleted_at=? WHERE id=?",at,targetId));
+  const recipients=await all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=?",row.community_id));
+  await broadcastToRecipients(env,recipients.map(item=>String(item.user_id||"")).filter(Boolean),{
+   type:"community_message",eventId:"community-report-delete:"+row.channel_id+":"+targetId+":"+at,
+   communityId:row.community_id,channelId:row.channel_id,
+   message:{id:targetId,deleted:true,deletedAt:at}
+  });
+ }
+ else return false;
+ return true;
 }
 
 const MODERATION_DELETE_REASON_LABELS=Object.freeze({
@@ -4558,8 +4626,11 @@ export default {async fetch(request,env,ctx){
    await run(stmt(env.DB_SOCIAL,"DELETE FROM notifications WHERE created_at<?",notificationCutoff));
   }
   const cleaned=await cleanupRetentionData(env,currentTime);
-  if(Object.values(cleaned).some(value=>value>0))console.info("[kuro-sns-retention] cleanup completed",cleaned);
-   const media=await deleteExpiredCloudinaryMedia(env,currentTime);
+  const completed=cleaned.chatChanges+cleaned.posts+cleaned.directMessages+cleaned.groupMessages+cleaned.communityMessages;
+  if(completed>0)console.info("[kuro-sns-retention] cleanup completed",cleaned);
+  const pending=cleaned.pendingPosts+cleaned.pendingDirectMessages+cleaned.pendingGroupMessages+cleaned.pendingCommunityMessages;
+  if(pending>0)console.warn("[kuro-sns-retention] overdue content remains after this run",cleaned);
+  const media=await deleteExpiredCloudinaryMedia(env,currentTime);
    if(media.deleted||media.pending)console.info("[kuro-sns-retention] Cloudinary media cleanup",media);
  }
  };

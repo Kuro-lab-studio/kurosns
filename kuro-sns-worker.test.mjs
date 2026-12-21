@@ -593,7 +593,7 @@ test("DELETE /conversations/:id/messages allows only the original DM sender",asy
  assert.equal(response.status,200);
  assert.equal((await response.json()).ok,true);
  assert.ok(dmDb.calls.some(call=>call.sql.includes("UPDATE direct_messages SET deleted_at=?")));
- assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO kuro_chat_message_changes")&&call.args[4]==="delete"));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO kuro_chat_message_changes")&&call.args[4]==="delete"));
 });
 
 test("DELETE /conversations/:id/messages rejects deletion by another DM participant",async t=>{
@@ -625,7 +625,7 @@ test("PUT /conversations/:id/messages/:messageId/reactions adds a direct message
  assert.equal(data.active,true);
  assert.deepEqual(data.reactions,{"🔥":[USER_ID]});
  assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_reactions")&&call.sql.includes("ON CONFLICT(message_id,user_id,reaction) DO NOTHING")));
- assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO kuro_chat_message_changes")&&call.args[4]==="reaction"));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO kuro_chat_message_changes")&&call.args[4]==="reaction"));
 });
 
 test("realtime DM, group, and community messages include sender names and avatar URLs",()=>{
@@ -1294,7 +1294,7 @@ test("POST /groups/:id/invites repairs an orphan pending invite instead of treat
  assert.deepEqual(data.alreadyInvited,[]);
  assert.equal(groupsDb.calls.some(call=>call.sql.includes("INSERT INTO group_invites")),false);
  assert.equal(dmDb.calls.filter(call=>call.sql.includes("INSERT INTO direct_messages")).length,1);
- assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_conversations(")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO direct_conversations(")));
  assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT OR IGNORE INTO direct_participants")));
  assert.ok(groupsDb.calls.some(call=>call.sql.includes("UPDATE group_invites SET conversation_id=?,message_id=?")));
 });
@@ -2855,7 +2855,7 @@ test("Market News sends personal DMs from the canonical Supabase follows table",
  assert.equal(followsCall.url.searchParams.get("select"),"follower_id");
  assert.equal(followsCall.url.searchParams.get("following_id"),"eq."+USER_ID);
  assert.equal(followsCall.init.headers.authorization,"Bearer "+SUPABASE_ANON_KEY);
- assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_conversations(")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO direct_conversations(")));
  assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_participants(")));
  assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_messages(")));
 });

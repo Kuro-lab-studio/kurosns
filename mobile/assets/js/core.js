@@ -2241,7 +2241,19 @@ function normalizeCommunityMessage(message){
 }
 function appendRealtimeCommunityMessage(event){
   const message=event.message,channelId=String(event.channelId||'');
-  if(!message||!message.id||!channelId||!$('#view-community').classList.contains('active')||String(C.chid)!==channelId||$('#cq').value.trim())return;
+  if(!message||!message.id||!channelId)return;
+  if(message.deleted===true||message.deletedAt||event.deletedAt){
+    if(String(C.chid)===channelId){
+      const box=$('#cmsgs'),selector='[data-community-message-id="'+CSS.escape(String(message.id))+'"]';
+      const node=box.querySelector(selector);if(node)node.remove();
+      communityMessagesCache=communityMessagesCache.filter(item=>String(item.id)!==String(message.id));
+      if(typeof communityMessageSeenIds!=='undefined')communityMessageSeenIds.delete(String(message.id));
+      communityLastMessageSignature='';
+      if(typeof writeMobileChatCache==='function')void writeMobileChatCache('community',String(C.cid)+':'+channelId,communityMessagesCache,communityMessageNext);
+    }
+    return;
+  }
+  if(!$('#view-community').classList.contains('active')||String(C.chid)!==channelId||$('#cq').value.trim())return;
   const ch=C.chs.find(item=>String(item.id)===channelId);if(!ch)return;
   const box=$('#cmsgs');
   if(box.querySelector('[data-community-message-id="'+CSS.escape(String(message.id))+'"]'))return;

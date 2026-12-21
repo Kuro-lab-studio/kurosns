@@ -26,7 +26,7 @@ class FakeD1 {
   }
 }
 function makeHub(){
-  const events=[];
+  const events=[],requests=[];
   const env={
     DB_COMMUNITY:new FakeD1(),
     REALTIME:{
@@ -37,12 +37,13 @@ function makeHub(){
           events.push({roomId,event:JSON.parse(init.body||"{}")});
           return new Response(JSON.stringify({ok:true,connected:false,delivered:0}),{status:200});
         }
+        requests.push({roomId,path:url.pathname,body:init.body?JSON.parse(init.body):null});
         return new Response(JSON.stringify({ok:true}),{status:200});
       }})
     }
   };
   const storage=new FakeStorage();
-  return {hub:new RealtimeHub({storage},env),storage,events};
+  return {hub:new RealtimeHub({storage},env),storage,events,requests};
 }
 async function mutate(hub,operation,sessionId){
   return hub.fetch(new Request("https://realtime.internal/presence/"+operation+"?communityId="+COMMUNITY_ID,{
@@ -77,4 +78,26 @@ test("expired sessions are removed and publish an offline transition",async()=>{
   assert.deepEqual(await presence(hub),[]);
   const offline=events.map(item=>item.event).find(event=>event.type==="community_presence"&&event.userId===USER_ID&&event.online===false);
   assert.ok(offline);
+});
+
+test("active membership changes add and remove the community for every live user tab",async()=>{
+  const {hub,requests}=makeHub();
+  const sessionOne={userId:USER_ID,roomKind:"user",sessionId:SESSION_ONE,communityIds:[],closed:false,presenceReady:Promise.resolve()};
+  const sessionTwo={userId:USER_ID,roomKind:"user",sessionId:SESSION_TWO,communityIds:[],closed:false,presenceReady:Promise.resolve()};
+  hub.sessions.set({readyState:1},sessionOne);
+  hub.sessions.set({readyState:1},sessionTwo);
+  const sync=active=>hub.fetch(new Request("https://realtime.internal/presence/community",{
+    method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({userId:USER_ID,communityId:COMMUNITY_ID,active})
+  }));
+  let response=await sync(true);
+  assert.equal(response.status,200);
+  assert.deepEqual(sessionOne.communityIds,[COMMUNITY_ID]);
+  assert.deepEqual(sessionTwo.communityIds,[COMMUNITY_ID]);
+  assert.equal(requests.filter(item=>item.path==="/presence/join").length,2);
+  response=await sync(false);
+  assert.equal(response.status,200);
+  assert.deepEqual(sessionOne.communityIds,[]);
+  assert.deepEqual(sessionTwo.communityIds,[]);
+  assert.equal(requests.filter(item=>item.path==="/presence/leave").length,2);
 });

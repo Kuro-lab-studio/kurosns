@@ -97,7 +97,7 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    assert.match(html,/core\.js\?v=20261221-(?:guestmode1|presence1|forward3)/,htmlPath+" must request a versioned core bundle");
+    assert.match(html,/core\.js\?v=20261221-(?:guestmode1|presence1|forward4)/,htmlPath+" must request a versioned core bundle");
   }
   for(const path of ["sw.js","mobile/mobile-sw.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
@@ -3345,8 +3345,8 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261221-forward3"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261221-forward3"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261221-forward4"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261221-forward4"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");
@@ -3426,7 +3426,7 @@ test("desktop and mobile forward dialogs support recent multi-selection and lazy
  const sources=["assets/js/core.js","mobile/assets/js/core.js"].map(path=>fs.readFileSync(new URL("./"+path,import.meta.url),"utf8"));
  const forwardSources=sources.map(source=>{
   const start=source.indexOf("async function openForwardDialog(message,source){");
-  const end=source.indexOf("\\nconst pendingCommunitySends=new Map();",start);
+  const end=source.indexOf("const pendingCommunitySends=new Map();",start);
   assert.ok(start>=0&&end>start,"forward dialog must be defined");
   return source.slice(start,end);
  });

@@ -3902,3 +3902,83 @@ if(homeFeedScroll&&homeFeedHead){
     IS_GUEST=true;ME={...GUEST_PROFILE};enter();
   }
 })();
+/* [UI] コミュニティ: サイドバー格納 & チャット最大化 */
+(function initCommunityLayoutControls(){
+  const STORAGE_KEY = 'kuro-comm-layout-v1';
+  const view = () => $('#view-community');
+  const sidebarBtn = () => $('#comm-sidebar-toggle');
+  const fullscreenBtn = () => $('#comm-fullscreen-toggle');
+
+  let state = { sidebarCollapsed: false, fullscreen: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    state.sidebarCollapsed = !!saved.sidebarCollapsed;
+    state.fullscreen = !!saved.fullscreen;
+  } catch (_) {}
+
+  function saveState() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+  }
+
+  function applyCommunityLayout() {
+    const el = view();
+    if (!el) return;
+    const isActive = el.classList.contains('active');
+    const isFullscreen = isActive && state.fullscreen;
+    const isCollapsed = isActive && !state.fullscreen && state.sidebarCollapsed;
+
+    el.classList.toggle('chat-fullscreen', isFullscreen);
+    el.classList.toggle('sidebar-collapsed', isCollapsed);
+    document.body.classList.toggle('kuro-comm-fullscreen', isFullscreen);
+
+    if (isFullscreen && typeof closeCommunityMembers === 'function') {
+      closeCommunityMembers();
+    }
+
+    const sb = sidebarBtn();
+    if (sb) {
+      sb.setAttribute('aria-pressed', String(state.sidebarCollapsed));
+      sb.title = state.sidebarCollapsed ? 'サイドバーを表示' : 'サイドバーを格納';
+    }
+    const fb = fullscreenBtn();
+    if (fb) {
+      fb.setAttribute('aria-pressed', String(state.fullscreen));
+      fb.title = state.fullscreen ? '最大化を解除 (Esc)' : 'チャットを最大化';
+    }
+  }
+
+  document.addEventListener('click', event => {
+    if (event.target.closest('#comm-sidebar-toggle')) {
+      event.preventDefault();
+      state.fullscreen = false;
+      state.sidebarCollapsed = !state.sidebarCollapsed;
+      saveState();
+      applyCommunityLayout();
+      return;
+    }
+    if (event.target.closest('#comm-fullscreen-toggle')) {
+      event.preventDefault();
+      state.fullscreen = !state.fullscreen;
+      saveState();
+      applyCommunityLayout();
+      return;
+    }
+    if (event.target.closest('[data-go]')) {
+      setTimeout(applyCommunityLayout, 0);
+    }
+  });
+
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && state.fullscreen && view()?.classList.contains('active')) {
+      state.fullscreen = false;
+      saveState();
+      applyCommunityLayout();
+    }
+  });
+
+  const observer = new MutationObserver(applyCommunityLayout);
+  if (view()) {
+    observer.observe(view(), { attributes: true, attributeFilter: ['class'] });
+  }
+  applyCommunityLayout();
+})();

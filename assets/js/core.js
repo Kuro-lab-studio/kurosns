@@ -2669,7 +2669,7 @@ $('#tback').onclick=()=>go(lastView);
 $('#rtext').addEventListener('input',e=>{$('#rbtn').disabled=!e.target.value.trim()});
 $('#rbtn').onclick=async()=>{const t=$('#rtext'),text=t.value.trim();if(!text||!tid)return;t.value='';$('#rbtn').disabled=true;const parent=replyParentId||tid;try{await API.createPost({text,parent});replyParentId=null;t.placeholder='返信を投稿';await loadThread()}finally{$('#rbtn').disabled=!t.value.trim()}};
 let savedCollectionFilter='';
-$$('#feedtabs button').forEach((b,i)=>{b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===0));b.tabIndex=i===0?0:-1;b.addEventListener('click',async()=>{$$('#feedtabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});feed.tab=['latest','popular','following','saved'][i];await refreshSavedCollectionControls();await loadFeed()})});
+$$('#feedtabs button').forEach((b,i)=>{b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===0));b.tabIndex=i===0?0:-1;b.addEventListener('click',async()=>{if(IS_GUEST&&(i===2||i===3)){showLoginPrompt();return}$('#feedtabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});feed.tab=['latest','popular','following','saved'][i];await refreshSavedCollectionControls();await loadFeed()})});
 $('#saved-collection-filter').addEventListener('change',()=>{savedCollectionFilter=$('#saved-collection-filter').value;loadFeed()});
 $('#saved-collections-manage').onclick=()=>openSavedCollections();
 const FEED_DENSITY_KEY='kuro-feed-density-v1';let compactFeed=false;
@@ -3843,16 +3843,16 @@ if(homeFeedScroll&&homeFeedHead){
   await sessionRestorePromise;
   const authError=new URLSearchParams(window.location.search).get('error_description')||new URLSearchParams(window.location.hash.replace(/^#/,'')).get('error_description');
   if(authError)toast('認証に失敗しました: '+authError);
-  ME=await API.me();
+  try{ME=await API.me()}
+  catch(error){if(Number(error&&error.status)===401)ME=null;else throw error}
   if(ME){
+    IS_GUEST=false;
     enter();
     const pendingExternalVerification=new URLSearchParams(window.location.search).get('external-account-verify');
     if(pendingExternalVerification&&/^[0-9a-f-]{36}$/i.test(pendingExternalVerification)){
       setTimeout(()=>$('#editbtn').click(),0);
     }
   }else{
-    $('#login').hidden=false;
-    if(REMOTE_API_ENABLED)$('#lhandle').focus();
-    else if(LOCAL_DEMO_MODE_ALLOWED)$('#local-lidentifier').focus();
+    IS_GUEST=true;ME={...GUEST_PROFILE};enter();
   }
 })();

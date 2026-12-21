@@ -2930,10 +2930,23 @@ async function openForwardDialog(message,source){
     dlg('メッセージを転送',(box,close)=>{
       const modal=$('#dlg'),mobile=!!(document.body&&document.body.classList.contains('kuro-mobile-app'));
       const closeDialog=close;
+      let forwardDialogOpen=true;
+      let closeOnBackdrop=()=>{},closeOnEscape=()=>{};
       const closeForward=()=>{
-        if(mobile){modal.style.alignItems='';modal.style.padding='';box.style.width='';box.style.maxWidth='';box.style.borderRadius='';box.style.margin='';box.style.paddingBottom='';box.style.boxSizing='';box.style.maxHeight='';box.style.overflowY=''}
+        if(!forwardDialogOpen)return;
+        forwardDialogOpen=false;
+        modal.removeEventListener('mousedown',closeOnBackdrop);
+        document.removeEventListener('keydown',closeOnEscape);
+        if(mobile){modal.style.alignItems='';modal.style.padding=''}
+        box.style.width='';box.style.maxWidth='';box.style.boxSizing='';
+        box.style.borderRadius='';box.style.margin='';box.style.paddingBottom='';
+        box.style.maxHeight='';box.style.overflowY='';
         closeDialog();
       };
+      closeOnBackdrop=event=>{if(event.target===modal)closeForward()};
+      closeOnEscape=event=>{if(event.key==='Escape'&&!modal.hidden)closeForward()};
+      modal.addEventListener('mousedown',closeOnBackdrop);
+      document.addEventListener('keydown',closeOnEscape);
       box.style.width=mobile?'100%':'min(680px,94vw)';
       box.style.maxWidth=mobile?'100%':'min(680px,94vw)';
       box.style.boxSizing='border-box';

@@ -445,7 +445,7 @@ test("POST /uploads fails closed when Cloudinary API secret is stale instead of 
 
 test("POST /conversations resolves peer username, checks block state, and stores no profile",async t=>{
  const calls=mockSupabaseProfiles(t);
- const db=new FakeD1();
+ const db=new DirectPairFakeD1();
  const socialDb=new FakeD1();
  const response=await worker.fetch(new Request("https://example.test/api/conversations",{
   method:"POST",
@@ -563,6 +563,17 @@ test("PATCH /conversations/:id/messages allows only the original DM sender",asyn
  assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO kuro_chat_message_changes")&&call.args[4]==="edit"));
 });
 
+test("PATCH /conversations/:id/messages rejects edits by another DM participant",async t=>{
+ mockSupabase(t);
+ const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:PEER_ID}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1",{
+  method:"PATCH",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({text:"他人の本文を書き換える"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,403);
+ assert.equal(dmDb.calls.some(call=>call.sql.includes("UPDATE direct_messages SET body=?")),false);
+});
+
 test("DELETE /conversations/:id/messages allows only the original DM sender",async t=>{
  mockSupabase(t);
  const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:USER_ID}:null});
@@ -573,6 +584,16 @@ test("DELETE /conversations/:id/messages allows only the original DM sender",asy
  assert.equal((await response.json()).ok,true);
  assert.ok(dmDb.calls.some(call=>call.sql.includes("UPDATE direct_messages SET deleted_at=?")));
  assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO kuro_chat_message_changes")&&call.args[4]==="delete"));
+});
+
+test("DELETE /conversations/:id/messages rejects deletion by another DM participant",async t=>{
+ mockSupabase(t);
+ const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:PEER_ID}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1",{
+  method:"DELETE",headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,403);
+ assert.equal(dmDb.calls.some(call=>call.sql.includes("UPDATE direct_messages SET deleted_at=?")),false);
 });
 
 test("PUT /conversations/:id/messages/:messageId/reactions adds a direct message reaction idempotently",async t=>{

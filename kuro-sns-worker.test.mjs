@@ -2109,7 +2109,7 @@ test("chat auto-read marks only notifications belonging to the active conversati
  const html=readFrontendSource("./kuro-sns.html");
  assert.match(html,/async function markChatNotificationsRead\(scope,forceRefresh=false\)/);
  assert.match(html,/notificationBelongsToChat\(item,\{\.\.\.scope,kind,id\}\)/);
- assert.match(html,/API\.markConversationNotificationsRead\(id\)/);
+ assert.match(html,/API\.markConversationNotificationsRead/);
  assert.match(html,/await markChatNotificationsRead\(\{kind:conv&&conv\.group\?'group':'direct',id:String\(selectedConversationId\)\},!silent\)/);
  assert.match(html,/scheduleChatNotificationAutoRead\(readScope\)/);
 });

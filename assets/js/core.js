@@ -2930,6 +2930,7 @@ async function openForwardDialog(message,source){
     dlg('メッセージを転送',(box,close)=>{
       const modal=$('#dlg'),mobile=!!(document.body&&document.body.classList.contains('kuro-mobile-app'));
       const closeDialog=close;
+      let dialogTitle=null;
       let forwardDialogOpen=true;
       let closeOnBackdrop=()=>{},closeOnEscape=()=>{};
       const closeForward=()=>{
@@ -2938,7 +2939,8 @@ async function openForwardDialog(message,source){
         modal.removeEventListener('mousedown',closeOnBackdrop);
         document.removeEventListener('keydown',closeOnEscape);
         if(mobile){modal.style.alignItems='';modal.style.padding=''}
-        box.style.width='';box.style.maxWidth='';box.style.boxSizing='';
+        box.style.width='';box.style.maxWidth='';box.style.boxSizing='';box.style.padding='';
+        if(dialogTitle){dialogTitle.style.fontSize='';dialogTitle.style.margin='';}
         box.style.borderRadius='';box.style.margin='';box.style.paddingBottom='';
         box.style.maxHeight='';box.style.overflowY='';
         closeDialog();
@@ -2947,11 +2949,14 @@ async function openForwardDialog(message,source){
       closeOnEscape=event=>{if(event.key==='Escape'&&!modal.hidden)closeForward()};
       modal.addEventListener('mousedown',closeOnBackdrop);
       document.addEventListener('keydown',closeOnEscape);
-      box.style.width=mobile?'100%':'min(680px,94vw)';
-      box.style.maxWidth=mobile?'100%':'min(680px,94vw)';
+      box.style.width=mobile?'100%':'min(500px,94vw)';
+      box.style.maxWidth=mobile?'100%':'min(500px,94vw)';
       box.style.boxSizing='border-box';
-      box.style.maxHeight=mobile?'88dvh':'min(86dvh,820px)';
+      box.style.padding=mobile?'14px 14px 12px':'16px';
+      box.style.maxHeight=mobile?'82dvh':'min(74dvh,680px)';
       box.style.overflowY='auto';
+      dialogTitle=box.querySelector('h2');
+      if(dialogTitle){dialogTitle.style.fontSize='17px';dialogTitle.style.margin='0 0 2px';}
       if(mobile){modal.style.alignItems='flex-end';modal.style.padding='0';box.style.borderRadius='20px 20px 0 0';box.style.margin='0';box.style.paddingBottom='max(22px, env(safe-area-inset-bottom))'}
       const panel=h('div','forward-dialog');
       const selectionScreen=h('div','forward-selection-screen');
@@ -2961,7 +2966,7 @@ async function openForwardDialog(message,source){
       searchInput.setAttribute('aria-label','転送先を検索');
       searchInput.style.width='100%';
       searchInput.style.boxSizing='border-box';
-      const searchLabel=h('div','hint','最近の転送先を最大10件表示します。コミュニティを開くとチャンネルを読み込みます。');
+      const searchLabel=h('small','forward-subtitle','最近の転送先 · コミュニティを開くとチャンネルを表示');
       const filterBar=h('div','forward-filter-bar');
       filterBar.style.display='flex';filterBar.style.gap='6px';filterBar.style.flexWrap='wrap';filterBar.style.margin='10px 0';
       const listTitle=h('div','forward-list-title','最近の転送先');
@@ -2974,10 +2979,10 @@ async function openForwardDialog(message,source){
       });
       moreButton.style.width='100%';
       const selectedBar=h('div','forward-selected-bar');
-      selectedBar.style.marginTop='12px';
+      selectedBar.style.marginTop='4px';
       const selectionFooter=h('div','forward-selection-footer');
       const confirmScreen=h('div','forward-confirm-screen');
-      const confirmIntro=h('p','hint','次の転送先に同じメッセージを送信します。送信先を確認してください。');
+      const confirmIntro=h('p','forward-note','選択した相手に同じメッセージを転送します。');
       const confirmList=h('div','forward-confirm-list');
       const preview=h('div','community-settings-note');
       preview.textContent=String(message.text||message.event&&message.event.title||message.poll&&message.poll.question||(message.sticker?'スタンプ':'メディア')).slice(0,240);
@@ -2989,6 +2994,17 @@ async function openForwardDialog(message,source){
       selectionScreen.append(searchInput,searchLabel,filterBar,listTitle,list,moreButton,selectedBar,selectionFooter);
       confirmScreen.append(confirmIntro,confirmList,fld('転送内容',preview));
       resultScreen.append(resultSummary,resultList,resultActions);
+      panel.style.display='flex';panel.style.flexDirection='column';panel.style.gap='7px';
+      list.style.maxHeight=mobile?'42dvh':'44vh';list.style.overflowY='auto';list.style.gap='0';
+      list.style.borderTop='1px solid var(--line)';list.style.borderBottom='1px solid var(--line)';
+      listTitle.style.fontSize='12px';listTitle.style.margin='5px 0 3px';
+      searchLabel.style.display='block';searchLabel.style.fontSize='11px';searchLabel.style.lineHeight='1.4';searchLabel.style.padding='0';searchLabel.style.margin='0 0 2px';
+      searchInput.style.height='36px';searchInput.style.padding='0 10px';searchInput.style.fontSize='14px';
+      moreButton.style.minHeight='32px';moreButton.style.padding='5px 10px';moreButton.style.fontSize='12px';moreButton.style.marginTop='4px';
+      selectedBar.style.marginTop='4px';selectionFooter.style.marginTop='5px';
+      confirmIntro.style.padding='0';confirmIntro.style.margin='0 0 6px';confirmIntro.style.fontSize='12px';
+      preview.style.padding='8px 10px';preview.style.margin='4px 0';preview.style.fontSize='12px';
+      resultSummary.style.fontSize='13px';resultSummary.style.margin='4px 0';
       panel.append(selectionScreen,confirmScreen,resultScreen);
       box.appendChild(panel);
       const filterButtons=new Map();
@@ -2997,44 +3013,60 @@ async function openForwardDialog(message,source){
           state.filter=value;state.visibleCount=10;renderList();
         });
         button.type='button';button.dataset.filter=value;
+        button.style.minHeight='29px';button.style.padding='4px 10px';button.style.fontSize='12px';button.style.borderRadius='8px';
         filterBar.appendChild(button);filterButtons.set(value,button);
       });
       function makeTargetRow(target){
         const rowElement=h('label','forward-target-row');
-        rowElement.style.display='flex';rowElement.style.alignItems='center';rowElement.style.gap='10px';
-        rowElement.style.padding='9px 10px';rowElement.style.border='1px solid var(--line)';rowElement.style.borderRadius='12px';
-        rowElement.style.cursor='pointer';
+        rowElement.style.display='flex';rowElement.style.alignItems='center';rowElement.style.gap='8px';
+        rowElement.style.minHeight='35px';rowElement.style.padding='4px 8px';rowElement.style.border='0';
+        rowElement.style.borderBottom='1px solid var(--line)';rowElement.style.borderRadius='0';
+        rowElement.style.cursor='pointer';rowElement.style.boxSizing='border-box';
         const check=h('input');check.type='checkbox';check.checked=state.selected.has(target.key);
+        check.style.width='15px';check.style.height='15px';check.style.margin='0';check.style.flex='0 0 15px';
         check.dataset.forwardKey=target.key;check.setAttribute('aria-label',target.name+'を転送先に選択');
         check.onchange=()=>{
           if(check.checked)state.selected.set(target.key,target);
           else state.selected.delete(target.key);
           renderSelected();
         };
-        const avatar=h('span','forward-target-avatar',target.group?'👥':'👤');
-        avatar.style.width='38px';avatar.style.height='38px';avatar.style.flex='0 0 38px';
-        avatar.style.display='grid';avatar.style.placeItems='center';avatar.style.borderRadius=target.group?'11px':'50%';
-        avatar.style.background='var(--surface-2,rgba(127,127,127,.14))';
+        const symbol=target.type==='channel'?'#':target.group?'👥':'👤';
+        const avatar=h('span','forward-target-avatar',symbol);
+        avatar.style.width='23px';avatar.style.height='23px';avatar.style.flex='0 0 23px';
+        avatar.style.display='grid';avatar.style.placeItems='center';avatar.style.fontSize='13px';
+        avatar.style.borderRadius=target.group?'7px':'50%';avatar.style.background='var(--surface-2,rgba(127,127,127,.12))';
         const copy=h('span','forward-target-copy');
-        copy.style.display='flex';copy.style.flexDirection='column';copy.style.minWidth='0';copy.style.flex='1';
+        copy.style.display='flex';copy.style.flexDirection='row';copy.style.alignItems='center';copy.style.gap='8px';
+        copy.style.minWidth='0';copy.style.flex='1';
         const name=h('strong',null,target.name);
-        const detail=h('small','hint',target.detail);
+        name.style.fontSize='13px';name.style.fontWeight='600';name.style.overflow='hidden';
+        name.style.textOverflow='ellipsis';name.style.whiteSpace='nowrap';
+        const detail=h('small','forward-target-detail',target.detail);
+        detail.style.fontSize='11px';detail.style.color='var(--muted)';detail.style.marginLeft='auto';
+        detail.style.whiteSpace='nowrap';detail.style.flex='0 0 auto';
         copy.append(name,detail);rowElement.append(check,avatar,copy);
         return rowElement;
-      }
-      function makeCommunityRow(target){
+      }      function makeCommunityRow(target){
         const wrapper=h('div','forward-community-entry');
         const trigger=h('button','forward-community-expand');
-        trigger.type='button';trigger.style.display='flex';trigger.style.alignItems='center';trigger.style.gap='10px';
-        trigger.style.width='100%';trigger.style.padding='9px 10px';trigger.style.border='1px solid var(--line)';
-        trigger.style.borderRadius='12px';trigger.style.background='transparent';trigger.style.color='inherit';trigger.style.textAlign='left';
+        trigger.type='button';trigger.style.display='flex';trigger.style.alignItems='center';trigger.style.gap='8px';
+        trigger.style.width='100%';trigger.style.minHeight='35px';trigger.style.padding='4px 8px';trigger.style.border='0';
+        trigger.style.borderBottom='1px solid var(--line)';trigger.style.borderRadius='0';
+        trigger.style.background='transparent';trigger.style.color='inherit';trigger.style.textAlign='left';
         const avatar=h('span','forward-community-avatar','◈');
-        avatar.style.width='38px';avatar.style.height='38px';avatar.style.flex='0 0 38px';avatar.style.display='grid';
-        avatar.style.placeItems='center';avatar.style.borderRadius='11px';avatar.style.background='var(--surface-2,rgba(127,127,127,.14))';
+        avatar.style.width='23px';avatar.style.height='23px';avatar.style.flex='0 0 23px';avatar.style.display='grid';
+        avatar.style.placeItems='center';avatar.style.fontSize='13px';avatar.style.borderRadius='7px';
+        avatar.style.background='var(--surface-2,rgba(127,127,127,.12))';
         const copy=h('span','forward-target-copy');
-        copy.style.display='flex';copy.style.flexDirection='column';copy.style.minWidth='0';copy.style.flex='1';
-        copy.append(h('strong',null,target.name),h('small','hint','コミュニティ · チャンネルを選択'));
+        copy.style.display='flex';copy.style.flexDirection='row';copy.style.alignItems='center';copy.style.gap='8px';
+        copy.style.minWidth='0';copy.style.flex='1';
+        const communityName=h('strong',null,target.name);
+        communityName.style.fontSize='13px';communityName.style.fontWeight='600';
+        const communityDetail=h('small','forward-target-detail','コミュニティ');
+        communityDetail.style.fontSize='11px';communityDetail.style.color='var(--muted)';communityDetail.style.marginLeft='auto';
+        copy.append(communityName,communityDetail);
         const arrow=h('span','forward-community-arrow',state.expanded.has(target.id)?'⌄':'›');
+        arrow.style.fontSize='16px';arrow.style.color='var(--muted)';arrow.style.marginLeft='3px';
         trigger.append(avatar,copy,arrow);
         trigger.setAttribute('aria-expanded',String(state.expanded.has(target.id)));
         trigger.onclick=async()=>{
@@ -3057,12 +3089,16 @@ async function openForwardDialog(message,source){
         if(state.expanded.has(target.id)){
           const channelState=state.channels.get(target.id);
           const channelList=h('div','forward-channel-list');
-          channelList.style.display='flex';channelList.style.flexDirection='column';channelList.style.gap='5px';
-          channelList.style.padding='7px 0 3px 18px';
+          channelList.style.display='flex';channelList.style.flexDirection='column';channelList.style.gap='0';
+          channelList.style.padding='0 0 0 22px';channelList.style.margin='0';
+          channelList.style.borderLeft='1px solid var(--line)';
           if(!channelState||channelState.loading){
-            channelList.appendChild(h('div','hint','チャンネルを読み込み中…'));
+            const loadingNote=h('div','forward-note','チャンネルを読み込み中…');
+            loadingNote.style.padding='6px 8px';loadingNote.style.fontSize='11px';loadingNote.style.color='var(--muted)';
+            channelList.appendChild(loadingNote);
           }else if(channelState.error){
-            const error=h('div','hint',channelState.error);
+            const error=h('div','forward-note',channelState.error);
+            error.style.padding='6px 8px';error.style.fontSize='11px';error.style.color='var(--muted)';
             const retry=bx('再読み込み','ghost',async()=>{
               state.channels.set(target.id,{loading:true,items:[],error:''});renderList();
               try{
@@ -3082,7 +3118,11 @@ async function openForwardDialog(message,source){
               const label=String(channel.name||'チャンネル');
               return !channelQuery||label.toLocaleLowerCase().includes(channelQuery)||('#'+label).toLocaleLowerCase().includes(channelQuery);
             });
-            if(!channels.length)channelList.appendChild(h('div','hint','該当するチャンネルがありません'));
+            if(!channels.length){
+              const emptyChannels=h('div','forward-note','該当するチャンネルがありません');
+              emptyChannels.style.padding='6px 8px';emptyChannels.style.fontSize='11px';emptyChannels.style.color='var(--muted)';
+              channelList.appendChild(emptyChannels);
+            }
             const channelLimit=state.channelsAll.has(target.id)?channels.length:20;
             channels.slice(0,channelLimit).forEach(channel=>{
               const channelName=String(channel.name||'チャンネル');
@@ -3103,8 +3143,7 @@ async function openForwardDialog(message,source){
           wrapper.appendChild(channelList);
         }
         return wrapper;
-      }
-      function renderSelected(){
+      }      function renderSelected(){
         selectedBar.innerHTML='';
         const selected=Array.from(state.selected.values());
         const heading=h('div','forward-selected-heading',selected.length?'選択中：'+selected.length+'件':'転送先が選択されていません');
@@ -3112,11 +3151,11 @@ async function openForwardDialog(message,source){
         selectedBar.appendChild(heading);
         if(selected.length){
           const chips=h('div','forward-selected-chips');
-          chips.style.display='flex';chips.style.flexWrap='wrap';chips.style.gap='6px';
+          chips.style.display='flex';chips.style.flexWrap='wrap';chips.style.gap='4px';
           selected.forEach(target=>{
             const chip=h('button','forward-selected-chip',target.name+' ×');
             chip.type='button';chip.style.border='1px solid var(--line)';chip.style.borderRadius='999px';
-            chip.style.padding='5px 9px';chip.style.background='transparent';chip.style.color='inherit';
+            chip.style.padding='3px 7px';chip.style.fontSize='11px';chip.style.background='transparent';chip.style.color='inherit';
             chip.onclick=()=>{state.selected.delete(target.key);renderList();renderSelected()};
             chips.appendChild(chip);
           });
@@ -3153,7 +3192,7 @@ async function openForwardDialog(message,source){
         const limit=state.visibleCount;
         const visible=candidates.slice(0,limit);
         listTitle.textContent=query?'検索結果':(state.filter==='all'?'最近の転送先':state.filter==='chats'?'トーク':'コミュニティ');
-        if(!visible.length)list.appendChild(h('div','hint','該当する転送先がありません'));
+        if(!visible.length){const emptyTargets=h('div','forward-note','該当する転送先がありません');emptyTargets.style.padding='10px';emptyTargets.style.fontSize='12px';emptyTargets.style.color='var(--muted)';list.appendChild(emptyTargets)}
         visible.forEach(target=>{
           if(target.type==='chat')list.appendChild(makeTargetRow(target));
           else list.appendChild(makeCommunityRow(target));
@@ -3167,8 +3206,8 @@ async function openForwardDialog(message,source){
         Array.from(state.selected.values()).forEach(target=>{
           const item=h('div','forward-confirm-row');
           item.style.display='flex';item.style.alignItems='center';item.style.justifyContent='space-between';
-          item.style.gap='8px';item.style.padding='8px 0';item.style.borderBottom='1px solid var(--line)';
-          item.appendChild(h('span',null,target.name));
+          item.style.gap='6px';item.style.padding='4px 0';item.style.borderBottom='1px solid var(--line)';
+          const targetName=h('span',null,target.name);targetName.style.fontSize='13px';item.appendChild(targetName);
           const remove=bx('削除','ghost',()=>{
             state.selected.delete(target.key);renderList();renderConfirm();
             if(!state.selected.size){state.stage='select';showStage()}
@@ -3187,7 +3226,9 @@ async function openForwardDialog(message,source){
         Array.from(state.results.values()).forEach(item=>{
           const rowElement=h('div','forward-result-row');
           rowElement.style.display='flex';rowElement.style.justifyContent='space-between';rowElement.style.gap='8px';rowElement.style.padding='8px 0';
-          rowElement.append(h('span',null,item.target.name),h('small',item.ok?'hint':'error',item.ok?'送信済み':(item.error||'送信に失敗しました')));
+          const resultName=h('span',null,item.target.name);resultName.style.fontSize='12px';
+          const resultStatus=h('small',item.ok?'forward-success':'error',item.ok?'送信済み':(item.error||'送信に失敗しました'));
+          resultStatus.style.fontSize='11px';rowElement.append(resultName,resultStatus);
           resultList.appendChild(rowElement);
         });
         resultActions.innerHTML='';
@@ -3252,7 +3293,7 @@ async function openForwardDialog(message,source){
       const confirmActions=row(cancelButton,backButton,sendButton);
       confirmScreen.appendChild(confirmActions);
       if(conversationResult.status==='rejected'||communityResult.status==='rejected'){
-        const warning=h('small','hint','一部の転送先一覧を読み込めませんでした。');
+        const warning=h('small','forward-note','一部の転送先一覧を読み込めませんでした。');
         panel.insertBefore(warning,selectionScreen);
       }
     },false,true);

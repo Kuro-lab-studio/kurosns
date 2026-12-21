@@ -1832,6 +1832,31 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
  .guest-compose-prompt{align-items:flex-start;flex-direction:column;padding:12px}
 }
 </style>
+<style id="kuro-chat-layout-css">
+/* [2026-12-22] サイドバー格納 / 全画面チャット（PC幅761px以上のみ）。モバイルでは出さない。 */
+.navcollapse,.chat-fullscreen-btn{display:none}
+@media(min-width:761px){
+  .navcollapse{display:flex;color:var(--muted)}
+  .navcollapse svg{transition:transform .2s ease}
+  .chat-fullscreen-btn{display:flex;flex:none}
+  html.kuro-nav-collapsed .nav{width:76px;padding:20px 10px}
+  html.kuro-nav-collapsed .nav .logo{padding:0 0 20px;justify-content:center}
+  html.kuro-nav-collapsed .nav .logo span,
+  html.kuro-nav-collapsed .nav .navitem .l,
+  html.kuro-nav-collapsed .nav .me .t,
+  html.kuro-nav-collapsed .nav .post-btn span{display:none}
+  html.kuro-nav-collapsed .nav .navitem{justify-content:center;padding:0}
+  html.kuro-nav-collapsed .nav .navitem .badge{position:absolute;top:6px;right:8px;margin:0}
+  html.kuro-nav-collapsed .nav .post-btn{margin:16px 0 0;padding:0;font-size:0}
+  html.kuro-nav-collapsed .nav .post-btn::before{content:"+";font-size:26px;line-height:1}
+  html.kuro-nav-collapsed .nav .me{justify-content:center;padding:10px 0}
+  html.kuro-nav-collapsed .navcollapse svg{transform:rotate(180deg)}
+  html.kuro-chat-max .nav,
+  html.kuro-chat-max #rail,
+  html.kuro-chat-max .chpanel,
+  html.kuro-chat-max .convlist{display:none!important}
+}
+</style>
 </head>
 <body>
 <a class="skip-link" href="#main-content">本文へ移動</a>
@@ -1961,6 +1986,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
 <div class="shell">
 <nav class="nav" aria-label="メインメニュー">
   <div class="logo"><img class="logo-mark" src="/logo/kurolab_icon_toumei_160.png" alt="" width="160" height="160" decoding="async"><span>KURO SNS</span></div>
+<button type="button" class="navitem navcollapse" id="navcollapse" aria-label="サイドバーを格納" aria-pressed="false" title="サイドバーを格納"><svg class="i" aria-hidden="true"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg><span class="l">サイドバーを格納</span></button>
     <button type="button" class="navitem active" data-go="home" aria-label="ホーム" title="ホーム" aria-current="page"><svg class="i"><use href="#home"/></svg><span class="l">ホーム</span></button>
    <button type="button" class="navitem" data-go="search" aria-label="検索" title="検索"><svg class="i"><use href="#search"/></svg><span class="l">検索</span></button>
   <button type="button" class="navitem" data-go="community" aria-label="コミュニティ" title="コミュニティ"><svg class="i"><use href="#hash"/></svg><span class="l">コミュニティ</span></button>
@@ -2043,7 +2069,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
   <div class="msgpane">
     <div class="msghead"><button class="iconbtn backbtn" id="commback" aria-label="チャンネル一覧に戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
       <label class="search sm"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">KURO SNS統合検索</span><input type="text" id="cq" placeholder="KURO SNS検索（メッセージ）"></label>
-      <button type="button" class="post-tool" id="comm-pins" disabled>固定一覧</button><button type="button" class="iconbtn" id="comm-notif-mute" aria-label="通知をONにする" title="通知をONにする" aria-pressed="false" disabled><svg class="i"><use href="#bell"/></svg></button><button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button></div>
+      <button type="button" class="post-tool" id="comm-pins" disabled>固定一覧</button><button type="button" class="iconbtn" id="comm-notif-mute" aria-label="通知をONにする" title="通知をONにする" aria-pressed="false" disabled><svg class="i"><use href="#bell"/></svg></button><button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button><button type="button" class="iconbtn chat-fullscreen-btn" id="commfullscreen" aria-label="全画面チャットにする" aria-pressed="false" title="全画面チャットにする"><svg class="i" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
     <div class="msgs" id="cmsgs"></div><div class="chat-message-menu" id="communitymessagemenu" role="menu" hidden></div>
     <div class="community-reply-preview" id="communityreplypreview" hidden><div style="min-width:0"><b>返信先</b><span id="communityreplytext"></span></div><button type="button" id="communityreplycancel" aria-label="返信を解除">×</button></div><div class="composer2" id="cform" aria-label="コミュニティのメッセージ入力"><div class="field"><label class="sr" for="cinput">メッセージ</label><textarea id="cinput" rows="1" autocomplete="off" maxlength="1000" placeholder="チャンネルを選択してください" disabled></textarea><button type="button" class="iconbtn" id="cimg" aria-label="写真を送る" disabled><svg class="i"><use href="#image"/></svg></button><button type="button" class="iconbtn" id="csticker" aria-label="スタンプを送る" title="スタンプを送る" disabled>☺</button><button type="button" class="send" id="csend" data-submit aria-label="メッセージを送信" disabled><svg class="i" style="width:18px;height:18px"><use href="#send"/></svg></button></div></div>
   </div>
@@ -2057,7 +2083,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
     <div style="flex:1;min-height:0;overflow-y:auto" id="convs"></div>
   </div>
   <div class="chatpane">
-    <header class="chathead"><button class="iconbtn backbtn" id="chback" aria-label="戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span id="chav"></span><div class="who2"><b id="chname">トークを選んでください</b><span id="chstatus"></span></div><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatcallaudio" title="通話方法を選択" aria-label="通話方法を選択" aria-expanded="false" aria-controls="chatcallchoices" hidden><svg class="i" aria-hidden="true"><use href="#phone"/></svg></button><div class="chat-call-choices" id="chatcallchoices" hidden><button type="button" id="chatcallvoice" aria-label="音声通話"><svg class="i" aria-hidden="true"><use href="#phone"/></svg><span>音声通話</span></button><button type="button" id="chatcallvideo" aria-label="ビデオ通話"><svg class="i" aria-hidden="true"><path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg><span>ビデオ通話</span></button></div><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatgroupinfo" title="グループチャット設定" aria-label="グループチャット設定" hidden><svg class="i" aria-hidden="true"><use href="#settings"/></svg></button><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatsearchtoggle" title="トーク内検索" aria-label="トーク内検索" aria-expanded="false" hidden><svg class="i" aria-hidden="true"><use href="#search"/></svg></button><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatmutebtn" title="このトークの通知をミュート" aria-label="このトークの通知をミュート" aria-pressed="false" hidden></button><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatsettings" title="トーク設定" aria-label="トーク設定" aria-haspopup="menu" aria-expanded="false" hidden><svg class="i" aria-hidden="true"><path d="M12 5h.01M12 12h.01M12 19h.01" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button></header>
+    <header class="chathead"><button class="iconbtn backbtn" id="chback" aria-label="戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span id="chav"></span><div class="who2"><b id="chname">トークを選んでください</b><span id="chstatus"></span></div><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatcallaudio" title="通話方法を選択" aria-label="通話方法を選択" aria-expanded="false" aria-controls="chatcallchoices" hidden><svg class="i" aria-hidden="true"><use href="#phone"/></svg></button><div class="chat-call-choices" id="chatcallchoices" hidden><button type="button" id="chatcallvoice" aria-label="音声通話"><svg class="i" aria-hidden="true"><use href="#phone"/></svg><span>音声通話</span></button><button type="button" id="chatcallvideo" aria-label="ビデオ通話"><svg class="i" aria-hidden="true"><path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg><span>ビデオ通話</span></button></div><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatgroupinfo" title="グループチャット設定" aria-label="グループチャット設定" hidden><svg class="i" aria-hidden="true"><use href="#settings"/></svg></button><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatsearchtoggle" title="トーク内検索" aria-label="トーク内検索" aria-expanded="false" hidden><svg class="i" aria-hidden="true"><use href="#search"/></svg></button><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatmutebtn" title="このトークの通知をミュート" aria-label="このトークの通知をミュート" aria-pressed="false" hidden></button><button type="button" class="iconbtn chat-head-action chat-head-icon chat-fullscreen-btn" id="chatfullscreen" aria-label="全画面チャットにする" aria-pressed="false" title="全画面チャットにする"><svg class="i" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatsettings" title="トーク設定" aria-label="トーク設定" aria-haspopup="menu" aria-expanded="false" hidden><svg class="i" aria-hidden="true"><path d="M12 5h.01M12 12h.01M12 19h.01" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button></header>
     <div class="chat-settings-menu" id="chatsettingsmenu" role="menu" hidden></div>
     <div class="chat-searchbar" id="chatsearchbar" hidden><input type="search" id="msgsearch" maxlength="80" placeholder="検索結果の会話内表示"><button type="button" id="msgsearchclear">クリア</button><span id="msgsearchcount"></span></div>
     <div class="chatbody" id="chatbody"><div class="chat-empty"><strong>トークを選んでください</strong><span>左側の一覧から会話を選ぶと、ここにメッセージが表示されます。</span></div></div>
@@ -2800,6 +2826,46 @@ html.dark .story-progress i.current{background:#fff}
       toggle.focus();
     }
   });
+})();
+</script>
+<script>
+/* [2026-12-22] サイドバー格納 / 全画面チャット。見た目だけを切り替える（既存のデータ処理には触らない）。 */
+(function(){
+  var root=document.documentElement,KEY='kuro-nav-collapsed';
+  function store(k,v){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}}
+  function load(k){try{return localStorage.getItem(k)}catch(e){return null}}
+  function setNav(on,save){
+    root.classList.toggle('kuro-nav-collapsed',on);
+    var b=document.getElementById('navcollapse');
+    if(b){var t=on?'サイドバーを開く':'サイドバーを格納';b.setAttribute('aria-pressed',on?'true':'false');b.setAttribute('aria-label',t);b.title=t;var l=b.querySelector('.l');if(l)l.textContent=t}
+    if(save)store(KEY,on?'1':null);
+  }
+  function chatViewActive(){return !!document.querySelector('#view-community.active,#view-chat.active')}
+  function setMax(on){
+    if(on&&!chatViewActive())on=false;
+    root.classList.toggle('kuro-chat-max',on);
+    ['commfullscreen','chatfullscreen'].forEach(function(id){
+      var b=document.getElementById(id);if(!b)return;
+      var t=on?'全画面チャットを終了':'全画面チャットにする';
+      b.setAttribute('aria-pressed',on?'true':'false');b.setAttribute('aria-label',t);b.title=t;
+    });
+  }
+  setNav(load(KEY)==='1',false);
+  document.addEventListener('click',function(e){
+    var t=e.target.closest&&e.target.closest('#navcollapse,#commfullscreen,#chatfullscreen');
+    if(!t)return;
+    if(t.id==='navcollapse')setNav(!root.classList.contains('kuro-nav-collapsed'),true);
+    else setMax(!root.classList.contains('kuro-chat-max'));
+  });
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Escape'&&root.classList.contains('kuro-chat-max')&&!document.querySelector('.modal:not([hidden]),.kuro-modal:not([hidden])'))setMax(false);
+  });
+  /* 別の画面に移ったら（通知から移動した場合など）全画面を自動で解除する */
+  var main=document.getElementById('main-content');
+  if(main&&window.MutationObserver){
+    new MutationObserver(function(){if(root.classList.contains('kuro-chat-max')&&!chatViewActive())setMax(false)})
+      .observe(main,{subtree:true,attributes:true,attributeFilter:['class']});
+  }
 })();
 </script>
 </body>

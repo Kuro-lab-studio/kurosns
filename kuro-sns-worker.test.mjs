@@ -2,8 +2,37 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import worker, {RealtimeHub,stickerAssetGatewayUrl,cloudinaryMediaFromUrl,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds} from "./kuro-sns-worker.js";
+import worker, {RealtimeHub,stickerAssetGatewayUrl,cloudinaryMediaFromUrl,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds,isGuestPublicReadRequest} from "./kuro-sns-worker.js";
 const FRONTEND_FEATURES = ["home", "posts", "search", "community", "settings", "chat", "notifications", "profile", "calls"];
+
+test("guest browsing only bypasses auth for public read-only routes",()=>{
+ const allowed=[
+  "https://kurosns.cc.cd/api/posts",
+  "https://kurosns.cc.cd/api/posts?tab=popular",
+  "https://kurosns.cc.cd/api/posts/123",
+  "https://kurosns.cc.cd/api/users/kuro",
+  "https://kurosns.cc.cd/api/users",
+  "https://kurosns.cc.cd/api/search?q=hello&type=posts",
+  "https://kurosns.cc.cd/api/search?q=hello&type=users",
+  "https://kurosns.cc.cd/api/search?q=hello&type=communities",
+  "https://kurosns.cc.cd/api/trends",
+  "https://kurosns.cc.cd/api/stickers"
+ ];
+ for(const url of allowed)assert.equal(isGuestPublicReadRequest(new Request(url)),true,url);
+ const denied=[
+  new Request("https://kurosns.cc.cd/api/posts",{method:"POST"}),
+  new Request("https://kurosns.cc.cd/api/posts?tab=following"),
+  new Request("https://kurosns.cc.cd/api/posts?tab=saved"),
+  new Request("https://kurosns.cc.cd/api/posts/123/like",{method:"PUT"}),
+  new Request("https://kurosns.cc.cd/api/conversations"),
+  new Request("https://kurosns.cc.cd/api/notifications"),
+  new Request("https://kurosns.cc.cd/api/search?q=secret&type=messages"),
+  new Request("https://kurosns.cc.cd/api/communities"),
+  new Request("https://kurosns.cc.cd/api/reports",{method:"POST"})
+ ];
+ for(const request of denied)assert.equal(isGuestPublicReadRequest(request),false,request.url+" "+request.method);
+});
+
 function readFrontendSource(relativeHtmlPath) {
   const normalizedPath = String(relativeHtmlPath).replace(/^\.\//, "");
   const sourcePath = normalizedPath === "kuro-sns.html" ? "index.html" : normalizedPath;

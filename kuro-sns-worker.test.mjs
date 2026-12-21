@@ -2,8 +2,54 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import worker, {RealtimeHub,stickerAssetGatewayUrl,cloudinaryMediaFromUrl,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds} from "./kuro-sns-worker.js";
+import worker, {RealtimeHub,stickerAssetGatewayUrl,cloudinaryMediaFromUrl,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds,isGuestPublicReadRequest} from "./kuro-sns-worker.js";
 const FRONTEND_FEATURES = ["home", "posts", "search", "community", "settings", "chat", "notifications", "profile", "calls"];
+
+test("guest browsing only bypasses auth for public read-only routes",()=>{
+ const allowed=[
+  "https://kurosns.cc.cd/api/posts",
+  "https://kurosns.cc.cd/api/posts?tab=popular",
+  "https://kurosns.cc.cd/api/posts/123",
+  "https://kurosns.cc.cd/api/users/kuro",
+  "https://kurosns.cc.cd/api/users",
+  "https://kurosns.cc.cd/api/search?q=hello&type=posts",
+  "https://kurosns.cc.cd/api/search?q=hello&type=users",
+  "https://kurosns.cc.cd/api/search?q=hello&type=communities",
+  "https://kurosns.cc.cd/api/trends",
+  "https://kurosns.cc.cd/api/stickers"
+ ];
+ for(const url of allowed)assert.equal(isGuestPublicReadRequest(new Request(url)),true,url);
+ const denied=[
+  new Request("https://kurosns.cc.cd/api/posts",{method:"POST"}),
+  new Request("https://kurosns.cc.cd/api/posts?tab=following"),
+  new Request("https://kurosns.cc.cd/api/posts?tab=saved"),
+  new Request("https://kurosns.cc.cd/api/posts/123/like",{method:"PUT"}),
+  new Request("https://kurosns.cc.cd/api/conversations"),
+  new Request("https://kurosns.cc.cd/api/notifications"),
+  new Request("https://kurosns.cc.cd/api/users/kuro/followers"),
+  new Request("https://kurosns.cc.cd/api/users/kuro/follow",{method:"PUT"}),
+  new Request("https://kurosns.cc.cd/api/search?q=secret&type=messages"),
+  new Request("https://kurosns.cc.cd/api/communities"),
+  new Request("https://kurosns.cc.cd/api/reports",{method:"POST"})
+ ];
+ for(const request of denied)assert.equal(isGuestPublicReadRequest(request),false,request.url+" "+request.method);
+});
+
+test("desktop and mobile clients start in guest mode and retain the return screen for login",()=>{
+ for(const path of ["index.html","mobile/index.html"]){
+  const source=readFrontendSource(path);
+  assert.match(source,/let IS_GUEST=false/,path+" guest state");
+  assert.match(source,/function showLoginPrompt\(\)/,path+" login prompt");
+  assert.match(source,/guestReturnRoute=null/,path+" return state");
+  assert.match(source,/pendingGuestReturn\.view/,path+" return navigation");
+  assert.match(source,/id="guest-login-entry"/,path+" guest login entry");
+  assert.match(source,/id="auth-continue-guest"/,path+" continue browsing control");
+  assert.match(source,/id="guest-compose-prompt"/,path+" guest composer prompt");
+  assert.match(source,/if\(IS_GUEST\)\{showLoginPrompt\(\);throw/,path+" API write guard");
+  assert.match(source,/if\(IS_GUEST\)\{showLoginPrompt\(\);throw Object\.assign/,path+" direct follow guard");
+ }
+});
+
 function readFrontendSource(relativeHtmlPath) {
   const normalizedPath = String(relativeHtmlPath).replace(/^\.\//, "");
   const sourcePath = normalizedPath === "kuro-sns.html" ? "index.html" : normalizedPath;
@@ -51,11 +97,11 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    assert.ok(html.includes("core.js?v=20261221-avatarproxy1"),htmlPath+" must request the versioned core bundle");
+    assert.ok(html.includes("core.js?v=20261221-guestmode1"),htmlPath+" must request the versioned core bundle");
   }
   for(const path of ["sw.js","mobile/mobile-sw.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
-    assert.ok(source.includes("20261221-avatarproxy1"),path+" must rotate its static cache generation");
+    assert.ok(source.includes("20261221-guestmode1"),path+" must rotate its static cache generation");
   }
 });
 
@@ -3299,8 +3345,8 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261221-avatarproxy1"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261221-avatarproxy1"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261221-guestmode1"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261221-guestmode1"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");

@@ -738,7 +738,25 @@ if(supabaseAuth){
     }else if(event==='SIGNED_OUT'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}}
   });
 }
+let IS_GUEST=false;
+let guestReturnRoute=null;
+const GUEST_PROFILE=Object.freeze({id:"",name:"ゲスト",handle:"",avatar:"",bio:"",link:"",socials:{},superAdmin:false});
+function guestPublicReadAllowed(method,path){
+ if(String(method||"").toUpperCase()!=="GET")return false;
+ const raw=String(path||""),pathname=raw.split("?")[0].replace(/\/$/,"")||"/";
+ const params=new URLSearchParams(raw.includes("?")?raw.slice(raw.indexOf("?")+1):"");
+ if(pathname==="/posts")return !["following","saved"].includes(String(params.get("tab")||""));
+ if(/^\/posts\/[^/]+$/.test(pathname))return true;
+ if(pathname==="/users"||/^\/users\/[^/]+$/.test(pathname))return true;
+ if(pathname==="/trends"||pathname==="/stickers")return true;
+ if(pathname==="/search")return ["posts","users","communities","hashtags","images"].includes(String(params.get("type")||"posts").toLowerCase());
+ return false;
+}
 const R=async(m,p,b)=>{
+  if(IS_GUEST&&!guestPublicReadAllowed(m,p)){
+    showLoginPrompt();
+    throw Object.assign(new Error("この操作にはログインが必要です。ログインまたは新規登録してください。"),{friendly:true,status:401});
+  }
   const request=()=>fetch(API_BASE+p,{method:m,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:b?JSON.stringify(b):undefined});
   if(supabaseAuth){
     try{const {data}=await supabaseAuth.auth.getSession();if(data&&data.session&&data.session.access_token)storeAuthSession(data.session)}catch(error){console.warn('Supabase API token sync failed:',error)}
@@ -751,9 +769,9 @@ const R=async(m,p,b)=>{
     }catch(error){console.warn('Supabase API token refresh failed:',error)}
   }
   if(!response.ok){
-    if(response.status===401&&token&&p!=='/login'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}ME=null;$('#login').hidden=false;showAuthMode('login')}
+    if(response.status===401&&token&&p!=='/login'){token='';try{localStorage.removeItem('kuro-sns-token')}catch(e){}ME=null;if(!IS_GUEST){$('#login').hidden=false;showAuthMode('login')}}
     let message='';try{message=(await response.json()).error}catch(e){}
-    throw Object.assign(new Error(message||response.status),{friendly:!!message});
+    throw Object.assign(new Error(message||response.status),{friendly:!!message,status:response.status});
   }
   return response.status===204?null:response.json();
 };
@@ -953,6 +971,7 @@ const RemoteAPI={
     return {followers:followers.map(decorate),following:following.map(decorate)};
   },
   follow:async(h,on)=>{
+    if(IS_GUEST){showLoginPrompt();throw Object.assign(new Error('フォローするにはログインが必要です'),{friendly:true,status:401})}
     if(!supabaseAuth)throw new Error('Supabaseに接続できません');
     const target=await fetchSupabaseProfile({username:String(h||'').replace(/^@/,'').trim()});
     if(!target)throw new Error('フォロー先のユーザーが見つかりません');
@@ -1381,6 +1400,9 @@ function syncNavigation(n){
   });
 }
 function go(n,force=false){
+  if(IS_GUEST&&(["community","discover","chat","notif","settings","workspace","profile-edit"].includes(n)||(n==="profile"&&!viewHandle))){
+    showLoginPrompt();return false;
+  }
   const startedAt=performance.now(),target=$('#view-'+n);if(!target)return false;
   if(n==='community'){
     const communityView=$('#view-community');
@@ -1406,16 +1428,22 @@ function go(n,force=false){
   }
   if(cur&&cur.id!=='view-'+n&&cur.id!=='view-thread'&&cur.id!=='view-workspace'&&cur.id!=='view-profile-edit')lastView=cur.id.slice(5);
   $('.view').forEach(v=>v.classList.toggle('active',v===target));
-  if($('#compose-fab'))$('#compose-fab').hidden=n!=='home';
+  if($('#compose-fab'))$('#compose-fab').hidden=n!=='home'||IS_GUEST;
   if(n!=='home'&&!$('#compose-modal').hidden)closeComposerModal();
   syncNavigation(n);
   activeNavigationKey=key;
   recordKuroPerf('navigation-dom:'+n,startedAt,{changed:true});
   runNavigationLoad(n,key,force).catch(error=>{console.error('画面の読み込みに失敗しました:',n,error);toast('画面の読み込みに失敗しました。再度お試しください');});
-  badges().catch(error=>console.warn('通知バッジの更新に失敗しました',error));
+  if(!IS_GUEST)badges().catch(error=>console.warn('通知バッジの更新に失敗しました',error));
   return true;
 }
-document.addEventListener('click',e=>{const t=e.target.closest('[data-go]');if(!t)return;if(t.dataset.go==='profile')viewHandle=null;go(t.dataset.go);if(t.dataset.focus)setTimeout(()=>$('#composer').focus(),0)});
+document.addEventListener('click',e=>{
+  const guestLogin=e.target.closest('[data-guest-login],#guest-login-entry');
+  if(guestLogin){e.preventDefault();showLoginPrompt();return}
+  const t=e.target.closest('[data-go]');if(!t)return;
+  if(t.dataset.focus&&IS_GUEST){e.preventDefault();showLoginPrompt();return}
+  if(t.dataset.go==='profile')viewHandle=null;go(t.dataset.go);if(t.dataset.focus)setTimeout(()=>$('#composer').focus(),0)
+ });
 const mobileSearchOpen=$('#mobile-search-open');
 if(mobileSearchOpen)mobileSearchOpen.onclick=()=>openKuroSearch();
 let badgePromise=null,badgeUpdatedAt=0,badgeNotificationCache=[],badgeConversationCache=[],badgeDataReady=false;
@@ -2640,7 +2668,7 @@ $('#tback').onclick=()=>go(lastView);
 $('#rtext').addEventListener('input',e=>{$('#rbtn').disabled=!e.target.value.trim()});
 $('#rbtn').onclick=async()=>{const t=$('#rtext'),text=t.value.trim();if(!text||!tid)return;t.value='';$('#rbtn').disabled=true;const parent=replyParentId||tid;try{await API.createPost({text,parent});replyParentId=null;t.placeholder='返信を投稿';await loadThread()}finally{$('#rbtn').disabled=!t.value.trim()}};
 let savedCollectionFilter='';
-$$('#feedtabs button').forEach((b,i)=>{b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===0));b.tabIndex=i===0?0:-1;b.addEventListener('click',async()=>{$$('#feedtabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});feed.tab=['latest','popular','following','saved'][i];await refreshSavedCollectionControls();await loadFeed()})});
+$$('#feedtabs button').forEach((b,i)=>{b.setAttribute('role','tab');b.setAttribute('aria-selected',String(i===0));b.tabIndex=i===0?0:-1;b.addEventListener('click',async()=>{if(IS_GUEST&&(i===2||i===3)){showLoginPrompt();return}$('#feedtabs button').forEach(x=>{const active=x===b;x.classList.toggle('on',active);x.setAttribute('aria-selected',String(active));x.tabIndex=active?0:-1});feed.tab=['latest','popular','following','saved'][i];await refreshSavedCollectionControls();await loadFeed()})});
 $('#saved-collection-filter').addEventListener('change',()=>{savedCollectionFilter=$('#saved-collection-filter').value;loadFeed()});
 $('#saved-collections-manage').onclick=()=>openSavedCollections();
 const FEED_DENSITY_KEY='kuro-feed-density-v1';let compactFeed=false;
@@ -3501,7 +3529,7 @@ $('#readall').onclick=async()=>{
 let ptab=0;
 function paintMe(){
   $('#navav').replaceChildren(av(ME.name,44,ME.avatar));$('#myav').replaceChildren(av(ME.name,48,ME.avatar));
-  $('#navname').textContent=ME.name;$('#navid').textContent='@'+ME.handle;
+  $('#navname').textContent=IS_GUEST?'ゲスト':ME.name;$('#navid').textContent=IS_GUEST?'閲覧中':'@'+ME.handle;
 }
 
 const PROFILE_EXTERNAL_ACCOUNT_TABLE='account_external_accounts';
@@ -3539,7 +3567,7 @@ $('#esave-top').onclick=saveProfileEdit;
 sub('#eform',saveProfileEdit);
 window.addEventListener('beforeunload',event=>{if(profileEditHasChanges()){event.preventDefault();event.returnValue=''}});
 
-$('#logoutbtn').onclick=async()=>{stopEvents();await API.logout();clearUserScopedRuntimeCaches();userScopedCacheOwnerId='';try{localStorage.removeItem('kuro-sns-mobile-last-user')}catch(_){}ME=null;$('#compose-fab').hidden=true;closeComposerModal();showAuthMode('login');$('#login').hidden=false};
+$('#logoutbtn').onclick=async()=>{stopEvents();await API.logout();clearUserScopedRuntimeCaches();userScopedCacheOwnerId='';try{localStorage.removeItem('kuro-sns-mobile-last-user')}catch(_){}IS_GUEST=true;ME={...GUEST_PROFILE};closeComposerModal();enter()};
 
 /* Mobile-only offline shell cache; the root service worker remains responsible for push notifications. */
 if('serviceWorker' in navigator&&window.location.pathname.startsWith('/mobile/')){
@@ -3562,20 +3590,51 @@ $('#auth-tab-login').onclick=()=>showAuthMode('login');
 $('#auth-tab-signup').onclick=()=>showAuthMode('signup');
 $('#auth-to-signup').onclick=()=>showAuthMode('signup');
 $('#auth-to-login').onclick=()=>showAuthMode('login');
+function syncGuestChrome(){
+  const entry=$('#guest-login-entry');if(entry)entry.hidden=!IS_GUEST;
+  const composePrompt=$('#guest-compose-prompt');if(composePrompt)composePrompt.hidden=!IS_GUEST;
+  const inlineComposer=$('#view-home .composer');if(inlineComposer)inlineComposer.hidden=IS_GUEST;
+  const fab=$('#compose-fab');if(fab)fab.hidden=IS_GUEST||!$('#view-home').classList.contains('active');
+  $$('#feedtabs button').forEach((button,index)=>{if(index===2||index===3){button.setAttribute('aria-disabled',String(IS_GUEST));button.title=IS_GUEST?'ログインすると利用できます':'';}});
+}
+function showLoginPrompt(){
+  if(IS_GUEST&&!guestReturnRoute){
+    const active=document.querySelector('.view.active');
+    guestReturnRoute={view:active?String(active.id||'').replace(/^view-/,''):'home',handle:String(viewHandle||'')};
+  }
+  showAuthMode('login');
+  const message=$('#auth-required-message');if(message)message.hidden=false;
+  const continueButton=$('#auth-continue-guest');if(continueButton)continueButton.hidden=false;
+  $('#login').hidden=false;
+  if(REMOTE&&$('#lhandle'))$('#lhandle').focus();
+}
+function clearLoginPrompt(){
+  const message=$('#auth-required-message');if(message)message.hidden=true;
+  const continueButton=$('#auth-continue-guest');if(continueButton)continueButton.hidden=true;
+}
+function closeLoginPrompt(){
+  if(!IS_GUEST)return;
+  clearLoginPrompt();
+  guestReturnRoute=null;
+  $('#login').hidden=true;
+}
+const guestContinueButton=$('#auth-continue-guest');
+if(guestContinueButton)guestContinueButton.onclick=closeLoginPrompt;
+
 
 sub('#lform',async()=>{
   const identifier=$('#lhandle').value.trim(),password=$('#lpass').value;
   if(!identifier)return toast('ID・メールアドレス・ユーザーネームを入力してください');
   if(!password)return toast('パスワードを入力してください');
-  try{ME=await API.login({identifier,password});enter()}
-  catch(err){console.error(err);toast('ログインに失敗しました: '+err.message)}
+  try{IS_GUEST=false;ME=await API.login({identifier,password});clearLoginPrompt();enter()}
+  catch(err){IS_GUEST=true;ME={...GUEST_PROFILE};syncGuestChrome();showLoginPrompt();console.error(err);toast('ログインに失敗しました: '+err.message)}
 });
 sub('#llocalform',async()=>{
   const identifier=$('#local-lidentifier').value.trim(),password=$('#local-lpass').value;
   if(!identifier)return toast('IDまたは名前を入力してください');
   if(!password||password.length<6)return toast('パスワードは6文字以上で入力してください');
-  try{ME=await API.login({identifier,password});enter()}
-  catch(err){console.error(err);toast('ログインに失敗しました: '+err.message)}
+  try{IS_GUEST=false;ME=await API.login({identifier,password});clearLoginPrompt();enter()}
+  catch(err){IS_GUEST=true;ME={...GUEST_PROFILE};syncGuestChrome();showLoginPrompt();console.error(err);toast('ログインに失敗しました: '+err.message)}
 });
 function generateAutoHandle(){
   const alphabet='abcdefghijklmnopqrstuvwxyz0123456789';
@@ -3600,16 +3659,18 @@ sub('#signupform',async()=>{
   if(!REMOTE)return toast('サーバー接続が確認できないため、現在は新規登録できません');
   const handle=generateAutoHandle();
   try{
+    IS_GUEST=false;
     const result=await API.signup({name,handle,email,password});
     if(result&&result.requiresEmailConfirmation){
+      IS_GUEST=true;ME={...GUEST_PROFILE};syncGuestChrome();
       $('#lhandle').value=email;
       showAuthMode('login');
       toast('確認メールを送信しました。自動生成IDは @'+handle+' です。メール内のリンクから認証してください');
       return;
     }
-    ME=result;enter();
+    ME=result;clearLoginPrompt();enter();
     toast('登録しました。自動生成IDは @'+handle+' です');
-  }catch(err){console.error(err);toast('新規登録に失敗しました: '+err.message)}
+  }catch(err){IS_GUEST=true;ME={...GUEST_PROFILE};syncGuestChrome();showLoginPrompt();console.error(err);toast('新規登録に失敗しました: '+err.message)}
 });
 async function startOAuth(provider){
   if(!REMOTE||!supabaseAuth)return toast('Supabase認証の準備ができていません。設定と通信状態を確認してください');
@@ -3639,24 +3700,31 @@ function clearUserScopedRuntimeCaches(){
   window.dispatchEvent(new Event('kuro-sns-account-cache-clear'));
 }
 function enter(){
-  const nextOwner=String(ME&&ME.id||'');
+  const nextOwner=IS_GUEST?"":String(ME&&ME.id||'');
   if(userScopedCacheOwnerId&&nextOwner&&userScopedCacheOwnerId!==nextOwner)clearUserScopedRuntimeCaches();
   userScopedCacheOwnerId=nextOwner;
-  eventsManuallyStopped=false;
+  eventsManuallyStopped=IS_GUEST;
   eventsRetryDelay=1000;
-  saveMobileProfileSnapshot();
+  if(!IS_GUEST)saveMobileProfileSnapshot();
+  clearLoginPrompt();
   $('#login').hidden=true;
-  $('#compose-fab').hidden=false;
+  $('#compose-fab').hidden=IS_GUEST;
+  if(IS_GUEST){feed.tab='latest';savedCollectionFilter='';}
   paintMe();
+  syncGuestChrome();
+  const pendingGuestReturn=guestReturnRoute;
+  guestReturnRoute=null;
   go('home');
+  syncGuestChrome();
+  if(pendingGuestReturn&&pendingGuestReturn.view&&pendingGuestReturn.view!=='home'){
+    if(pendingGuestReturn.view==='profile'&&pendingGuestReturn.handle)viewHandle=pendingGuestReturn.handle;
+    go(pendingGuestReturn.view);
+  }
   void window.KuroSNSFeatures.load('home').then(()=>{
-    upd();
+    if(!IS_GUEST){upd();startEvents();startLiveSync();}
     window.dispatchEvent(new Event('kuro-sns-ready'));
-    startEvents();
-    startLiveSync();
   }).catch(error=>console.error('KURO SNS home feature load failed:',error));
-  void window.KuroSNSFeatures.restorePendingCall();
-  void refreshKuroPushStatus();
+  if(!IS_GUEST){void window.KuroSNSFeatures.restorePendingCall();void refreshKuroPushStatus();}
 }
 let themeMode='s';
 try{const savedTheme=localStorage.getItem('kuro-theme');if(['l','d','s'].includes(savedTheme))themeMode=savedTheme}catch(e){}
@@ -3707,18 +3775,21 @@ document.addEventListener('keydown',e=>{
   }
   const authError=new URLSearchParams(window.location.search).get('error_description')||new URLSearchParams(window.location.hash.replace(/^#/,'')).get('error_description');
   if(authError)toast('認証に失敗しました: '+authError);
+  let authRejected=false;
   try{ME=await API.me();if(ME)saveMobileProfileSnapshot()}
-  catch(error){ME=restoreMobileProfileSnapshot();if(!ME)throw error;console.warn('KURO SNS is using the saved mobile profile while offline:',error)}
-  if(!ME)ME=restoreMobileProfileSnapshot();
+  catch(error){
+    if(Number(error&&error.status)===401){ME=null;authRejected=true}
+    else{ME=restoreMobileProfileSnapshot();if(!ME)throw error;console.warn('KURO SNS is using the saved mobile profile while offline:',error)}
+  }
+  if(!ME&&!authRejected)ME=restoreMobileProfileSnapshot();
   if(ME){
+    IS_GUEST=false;
     enter();
     const pendingExternalVerification=new URLSearchParams(window.location.search).get('external-account-verify');
     if(pendingExternalVerification&&/^[0-9a-f-]{36}$/i.test(pendingExternalVerification)){
       setTimeout(()=>$('#editbtn').click(),0);
     }
   }else{
-    $('#login').hidden=false;
-    if(REMOTE_API_ENABLED)$('#lhandle').focus();
-    else if(LOCAL_DEMO_MODE_ALLOWED)$('#local-lidentifier').focus();
+    IS_GUEST=true;ME={...GUEST_PROFILE};enter();
   }
 })();

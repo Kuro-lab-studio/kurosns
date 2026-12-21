@@ -13,6 +13,7 @@ function observeKuroPagination(button,root,edge,load){
 }
 
 export function openComposerModal(){
+  if(IS_GUEST){showLoginPrompt();return}
   if(!ME||!composeModal||!composeModal.hidden||!$('#view-home').classList.contains('active'))return;
   composeReturnFocus=document.activeElement;
   composeModalBody.appendChild(composerElement);

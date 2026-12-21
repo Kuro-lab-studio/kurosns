@@ -3711,7 +3711,7 @@ function enter(){
     if(!IS_GUEST){upd();startEvents();startLiveSync();}
     window.dispatchEvent(new Event('kuro-sns-ready'));
   }).catch(error=>console.error('KURO SNS home feature load failed:',error));
-  if(!IS_GUEST){void window.KuroSNSFeatures.restorePendingCall();void refreshKuroPushStatus();}}
+  if(!IS_GUEST){void window.KuroSNSFeatures.restorePendingCall();void refreshKuroPushStatus();}
 }
 let themeMode='s';
 try{const savedTheme=localStorage.getItem('kuro-theme');if(['l','d','s'].includes(savedTheme))themeMode=savedTheme}catch(e){}

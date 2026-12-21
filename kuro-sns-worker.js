@@ -4395,9 +4395,10 @@ export default {async fetch(request,env,ctx){
    try{return cors(json({publicKey:pushGetVapidConfig(env).publicKey}),request,env)}
    catch(error){return cors(json({error:String(error?.message||"Push is not configured")},Number(error?.status)||503),request,env)}
   }
-  const publicRead=isGuestPublicReadRequest(request);
+  const hasAuthorization=!!String(request.headers.get("authorization")||"").trim();
+  const publicRead=!hasAuthorization&&!!env.SUPABASE_ANON_KEY&&isGuestPublicReadRequest(request);
   const user=publicRead
-   ?{id:"",_accessToken:String(env.SUPABASE_ANON_KEY||""),email:"",name:"ゲスト",handle:"",avatar:""}
+   ?{id:"",_accessToken:String(env.SUPABASE_ANON_KEY),email:"",name:"ゲスト",handle:"",avatar:""}
    :await auth(request,env);
   const realtime=url.pathname.match(/^\/api\/realtime\/(user|dm|group|channel):([A-Za-z0-9_-]+)$/);
   if(realtime){

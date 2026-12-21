@@ -2856,40 +2856,354 @@ async function runSearch(){
 async function openForwardDialog(message,source){
   if(!message)return;
   try{
-    const conversations=await API.convs(),communityResponse=await API.communities();
-    const communities=Array.isArray(communityResponse)?communityResponse:(communityResponse&&communityResponse.items||[]);
-    const targets=[];
-    (Array.isArray(conversations)?conversations:[]).forEach(conversation=>{
-      if(conversation&&conversation.id)targets.push({value:'chat:'+conversation.id,label:'トーク · '+(conversation.name||'チャット')});
+    const [conversationResult,communityResult]=await Promise.allSettled([API.convs(),API.communities()]);
+    if(conversationResult.status==='rejected'&&communityResult.status==='rejected')throw conversationResult.reason||communityResult.reason;
+    const conversations=conversationResult.status==='fulfilled'&&Array.isArray(conversationResult.value)?conversationResult.value:[];
+    const communityResponse=communityResult.status==='fulfilled'?communityResult.value:[];
+    const communities=Array.isArray(communityResponse)?communityResponse:(communityResponse&&Array.isArray(communityResponse.items)?communityResponse.items:[]);
+    const recentStorageKey='kuro-sns-forward-recents-v1';
+    const readRecents=()=>{
+      try{const value=JSON.parse(localStorage.getItem(recentStorageKey)||'[]');return Array.isArray(value)?value.filter(item=>typeof item==='string').slice(0,20):[]}
+      catch(_){return []}
+    };
+    const state={
+      recentKeys:readRecents(),
+      conversations,
+      communities,
+      channels:new Map(),
+      expanded:new Set(),
+      selected:new Map(),
+      filter:'all',
+      query:'',
+      visibleCount:10,
+      stage:'select',
+      results:new Map(),
+      busy:false
+    };
+    const chatTargets=conversations.filter(item=>item&&item.id).map((item,index)=>{
+      const group=!!item.group;
+      const name=String(item.name||item.displayName||item.title||(group?'グループチャット':'チャット'));
+      return {key:'chat:'+String(item.id),type:'chat',id:String(item.id),name,detail:group?'グループチャット':'個人チャット',group,order:index};
     });
-    for(const community of communities){
-      let channels=[];try{channels=await API.channels(community.id)}catch(error){console.warn('転送先チャンネルの取得に失敗',error);continue}
-      (channels||[]).forEach(channel=>targets.push({value:'channel:'+channel.id,label:'コミュニティ · '+community.name+' / #'+channel.name}));
-    }
-    if(!targets.length)return toast('転送できるチャット・チャンネルがありません');
-    dlg('メッセージを転送',(box,close)=>{
-      const select=h('select','tool-field');
-      targets.forEach(target=>{const option=h('option');option.value=target.value;option.textContent=target.label;select.appendChild(option)});
-      const preview=h('div','community-settings-note');
-      preview.textContent=String(message.text||message.event?.title||message.poll?.question||'メディア').slice(0,240);
-      const send=bx('転送する','',async()=>{
-        await runDialogAction(send,'転送中…',async()=>{
-          const media=Array.isArray(message.media)?message.media:(message.img?[{url:message.img,type:'image'}]:[]);
-          const text=String(message.text||message.event?.title||message.poll?.question||'');
-          const payload={text,media,forwardedFrom:{name:message.name||'メンバー',messageId:String(message.id||''),source:source||'message'}};
-          const [kind,idValue]=String(select.value||'').split(':');
-          if(kind==='chat')await API.sendMessage(idValue,payload);
-          else if(kind==='channel')await API.sendChMessage(idValue,payload);
-          close();
-          if(kind==='chat'&&conv&&String(conv.id)===String(idValue))await loadMsgs();
-          if(kind==='channel'&&String(C.chid)===String(idValue))await loadChMsgs();
-          toast('メッセージを転送しました');
-        });
+    const communityTargets=communities.filter(item=>item&&item.id).map((item,index)=>{
+      const name=String(item.name||'コミュニティ');
+      return {key:'community:'+String(item.id),type:'community',id:String(item.id),name,detail:'コミュニティ',order:index,iconImage:item.iconImage||item.avatar||''};
+    });
+    const allTargets=chatTargets.concat(communityTargets);
+    const recentRank=()=>new Map(state.recentKeys.map((key,index)=>[key,index]));
+    const sortTargets=items=>{
+      const rank=recentRank();
+      return items.slice().sort((a,b)=>{
+        const ar=rank.has(a.key)?rank.get(a.key):1000+a.order;
+        const br=rank.has(b.key)?rank.get(b.key):1000+b.order;
+        return ar-br;
       });
-      box.append(fld('転送先',select),h('small','hint','本文と添付メディアを転送します。元の送信者名を表示します。'),preview,row(bx('キャンセル','ghost',close),send));
-    },true);
-  }catch(error){toast(error.message||'転送先を読み込めませんでした')}
+    };
+    const recordRecent=target=>{
+      const key=target.type==='channel'?'community:'+String(target.communityId):target.key;
+      state.recentKeys=[key,...state.recentKeys.filter(item=>item!==key)].slice(0,20);
+      try{localStorage.setItem(recentStorageKey,JSON.stringify(state.recentKeys))}catch(_){}
+    };
+    dlg('メッセージを転送',(box,close)=>{
+      box.style.width='min(680px,94vw)';
+      box.style.maxHeight='min(86dvh,820px)';
+      box.style.overflowY='auto';
+      const panel=h('div','forward-dialog');
+      const selectionScreen=h('div','forward-selection-screen');
+      const searchInput=h('input','tool-field');
+      searchInput.type='search';
+      searchInput.placeholder='ユーザー・グループ・コミュニティを検索';
+      searchInput.setAttribute('aria-label','転送先を検索');
+      searchInput.style.width='100%';
+      searchInput.style.boxSizing='border-box';
+      const searchLabel=h('div','hint','最近の転送先を最大10件表示します。コミュニティを開くとチャンネルを読み込みます。');
+      const filterBar=h('div','forward-filter-bar');
+      filterBar.style.display='flex';filterBar.style.gap='6px';filterBar.style.flexWrap='wrap';filterBar.style.margin='10px 0';
+      const listTitle=h('div','forward-list-title','最近の転送先');
+      listTitle.style.fontWeight='700';listTitle.style.margin='10px 0 6px';
+      const list=h('div','forward-target-list');
+      list.style.display='flex';list.style.flexDirection='column';list.style.gap='6px';
+      const moreButton=bx('さらに表示','ghost',()=>{
+        state.visibleCount+=20;
+        renderList();
+      });
+      moreButton.style.width='100%';
+      const selectedBar=h('div','forward-selected-bar');
+      selectedBar.style.marginTop='12px';
+      const selectionFooter=h('div','forward-selection-footer');
+      const confirmScreen=h('div','forward-confirm-screen');
+      const confirmIntro=h('p','hint','次の転送先に同じメッセージを送信します。送信先を確認してください。');
+      const confirmList=h('div','forward-confirm-list');
+      const preview=h('div','community-settings-note');
+      preview.textContent=String(message.text||message.event&&message.event.title||message.poll&&message.poll.question||(message.sticker?'スタンプ':'メディア')).slice(0,240);
+      const resultScreen=h('div','forward-result-screen');
+      const resultSummary=h('div','forward-result-summary');
+      const resultList=h('div','forward-result-list');
+      const resultActions=h('div','forward-result-actions');
+      confirmScreen.hidden=true;resultScreen.hidden=true;
+      selectionScreen.append(searchInput,searchLabel,filterBar,listTitle,list,moreButton,selectedBar,selectionFooter);
+      confirmScreen.append(confirmIntro,confirmList,fld('転送内容',preview));
+      resultScreen.append(resultSummary,resultList,resultActions);
+      panel.append(selectionScreen,confirmScreen,resultScreen);
+      box.appendChild(panel);
+      const filterButtons=new Map();
+      [['all','すべて'],['chats','個人・グループ'],['communities','コミュニティ']].forEach(([value,label])=>{
+        const button=bx(label,state.filter===value?'':'ghost',()=>{
+          state.filter=value;state.visibleCount=10;renderList();
+        });
+        button.type='button';button.dataset.filter=value;
+        filterBar.appendChild(button);filterButtons.set(value,button);
+      });
+      function makeTargetRow(target){
+        const rowElement=h('label','forward-target-row');
+        rowElement.style.display='flex';rowElement.style.alignItems='center';rowElement.style.gap='10px';
+        rowElement.style.padding='9px 10px';rowElement.style.border='1px solid var(--line)';rowElement.style.borderRadius='12px';
+        rowElement.style.cursor='pointer';
+        const check=h('input');check.type='checkbox';check.checked=state.selected.has(target.key);
+        check.dataset.forwardKey=target.key;check.setAttribute('aria-label',target.name+'を転送先に選択');
+        check.onchange=()=>{
+          if(check.checked)state.selected.set(target.key,target);
+          else state.selected.delete(target.key);
+          renderSelected();
+        };
+        const avatar=h('span','forward-target-avatar',target.group?'👥':'👤');
+        avatar.style.width='38px';avatar.style.height='38px';avatar.style.flex='0 0 38px';
+        avatar.style.display='grid';avatar.style.placeItems='center';avatar.style.borderRadius=target.group?'11px':'50%';
+        avatar.style.background='var(--surface-2,rgba(127,127,127,.14))';
+        const copy=h('span','forward-target-copy');
+        copy.style.display='flex';copy.style.flexDirection='column';copy.style.minWidth='0';copy.style.flex='1';
+        const name=h('strong',null,target.name);
+        const detail=h('small','hint',target.detail);
+        copy.append(name,detail);rowElement.append(check,avatar,copy);
+        return rowElement;
+      }
+      function makeCommunityRow(target){
+        const wrapper=h('div','forward-community-entry');
+        const trigger=h('button','forward-community-expand');
+        trigger.type='button';trigger.style.display='flex';trigger.style.alignItems='center';trigger.style.gap='10px';
+        trigger.style.width='100%';trigger.style.padding='9px 10px';trigger.style.border='1px solid var(--line)';
+        trigger.style.borderRadius='12px';trigger.style.background='transparent';trigger.style.color='inherit';trigger.style.textAlign='left';
+        const avatar=h('span','forward-community-avatar','◈');
+        avatar.style.width='38px';avatar.style.height='38px';avatar.style.flex='0 0 38px';avatar.style.display='grid';
+        avatar.style.placeItems='center';avatar.style.borderRadius='11px';avatar.style.background='var(--surface-2,rgba(127,127,127,.14))';
+        const copy=h('span','forward-target-copy');
+        copy.style.display='flex';copy.style.flexDirection='column';copy.style.minWidth='0';copy.style.flex='1';
+        copy.append(h('strong',null,target.name),h('small','hint','コミュニティ · チャンネルを選択'));
+        const arrow=h('span','forward-community-arrow',state.expanded.has(target.id)?'⌄':'›');
+        trigger.append(avatar,copy,arrow);
+        trigger.setAttribute('aria-expanded',String(state.expanded.has(target.id)));
+        trigger.onclick=async()=>{
+          if(state.expanded.has(target.id)){state.expanded.delete(target.id);renderList();return}
+          state.expanded.add(target.id);
+          const cached=state.channels.get(target.id);
+          if(!cached){
+            state.channels.set(target.id,{loading:true,items:[],error:''});renderList();
+            try{
+              const response=await API.channels(target.id);
+              const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+              state.channels.set(target.id,{loading:false,items,error:''});
+            }catch(error){
+              state.channels.set(target.id,{loading:false,items:[],error:error&&error.message||'チャンネルを読み込めませんでした'});
+            }
+          }
+          renderList();
+        };
+        wrapper.appendChild(trigger);
+        if(state.expanded.has(target.id)){
+          const channelState=state.channels.get(target.id);
+          const channelList=h('div','forward-channel-list');
+          channelList.style.display='flex';channelList.style.flexDirection='column';channelList.style.gap='5px';
+          channelList.style.padding='7px 0 3px 18px';
+          if(!channelState||channelState.loading){
+            channelList.appendChild(h('div','hint','チャンネルを読み込み中…'));
+          }else if(channelState.error){
+            const error=h('div','hint',channelState.error);
+            const retry=bx('再読み込み','ghost',()=>{
+              state.channels.delete(target.id);
+              trigger.click();
+            });
+            channelList.append(error,retry);
+          }else{
+            const query=state.query.trim().toLocaleLowerCase();
+            const channels=channelState.items.filter(channel=>{
+              if(!channel||!channel.id)return false;
+              const label=String(channel.name||'チャンネル');
+              return !query||label.toLocaleLowerCase().includes(query)||('#'+label).toLocaleLowerCase().includes(query);
+            });
+            if(!channels.length)channelList.appendChild(h('div','hint','該当するチャンネルがありません'));
+            channels.slice(0,state.query?state.visibleCount:20).forEach(channel=>{
+              const channelName=String(channel.name||'チャンネル');
+              const channelTarget={
+                key:'channel:'+String(channel.id),type:'channel',id:String(channel.id),
+                name:target.name+' / #'+channelName,detail:'コミュニティ · #'+channelName,
+                communityId:target.id,communityName:target.name,order:0
+              };
+              channelList.appendChild(makeTargetRow(channelTarget));
+            });
+            if(channels.length>(state.query?state.visibleCount:20)){
+              const channelMore=bx('チャンネルをさらに表示','ghost',()=>{
+                state.visibleCount+=20;renderList();
+              });
+              channelList.appendChild(channelMore);
+            }
+          }
+          wrapper.appendChild(channelList);
+        }
+        return wrapper;
+      }
+      function renderSelected(){
+        selectedBar.innerHTML='';
+        const selected=Array.from(state.selected.values());
+        const heading=h('div','forward-selected-heading',selected.length?'選択中：'+selected.length+'件':'転送先が選択されていません');
+        heading.style.fontWeight='700';heading.style.marginBottom='6px';
+        selectedBar.appendChild(heading);
+        if(selected.length){
+          const chips=h('div','forward-selected-chips');
+          chips.style.display='flex';chips.style.flexWrap='wrap';chips.style.gap='6px';
+          selected.forEach(target=>{
+            const chip=h('button','forward-selected-chip',target.name+' ×');
+            chip.type='button';chip.style.border='1px solid var(--line)';chip.style.borderRadius='999px';
+            chip.style.padding='5px 9px';chip.style.background='transparent';chip.style.color='inherit';
+            chip.onclick=()=>{state.selected.delete(target.key);renderList();renderSelected()};
+            chips.appendChild(chip);
+          });
+          selectedBar.appendChild(chips);
+        }
+        selectionFooter.innerHTML='';
+        const actions=row(bx('キャンセル','ghost',close),bx('選択した相手へ','',()=>{
+          if(!state.selected.size)return;
+          renderConfirm();state.stage='confirm';showStage();
+        }));
+        const nextButton=actions.lastElementChild;
+        if(nextButton)nextButton.disabled=!state.selected.size;
+        selectionFooter.appendChild(actions);
+      }
+      function renderList(){
+        list.innerHTML='';
+        for(const [value,button] of filterButtons){
+          const active=state.filter===value;
+          button.className=active?'':'ghost';
+          button.setAttribute('aria-pressed',String(active));
+        }
+        const query=state.query.trim().toLocaleLowerCase();
+        const candidates=sortTargets(allTargets.filter(target=>{
+          if(state.filter==='chats'&&target.type!=='chat')return false;
+          if(state.filter==='communities'&&target.type!=='community')return false;
+          if(!query)return true;
+          return (target.name+' '+target.detail).toLocaleLowerCase().includes(query);
+        }));
+        const limit=query?state.visibleCount:10;
+        const visible=candidates.slice(0,limit);
+        listTitle.textContent=query?'検索結果':(state.filter==='all'?'最近の転送先':state.filter==='chats'?'トーク':'コミュニティ');
+        if(!visible.length)list.appendChild(h('div','hint','該当する転送先がありません'));
+        visible.forEach(target=>{
+          if(target.type==='chat')list.appendChild(makeTargetRow(target));
+          else list.appendChild(makeCommunityRow(target));
+        });
+        moreButton.hidden=candidates.length<=limit;
+        moreButton.textContent='さらに20件表示（残り'+(candidates.length-limit)+'件）';
+        renderSelected();
+      }
+      function renderConfirm(){
+        confirmList.innerHTML='';
+        Array.from(state.selected.values()).forEach(target=>{
+          const item=h('div','forward-confirm-row');
+          item.style.display='flex';item.style.alignItems='center';item.style.justifyContent='space-between';
+          item.style.gap='8px';item.style.padding='8px 0';item.style.borderBottom='1px solid var(--line)';
+          item.appendChild(h('span',null,target.name));
+          const remove=bx('削除','ghost',()=>{
+            state.selected.delete(target.key);renderConfirm();renderSelected();
+            if(!state.selected.size){state.stage='select';showStage()}
+          });
+          item.appendChild(remove);confirmList.appendChild(item);
+        });
+      }
+      function showStage(){
+        selectionScreen.hidden=state.stage!=='select';
+        confirmScreen.hidden=state.stage!=='confirm';
+        resultScreen.hidden=state.stage!=='results';
+      }
+      function renderResults(){
+        resultSummary.textContent=state.results.size+'件中 '+Array.from(state.results.values()).filter(item=>item.ok).length+'件成功 · '+Array.from(state.results.values()).filter(item=>!item.ok).length+'件失敗';
+        resultList.innerHTML='';
+        Array.from(state.results.values()).forEach(item=>{
+          const rowElement=h('div','forward-result-row');
+          rowElement.style.display='flex';rowElement.style.justifyContent='space-between';rowElement.style.gap='8px';rowElement.style.padding='8px 0';
+          rowElement.append(h('span',null,item.target.name),h('small',item.ok?'hint':'error',item.ok?'送信済み':(item.error||'送信に失敗しました')));
+          resultList.appendChild(rowElement);
+        });
+        resultActions.innerHTML='';
+        const failed=Array.from(state.results.values()).filter(item=>!item.ok);
+        const retry=bx('失敗した相手だけ再試行','',()=>runBatch(failed.map(item=>item.target)));
+        retry.disabled=state.busy||!failed.length;
+        const done=bx('閉じる','ghost',close);done.disabled=state.busy;
+        const actionRow=row(retry,done);
+        resultActions.appendChild(actionRow);
+        if(state.busy)resultSummary.textContent='転送中… '+resultSummary.textContent;
+      }
+      async function refreshOpenDestinations(successfulTargets){
+        const targetKeys=new Set(successfulTargets.map(target=>target.key));
+        try{
+          if(conv&&targetKeys.has('chat:'+String(conv.id))&&typeof loadMsgs==='function')await loadMsgs();
+        }catch(error){console.warn('転送後のトーク表示更新に失敗しました',error)}
+        try{
+          if(C&&C.chid&&targetKeys.has('channel:'+String(C.chid))&&typeof loadChMsgs==='function')await loadChMsgs();
+        }catch(error){console.warn('転送後のコミュニティ表示更新に失敗しました',error)}
+      }
+      async function runBatch(targets){
+        const jobs=targets.filter(target=>target&&!Array.from([]).includes(target));
+        if(!jobs.length||state.busy)return;
+        state.busy=true;state.stage='results';renderResults();showStage();
+        const media=Array.isArray(message.media)?message.media:(message.img?[{url:message.img,type:'image'}]:[]);
+        const text=String(message.text||message.event&&message.event.title||message.poll&&message.poll.question||'');
+        const payload={
+          text,media,
+          forwardedFrom:{name:message.name||'メンバー',messageId:String(message.id||''),source:source||'message'}
+        };
+        let cursor=0;
+        const successful=[];
+        const worker=async()=>{
+          while(cursor<jobs.length){
+            const target=jobs[cursor++];
+            try{
+              if(target.type==='chat')await API.sendMessage(target.id,payload);
+              else if(target.type==='channel')await API.sendChMessage(target.id,payload);
+              else throw new Error('転送先の種類が正しくありません');
+              state.results.set(target.key,{target,ok:true,error:''});
+              successful.push(target);recordRecent(target);
+            }catch(error){
+              state.results.set(target.key,{target,ok:false,error:String(error&&error.message||'送信に失敗しました')});
+            }
+          }
+        };
+        try{
+          await Promise.all(Array.from({length:Math.min(4,jobs.length)},()=>worker()));
+          if(successful.length)await refreshOpenDestinations(successful);
+        }finally{
+          state.busy=false;renderResults();showStage();
+        }
+      }
+      searchInput.addEventListener('input',()=>{
+        state.query=searchInput.value||'';state.visibleCount=20;renderList();
+      });
+      renderList();showStage();
+      // footer actions are rendered inside each stage so their disabled states stay in sync.
+      const backButton=bx('戻る','ghost',()=>{state.stage='select';showStage();renderSelected()});
+      const sendButton=bx('転送する','',()=>runBatch(Array.from(state.selected.values())));
+      const cancelButton=bx('キャンセル','ghost',close);
+      const confirmActions=row(cancelButton,backButton,sendButton);
+      confirmScreen.appendChild(confirmActions);
+      if(conversationResult.status==='rejected'||communityResult.status==='rejected'){
+        const warning=h('small','hint','一部の転送先一覧を読み込めませんでした。');
+        panel.insertBefore(warning,selectionScreen);
+      }
+    },false,true);
+  }catch(error){
+    console.error('転送先の読み込みに失敗しました',error);
+    toast(error&&error.message||'転送先を読み込めませんでした');
+  }
 }
+
 const pendingCommunitySends=new Map();
 /* KURO SNS lazy feature: community.updateCommunityMessageCache */
 /* KURO SNS lazy feature: community.renderCommunityMessageUpdate */

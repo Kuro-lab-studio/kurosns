@@ -1113,6 +1113,37 @@ async function blocked(env,a,b){
  if(!a||!b||a===b)return false;
  return !!await first(stmt(env.DB_SOCIAL,"SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?) LIMIT 1",a,b,b,a));
 }
+const directConversationPairSchemaReadyDbs=new WeakSet();
+async function ensureDirectConversationPairSchema(db){
+ if(!db||typeof db.prepare!=="function")throw new Error("DM database is unavailable");
+ if(directConversationPairSchemaReadyDbs.has(db))return;
+ await run(stmt(db,"CREATE TABLE IF NOT EXISTS direct_conversation_pairs(pair_key TEXT PRIMARY KEY,conversation_id TEXT NOT NULL UNIQUE,created_at INTEGER NOT NULL)"));
+ await run(stmt(db,"INSERT OR IGNORE INTO direct_conversation_pairs(pair_key,conversation_id,created_at) SELECT p1.user_id||':'||p2.user_id,c.id,c.created_at FROM direct_conversations c JOIN direct_participants p1 ON p1.conversation_id=c.id JOIN direct_participants p2 ON p2.conversation_id=c.id AND p1.user_id<p2.user_id WHERE c.kind='direct' AND (SELECT COUNT(*) FROM direct_participants pc WHERE pc.conversation_id=c.id)=2 ORDER BY c.updated_at DESC,c.created_at DESC,c.id DESC"));
+ directConversationPairSchemaReadyDbs.add(db);
+}
+async function ensureDirectConversation(env,userA,userB,createdAt=now()){
+ const a=String(userA||""),b=String(userB||"");
+ if(!a||!b||a===b)throw Object.assign(new Error("DMの参加者を確認できません"),{status:400});
+ const db=env.DB_DM;
+ await ensureDirectConversationPairSchema(db);
+ const pairKey=[a,b].sort().join(":");
+ let pair=await first(stmt(db,"SELECT conversation_id FROM direct_conversation_pairs WHERE pair_key=?",pairKey));
+ let created=false;
+ if(!pair){
+  const candidateId=id();
+  await run(stmt(db,"INSERT OR IGNORE INTO direct_conversation_pairs(pair_key,conversation_id,created_at) VALUES(?,?,?)",pairKey,candidateId,createdAt));
+  pair=await first(stmt(db,"SELECT conversation_id FROM direct_conversation_pairs WHERE pair_key=?",pairKey));
+  created=String(pair?.conversation_id||"")===candidateId;
+ }
+ const conversationId=String(pair?.conversation_id||"");
+ if(!conversationId)throw new Error("DMの会話IDを確保できませんでした");
+ const existing=await first(stmt(db,"SELECT id FROM direct_conversations WHERE id=?",conversationId));
+ if(!existing){
+  await run(stmt(db,"INSERT OR IGNORE INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",conversationId,"direct",null,a,createdAt,createdAt,"{}"));
+ }
+ await run(stmt(db,"INSERT OR IGNORE INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?),(?,?,?)",conversationId,a,createdAt,conversationId,b,createdAt));
+ return{id:conversationId,created};
+}
 const DEFAULT_NOTIFICATION_PREFS=Object.freeze({follow:true,mention:true,reply:true,like:true,quote:true,dm:true,community:true});
 const DEFAULT_COMMUNITY_NOTIFICATION_SETTINGS=Object.freeze({notificationMode:"mentions",channelNotifications:{},desktopNotifications:false});
 function cleanNotificationSettings(preferences,mutedWords){
@@ -2452,8 +2483,8 @@ async function route(request,env,u,ctx){
      conversationId=String(existing?.id||"");
     }
     if(!conversationId){
-     conversationId=id();
-     await run(stmt(env.DB_DM,"INSERT INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",conversationId,"direct",null,u.id,now(),now(),"{}"));
+     const ensured=await ensureDirectConversation(env,u.id,target,now());
+     conversationId=ensured.id;
     }
 
     stage="participants";
@@ -2593,17 +2624,15 @@ async function route(request,env,u,ctx){
  }
  if(p==="/conversations"&&m==="POST"){
   const b=await body(request),other=await resolveUserId(env,b.userId||b.handle||"",u._accessToken);
-  if(!other)return bad("相手ユーザーが見つかりません");
-  if(other===u.id)return bad("自分自身とのDMは作成できません");
+  if(!other)return bad("相手ユーザーが見つかりません",404);
+  if(other===u.id)return bad("自分自身とのDMは作成できません",400);
+  if(!env.DB_SOCIAL)return bad("ブロック情報データベースに接続できません",503);
+  if(await blocked(env,u.id,other))return bad("ブロック関係があるためDMを開始できません",403);
   const otherProfileRow=await getSupabaseProfile(env,u._accessToken,other);
   if(!otherProfileRow)return bad("相手ユーザーのプロフィールが見つかりません",404);
-  const otherProfile=profileFromRow(otherProfileRow);
-  const existing=await first(stmt(env.DB_DM,"SELECT c.id FROM direct_conversations c JOIN direct_participants me ON me.conversation_id=c.id JOIN direct_participants peer ON peer.conversation_id=c.id WHERE me.user_id=? AND peer.user_id=? AND c.kind='direct' ORDER BY c.updated_at DESC,c.created_at DESC LIMIT 1",u.id,other));
-  if(existing)return json({id:existing.id,name:otherProfile.name,handle:otherProfile.handle,avatar:otherProfile.avatar,group:false,existing:true},200);
-  const cid=id(),ts=now();
-  await run(stmt(env.DB_DM,"INSERT INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",cid,"direct",null,u.id,ts,ts,"{}"));
-  await run(stmt(env.DB_DM,"INSERT INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?),(?,?,?)",cid,u.id,ts,cid,other,ts));
-  return json({id:cid,name:otherProfile.name,handle:otherProfile.handle,avatar:otherProfile.avatar,group:false},201);
+  const otherProfile=profileFromRow(otherProfileRow),ts=now();
+  const conversation=await ensureDirectConversation(env,u.id,other,ts);
+  return json({id:conversation.id,name:otherProfile.name,handle:otherProfile.handle,avatar:otherProfile.avatar,group:false,...(conversation.created?{}:{existing:true})},conversation.created?201:200);
  }
   x=p.match(/^\/conversations\/([^/]+)\/search$/);
   if(x&&m==="GET"){
@@ -2767,13 +2796,18 @@ async function route(request,env,u,ctx){
   if(!messageText&&!media.length&&!sticker&&!profileShare)return bad("文章、メディア、スタンプ、またはプロフィールを追加してください",400);
   const direct=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id));
   if(direct){
+   if(!env.DB_SOCIAL)return bad("ブロック情報データベースに接続できません",503);
+   
+   for(const recipient of recipients){
+    if(await blocked(env,u.id,String(recipient.user_id||"")))return bad("ブロック関係があるためメッセージを送信できません",403);
+   }
    const existing=await first(stmt(env.DB_DM,"SELECT id,sender_id,body,media_json,payload,created_at FROM direct_messages WHERE id=? AND conversation_id=?",mid,x[1]));
    if(existing){
     if(String(existing.sender_id)!==String(u.id))return bad("メッセージIDが既に使用されています",409);
     let prior={},priorMedia=[];
     try{prior=JSON.parse(existing.payload||"{}")}catch{}
     try{priorMedia=JSON.parse(existing.media_json||"[]")}catch{}
-    const recipients=await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",x[1],u.id));
+    
     const message={id:existing.id,text:existing.body||"",img:mediaUrl(priorMedia[0])||"",media:priorMedia,ts:existing.created_at,...realtimeSenderFields(u),replyTo:prior.replyTo||null,storyReply:prior.storyReply||null,forwardedFrom:prior.forwardedFrom||null,sticker:normalizeStoredSticker(prior.sticker),profileShare:prior.profileShare||null};
     await broadcastToRecipients(env,recipients.map(row=>String(row.user_id)),{type:"message",eventId:"chat:"+x[1]+":"+mid+":message",conversationId:x[1],group:false,message});
     return json({id:existing.id,mine:true,name:u.name,text:existing.body||"",img:mediaUrl(priorMedia[0])||"",media:priorMedia,ts:existing.created_at,replyTo:prior.replyTo||null,storyReply:prior.storyReply||null,forwardedFrom:prior.forwardedFrom||null,sticker:normalizeStoredSticker(prior.sticker),profileShare:prior.profileShare||null});
@@ -3133,13 +3167,9 @@ async function route(request,env,u,ctx){
     inviteId=id();
     const ts=now(),inserted=await first(stmt(env.DB_COMMUNITY,"INSERT INTO community_member_invites(id,community_id,inviter_id,invitee_id,status,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(community_id,invitee_id) WHERE status='pending' DO NOTHING RETURNING id",inviteId,communityId,u.id,target,"pending",ts));
     if(!inserted){alreadyInvited.push(target);continue}
-    const conversation=await first(stmt(env.DB_DM,"SELECT c.id FROM direct_conversations c JOIN direct_participants me ON me.conversation_id=c.id JOIN direct_participants peer ON peer.conversation_id=c.id WHERE me.user_id=? AND peer.user_id=? AND c.kind='direct' ORDER BY c.updated_at DESC,c.created_at DESC LIMIT 1",u.id,target));
-    conversationId=conversation?.id||"";
-    if(!conversationId){
-     conversationId=id();createdConversation=true;
-     await run(stmt(env.DB_DM,"INSERT INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",conversationId,"direct",null,u.id,ts,ts,"{}"));
-     await run(stmt(env.DB_DM,"INSERT INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?),(?,?,?)",conversationId,u.id,ts,conversationId,target,ts));
-    }
+    const directConversation=await ensureDirectConversation(env,u.id,target,ts);
+    conversationId=directConversation.id;
+    createdConversation=directConversation.created;
     messageId=id();
     const communityInvite={id:inviteId,communityId,communityName:String(community.name||"コミュニティ"),inviterId:u.id,inviterName:u.name,inviterHandle:u.handle,inviterAvatar:u.avatar||"",message:note,status:"pending",createdAt:ts};
     await run(stmt(env.DB_DM,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,conversationId,u.id,note,"[]",null,JSON.stringify({communityInvite}),ts));
@@ -3808,6 +3838,23 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   const updated=Number(result?.meta?.changes||0);
   return json({ok:true,updated});
  }
+ x=p.match(/^\/users\/([^/]+)\/block$/);
+ if(x&&(m==="PUT"||m==="DELETE")){
+  const target=await resolveUserId(env,x[1],u._accessToken);
+  if(!target)return bad("ユーザーが見つかりません",404);
+  if(target===u.id)return bad("自分自身はブロックできません",400);
+  if(!env.DB_SOCIAL)return bad("ブロック情報データベースに接続できません",503);
+  if(m==="PUT"){
+   await run(stmt(env.DB_SOCIAL,"INSERT INTO blocks(blocker_id,blocked_id,created_at) VALUES(?,?,?) ON CONFLICT(blocker_id,blocked_id) DO NOTHING",u.id,target,now()));
+   try{
+    const followsQuery=new URLSearchParams({follower_id:"eq."+u.id,following_id:"eq."+target});
+    await supabaseRest(env,u._accessToken,"follows?"+followsQuery.toString(),{method:"DELETE",prefer:"return=minimal"});
+   }catch(error){console.warn("[kuro-sns-worker] blocked user follow cleanup failed",{userId:u.id,targetId:target,error:String(error?.message||error).slice(0,160)})}
+   return json({ok:true,blocked:true});
+  }
+  const removed=await run(stmt(env.DB_SOCIAL,"DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?",u.id,target));
+  return json({ok:true,blocked:false,updated:Number(removed?.meta?.changes||0)});
+ }
  x=p.match(/^\/users\/([^/]+)$/);
  if(x&&m==="GET"){
   const target=await resolveUserId(env,x[1],u._accessToken);
@@ -4372,22 +4419,8 @@ async function handleMarketNewsDelivery(payload,env){
    if(await blocked(env,authorId,followerId)||await blocked(env,followerId,authorId))continue;
    if(realtimePost)await broadcast(env,followerId,realtimePost);
    if(!chatEnabled)continue;
-   const conversation=await first(stmt(env.DB_DM,
-    "SELECT c.id FROM direct_conversations c JOIN direct_participants author ON author.conversation_id=c.id JOIN direct_participants follower ON follower.conversation_id=c.id WHERE author.user_id=? AND follower.user_id=? AND c.kind='direct' ORDER BY c.updated_at DESC,c.created_at DESC LIMIT 1",
-    authorId,followerId
-   ));
-   let conversationId=String(conversation?.id||"");
-   if(!conversationId){
-    conversationId=id();
-    await run(stmt(env.DB_DM,
-     "INSERT INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,'direct',NULL,?,?,?,'{}')",
-     conversationId,authorId,createdAt,createdAt
-    ));
-    await run(stmt(env.DB_DM,
-     "INSERT INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?),(?,?,?)",
-     conversationId,authorId,createdAt,conversationId,followerId,createdAt
-    ));
-   }
+   const directConversation=await ensureDirectConversation(env,authorId,followerId,createdAt);
+   const conversationId=directConversation.id;
    const existingMessage=await first(stmt(env.DB_DM,
     "SELECT id FROM direct_messages WHERE conversation_id=? AND sender_id=? AND json_valid(payload)=1 AND json_extract(payload,'$.marketNews.articleId')=? LIMIT 1",
     conversationId,authorId,articleId

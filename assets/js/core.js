@@ -1346,7 +1346,7 @@ function runNavigationLoad(name,key,force){
          おすすめ分析は最大22回のAPIを呼ぶため、表示される画面幅の時だけ後回しで読む */
       const rightCol=document.querySelector('.rightcol');
       if(rightCol&&getComputedStyle(rightCol).display!=='none'){
-        const later=()=>{loadUsers().catch(()=>{});loadTrends().catch(()=>{})};
+        const later=()=>{if(!IS_GUEST)loadUsers().catch(()=>{});loadTrends().catch(()=>{})};
         if(window.requestIdleCallback)requestIdleCallback(later,{timeout:2000});else setTimeout(later,300);
       }
       return Promise.all(jobs)},

@@ -2996,7 +2996,8 @@ async function openForwardDialog(message,source){
       });
       function makeTargetRow(target){
         const rowElement=h('label','forward-target-row');
-        rowElement.style.display='flex';rowElement.style.alignItems='center';rowElement.style.gap='8px';
+        rowElement.style.display='flex';rowElement.style.flexDirection='row';rowElement.style.alignItems='center';rowElement.style.gap='8px';
+        rowElement.style.width='100%';rowElement.style.minWidth='0';
         rowElement.style.minHeight='35px';rowElement.style.padding='4px 8px';rowElement.style.border='0';
         rowElement.style.borderBottom='1px solid var(--line)';rowElement.style.borderRadius='0';
         rowElement.style.cursor='pointer';rowElement.style.boxSizing='border-box';
@@ -3040,9 +3041,11 @@ async function openForwardDialog(message,source){
         copy.style.display='flex';copy.style.flexDirection='row';copy.style.alignItems='center';copy.style.gap='8px';
         copy.style.minWidth='0';copy.style.flex='1';
         const communityName=h('strong',null,target.name);
-        communityName.style.fontSize='13px';communityName.style.fontWeight='600';
+        communityName.style.fontSize='13px';communityName.style.fontWeight='600';communityName.style.minWidth='0';
+        communityName.style.flex='1 1 auto';communityName.style.overflow='hidden';communityName.style.textOverflow='ellipsis';communityName.style.whiteSpace='nowrap';
         const communityDetail=h('small','forward-target-detail','コミュニティ');
         communityDetail.style.fontSize='11px';communityDetail.style.color='var(--muted)';communityDetail.style.marginLeft='auto';
+        communityDetail.style.whiteSpace='nowrap';communityDetail.style.flex='0 0 auto';
         copy.append(communityName,communityDetail);
         const arrow=h('span','forward-community-arrow',state.expanded.has(target.id)?'⌄':'›');
         arrow.style.fontSize='16px';arrow.style.color='var(--muted)';arrow.style.marginLeft='3px';

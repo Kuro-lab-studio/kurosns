@@ -3053,10 +3053,12 @@ async function openForwardDialog(message,source){
             channelList.append(error,retry);
           }else{
             const query=state.query.trim().toLocaleLowerCase();
+            const communityMatchesQuery=!!query&&target.name.toLocaleLowerCase().includes(query);
+            const channelQuery=communityMatchesQuery?'':query;
             const channels=channelState.items.filter(channel=>{
               if(!channel||!channel.id)return false;
               const label=String(channel.name||'チャンネル');
-              return !query||label.toLocaleLowerCase().includes(query)||('#'+label).toLocaleLowerCase().includes(query);
+              return !channelQuery||label.toLocaleLowerCase().includes(channelQuery)||('#'+label).toLocaleLowerCase().includes(channelQuery);
             });
             if(!channels.length)channelList.appendChild(h('div','hint','該当するチャンネルがありません'));
             const channelLimit=state.channelsAll.has(target.id)?channels.length:20;
@@ -3119,7 +3121,12 @@ async function openForwardDialog(message,source){
           if(state.filter==='chats'&&target.type!=='chat')return false;
           if(state.filter==='communities'&&target.type!=='community')return false;
           if(!query)return true;
-          return (target.name+' '+target.detail).toLocaleLowerCase().includes(query);
+          if((target.name+' '+target.detail).toLocaleLowerCase().includes(query))return true;
+          if(target.type==='community'){
+            const loaded=state.channels.get(target.id);
+            return !!(loaded&&Array.isArray(loaded.items)&&loaded.items.some(channel=>String(channel&&channel.name||'').toLocaleLowerCase().includes(query)));
+          }
+          return false;
         }));
         const limit=state.visibleCount;
         const visible=candidates.slice(0,limit);

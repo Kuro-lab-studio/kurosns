@@ -1,5 +1,5 @@
 const KURO_STATIC_CACHE_PREFIX = "kuro-sns-mobile-shell-";
-const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261221-guestmode1";
+const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261221-api-hardening1";
 const KURO_APP_DOCUMENT_URL = "/mobile/";
 const KURO_SUPABASE_SDK_URL = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0";
 const KURO_APP_SHELL_ASSETS = [
@@ -13,12 +13,12 @@ const KURO_APP_SHELL_ASSETS = [
   "/mobile/assets/js/features/home.js?v=20261221-guestmode1",
   "/mobile/assets/js/features/search.js?v=20261218-ui1",
   "/mobile/assets/js/features/posts.js?v=20261221-guestmode1",
-  "/mobile/assets/js/features/community.js?v=20261219-reports1",
-  "/mobile/assets/js/features/settings.js?v=20261219-reports1",
-  "/mobile/assets/js/features/chat.js?v=20261219-reports1",
-  "/mobile/assets/js/features/notifications.js?v=20261217-paging4",
+  "/mobile/assets/js/features/community.js?v=20261218-ui1",
+  "/mobile/assets/js/features/settings.js?v=20261217-paging4",
+  "/mobile/assets/js/features/chat.js?v=20261219-chatfix3",
+  "/mobile/assets/js/features/notifications.js?v=20261219-pushfix3",
   "/mobile/assets/js/features/profile.js?v=20261218-ui1",
-  "/mobile/assets/js/features/calls.js?v=20261217-paging4",
+  "/mobile/assets/js/features/calls.js?v=20261219-callflow1",
   "/logo/kurolab_icon_maru_48.png",
   "/logo/kurolab_icon_toumei_160.png",
   "/push-icon.svg"

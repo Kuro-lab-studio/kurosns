@@ -2928,14 +2928,23 @@ async function openForwardDialog(message,source){
       try{localStorage.setItem(recentStorageKey,JSON.stringify(state.recentKeys))}catch(_){}
     };
     dlg('メッセージを転送',(box,close)=>{
-      box.style.width='min(680px,94vw)';
-      box.style.maxHeight='min(86dvh,820px)';
+      const modal=$('#dlg'),mobile=!!(document.body&&document.body.classList.contains('kuro-mobile-app'));
+      const closeDialog=close;
+      const closeForward=()=>{
+        if(mobile){modal.style.alignItems='';modal.style.padding='';box.style.width='';box.style.maxWidth='';box.style.borderRadius='';box.style.margin='';box.style.paddingBottom='';box.style.boxSizing='';box.style.maxHeight='';box.style.overflowY=''}
+        closeDialog();
+      };
+      box.style.width=mobile?'100%':'min(680px,94vw)';
+      box.style.maxWidth=mobile?'100%':'min(680px,94vw)';
+      box.style.boxSizing='border-box';
+      box.style.maxHeight=mobile?'88dvh':'min(86dvh,820px)';
       box.style.overflowY='auto';
+      if(mobile){modal.style.alignItems='flex-end';modal.style.padding='0';box.style.borderRadius='20px 20px 0 0';box.style.margin='0';box.style.paddingBottom='max(22px, env(safe-area-inset-bottom))'}
       const panel=h('div','forward-dialog');
       const selectionScreen=h('div','forward-selection-screen');
       const searchInput=h('input','tool-field');
       searchInput.type='search';
-      searchInput.placeholder='ユーザー・グループ・コミュニティを検索';
+      searchInput.placeholder='チャット・グループ・コミュニティを検索';
       searchInput.setAttribute('aria-label','転送先を検索');
       searchInput.style.width='100%';
       searchInput.style.boxSizing='border-box';
@@ -3099,7 +3108,7 @@ async function openForwardDialog(message,source){
           selectedBar.appendChild(chips);
         }
         selectionFooter.innerHTML='';
-        const actions=row(bx('キャンセル','ghost',close),bx('選択した相手へ','',()=>{
+        const actions=row(bx('キャンセル','ghost',closeForward),bx('選択した相手へ','',()=>{
           if(!state.selected.size)return;
           renderConfirm();state.stage='confirm';showStage();
         }));
@@ -3165,7 +3174,7 @@ async function openForwardDialog(message,source){
         const failed=Array.from(state.results.values()).filter(item=>!item.ok);
         const retry=bx('失敗した相手だけ再試行','',()=>runBatch(failed.map(item=>item.target)));
         retry.disabled=state.busy||!failed.length;
-        const done=bx('閉じる','ghost',close);done.disabled=state.busy;
+        const done=bx('閉じる','ghost',closeForward);done.disabled=state.busy;
         const actionRow=row(retry,done);
         resultActions.appendChild(actionRow);
         if(state.busy)resultSummary.textContent='転送中… '+resultSummary.textContent;
@@ -3219,7 +3228,7 @@ async function openForwardDialog(message,source){
       // footer actions are rendered inside each stage so their disabled states stay in sync.
       const backButton=bx('戻る','ghost',()=>{state.stage='select';showStage();renderSelected()});
       const sendButton=bx('転送する','',()=>runBatch(Array.from(state.selected.values())));
-      const cancelButton=bx('キャンセル','ghost',close);
+      const cancelButton=bx('キャンセル','ghost',closeForward);
       const confirmActions=row(cancelButton,backButton,sendButton);
       confirmScreen.appendChild(confirmActions);
       if(conversationResult.status==='rejected'||communityResult.status==='rejected'){

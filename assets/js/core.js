@@ -2968,7 +2968,7 @@ async function openForwardDialog(message,source){
       searchInput.style.boxSizing='border-box';
       const searchLabel=h('small','forward-subtitle','最近の転送先 · コミュニティを開くとチャンネルを表示');
       const filterBar=h('div','forward-filter-bar');
-      filterBar.style.display='flex';filterBar.style.gap='6px';filterBar.style.flexWrap='wrap';filterBar.style.margin='10px 0';
+      filterBar.style.display='flex';filterBar.style.gap='6px';filterBar.style.flexWrap='wrap';filterBar.style.margin='6px 0';
       const listTitle=h('div','forward-list-title','最近の転送先');
       listTitle.style.fontWeight='700';listTitle.style.margin='10px 0 6px';
       const list=h('div','forward-target-list');
@@ -3046,7 +3046,8 @@ async function openForwardDialog(message,source){
         detail.style.whiteSpace='nowrap';detail.style.flex='0 0 auto';
         copy.append(name,detail);rowElement.append(check,avatar,copy);
         return rowElement;
-      }      function makeCommunityRow(target){
+      }
+      function makeCommunityRow(target){
         const wrapper=h('div','forward-community-entry');
         const trigger=h('button','forward-community-expand');
         trigger.type='button';trigger.style.display='flex';trigger.style.alignItems='center';trigger.style.gap='8px';
@@ -3143,11 +3144,12 @@ async function openForwardDialog(message,source){
           wrapper.appendChild(channelList);
         }
         return wrapper;
-      }      function renderSelected(){
+      }
+      function renderSelected(){
         selectedBar.innerHTML='';
         const selected=Array.from(state.selected.values());
         const heading=h('div','forward-selected-heading',selected.length?'選択中：'+selected.length+'件':'転送先が選択されていません');
-        heading.style.fontWeight='700';heading.style.marginBottom='6px';
+        heading.style.fontWeight='700';heading.style.fontSize='12px';heading.style.marginBottom='4px';
         selectedBar.appendChild(heading);
         if(selected.length){
           const chips=h('div','forward-selected-chips');

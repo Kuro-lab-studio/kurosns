@@ -101,7 +101,7 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
   }
   for(const path of ["sw.js","mobile/mobile-sw.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
-    assert.ok(source.includes("20261221-avatarproxy1"),path+" must rotate its static cache generation");
+    assert.ok(source.includes("20261221-guestmode1"),path+" must rotate its static cache generation");
   }
 });
 

@@ -2871,6 +2871,7 @@ async function openForwardDialog(message,source){
       conversations,
       communities,
       channels:new Map(),
+      channelsAll:new Set(),
       expanded:new Set(),
       selected:new Map(),
       filter:'all',
@@ -3018,9 +3019,14 @@ async function openForwardDialog(message,source){
             channelList.appendChild(h('div','hint','チャンネルを読み込み中…'));
           }else if(channelState.error){
             const error=h('div','hint',channelState.error);
-            const retry=bx('再読み込み','ghost',()=>{
-              state.channels.delete(target.id);
-              trigger.click();
+            const retry=bx('再読み込み','ghost',async()=>{
+              state.channels.set(target.id,{loading:true,items:[],error:''});renderList();
+              try{
+                const response=await API.channels(target.id);
+                const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+                state.channels.set(target.id,{loading:false,items,error:''});
+              }catch(error){state.channels.set(target.id,{loading:false,items:[],error:error&&error.message||'チャンネルを読み込めませんでした'})}
+              renderList();
             });
             channelList.append(error,retry);
           }else{
@@ -3031,7 +3037,8 @@ async function openForwardDialog(message,source){
               return !query||label.toLocaleLowerCase().includes(query)||('#'+label).toLocaleLowerCase().includes(query);
             });
             if(!channels.length)channelList.appendChild(h('div','hint','該当するチャンネルがありません'));
-            channels.slice(0,state.query?state.visibleCount:20).forEach(channel=>{
+            const channelLimit=state.channelsAll.has(target.id)?channels.length:20;
+            channels.slice(0,channelLimit).forEach(channel=>{
               const channelName=String(channel.name||'チャンネル');
               const channelTarget={
                 key:'channel:'+String(channel.id),type:'channel',id:String(channel.id),
@@ -3040,9 +3047,9 @@ async function openForwardDialog(message,source){
               };
               channelList.appendChild(makeTargetRow(channelTarget));
             });
-            if(channels.length>(state.query?state.visibleCount:20)){
-              const channelMore=bx('チャンネルをさらに表示','ghost',()=>{
-                state.visibleCount+=20;renderList();
+            if(channels.length>20&&!state.channelsAll.has(target.id)){
+              const channelMore=bx('チャンネルをすべて表示','ghost',()=>{
+                state.channelsAll.add(target.id);renderList();
               });
               channelList.appendChild(channelMore);
             }
@@ -3092,7 +3099,7 @@ async function openForwardDialog(message,source){
           if(!query)return true;
           return (target.name+' '+target.detail).toLocaleLowerCase().includes(query);
         }));
-        const limit=query?state.visibleCount:10;
+        const limit=state.visibleCount;
         const visible=candidates.slice(0,limit);
         listTitle.textContent=query?'検索結果':(state.filter==='all'?'最近の転送先':state.filter==='chats'?'トーク':'コミュニティ');
         if(!visible.length)list.appendChild(h('div','hint','該当する転送先がありません'));
@@ -3112,7 +3119,7 @@ async function openForwardDialog(message,source){
           item.style.gap='8px';item.style.padding='8px 0';item.style.borderBottom='1px solid var(--line)';
           item.appendChild(h('span',null,target.name));
           const remove=bx('削除','ghost',()=>{
-            state.selected.delete(target.key);renderConfirm();renderSelected();
+            state.selected.delete(target.key);renderList();renderConfirm();
             if(!state.selected.size){state.stage='select';showStage()}
           });
           item.appendChild(remove);confirmList.appendChild(item);
@@ -3151,7 +3158,7 @@ async function openForwardDialog(message,source){
         }catch(error){console.warn('転送後のコミュニティ表示更新に失敗しました',error)}
       }
       async function runBatch(targets){
-        const jobs=targets.filter(target=>target&&!Array.from([]).includes(target));
+        const jobs=targets.filter(Boolean);
         if(!jobs.length||state.busy)return;
         state.busy=true;state.stage='results';renderResults();showStage();
         const media=Array.isArray(message.media)?message.media:(message.img?[{url:message.img,type:'image'}]:[]);

@@ -206,7 +206,13 @@ export function markStorySeen(story){
 }
 
 export async function loadStories(){
-  if(!ME)return;
+  if(!ME||IS_GUEST){
+    storyList=[];storyGroup=[];storyIndex=0;
+    const storyElement=$('#stories');if(storyElement)storyElement.hidden=true;
+    closeStoryViewer();
+    return;
+  }
+  const storyElement=$('#stories');if(storyElement)storyElement.hidden=false;
   const requestId=++storyLoadRequestId,userId=String(ME.id);
   try{
     const result=await API.stories();

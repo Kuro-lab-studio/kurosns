@@ -777,7 +777,7 @@ function apiWriteRateRule(path,method){
 async function consumeApiRateLimit(env,subject,bucket,limit,windowMs){
  const subjectHash=await sha256Hex("kurosns-api-rate:"+String(subject));
  const stub=env.REALTIME.get(env.REALTIME.idFromName("api-rate:"+subjectHash.slice(0,40)));
- const response=await stub.fetch("https://api-rate-limit.internal/check",{
+ const response=await stub.fetch("https://api-rate-limit.internal/rate-limit",{
   method:"POST",headers:{"content-type":"application/json"},
   body:JSON.stringify({bucket,limit,windowMs})
  });

@@ -97,7 +97,7 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    assert.match(html,/core\.js\?v=20261222-notifyfix1/,htmlPath+" must request the notification-recovery core bundle");
+    assert.match(html,/core\.js\?v=20261222-notifyreadfix1/,htmlPath+" must request the notification-recovery core bundle");
   }
   for(const path of ["sw.js","mobile/mobile-sw.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
@@ -2017,6 +2017,36 @@ test("a user cannot mark another user's notification as read",async t=>{
  assert.equal(socialDb.calls.some(call=>call.sql.includes("UPDATE notifications SET read_at")),false);
 });
 
+test("opening a community channel marks all notifications scoped to that channel as read",async t=>{
+  mockSupabase(t);
+  let update=null;
+  const communityDb=new FakeD1({firstValue:sql=>sql.includes("FROM community_channels c JOIN community_members")?{ok:1}:null});
+  const socialDb=new FakeD1({allRows:(sql,args)=>{
+   if(sql.includes("UPDATE notifications SET read_at")&&sql.includes("$.channelId")){update={sql,args};return[{id:"33333333-3333-4333-8333-333333333333"}]}
+   return[];
+  }});
+  const response=await worker.fetch(new Request("https://example.test/api/channels/channel-1/notifications/read",{
+   method:"POST",headers:{authorization:"Bearer verified-access-token"}
+  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb,DB_SOCIAL:socialDb});
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{ok:true,updated:1});
+  assert.ok(update);
+  assert.match(update.sql,/user_id=\? AND read_at IS NULL/);
+  assert.match(update.sql,/json_extract\(payload,'\$\.channelId'\)=\?/);
+  assert.deepEqual(update.args.slice(1),[USER_ID,"channel-1"]);
+});
+
+test("a non-member cannot mark community channel notifications as read",async t=>{
+  mockSupabase(t);
+  const communityDb=new FakeD1();
+  const socialDb=new FakeD1();
+  const response=await worker.fetch(new Request("https://example.test/api/channels/channel-1/notifications/read",{
+   method:"POST",headers:{authorization:"Bearer verified-access-token"}
+  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb,DB_SOCIAL:socialDb});
+  assert.equal(response.status,403);
+  assert.equal(socialDb.calls.some(call=>call.sql.includes("UPDATE notifications SET read_at")),false);
+});
+
 test("opening a conversation marks only that conversation's DM notifications as read",async t=>{
  mockSupabase(t);
  const dmDb=new FakeD1({firstValue:sql=>sql.includes("FROM direct_participants")?{allowed:1}:null});
@@ -2079,9 +2109,36 @@ test("chat auto-read marks only notifications belonging to the active conversati
  const html=readFrontendSource("./kuro-sns.html");
  assert.match(html,/async function markChatNotificationsRead\(scope,forceRefresh=false\)/);
  assert.match(html,/notificationBelongsToChat\(item,\{\.\.\.scope,kind,id\}\)/);
- assert.match(html,/await API\.readNotifs\(ids\)/);
+ assert.match(html,/API\.markConversationNotificationsRead\(id\)/);
  assert.match(html,/await markChatNotificationsRead\(\{kind:conv&&conv\.group\?'group':'direct',id:String\(selectedConversationId\)\},!silent\)/);
  assert.match(html,/scheduleChatNotificationAutoRead\(readScope\)/);
+});
+
+test("desktop and mobile chat auto-read use server-side conversation and channel scopes",()=>{
+ for(const root of ["assets/js","mobile/assets/js"]){
+  const feature=fs.readFileSync(new URL("./"+root+"/features/notifications.js",import.meta.url),"utf8");
+  const core=fs.readFileSync(new URL("./"+root+"/core.js",import.meta.url),"utf8");
+  const start=feature.indexOf("export async function markChatNotificationsRead(");
+  const end=feature.indexOf("export function scheduleChatNotificationAutoRead(",start);
+  assert.ok(start>=0&&end>start,root+" scoped auto-read function");
+  const block=feature.slice(start,end);
+  assert.match(block,/API\.markChannelNotificationsRead/);
+  assert.match(block,/API\.markConversationNotificationsRead/);
+  assert.doesNotMatch(block,/API\.notifsSummary\(|API\.notifs\(/);
+  assert.match(core,/markChannelNotificationsRead:id=>R\('POST','\/channels\//);
+  assert.match(core,/markConversationNotificationsRead:id=>R\('POST','\/conversations\//);
+  assert.match(feature,/apply\(notificationBox&&notificationBox\._items\)/);
+  assert.match(feature,/loadNotifs\(\{preserveScroll:true\}\)/);
+ }
+});
+
+test("desktop and mobile mark-read operations update the raw cached notification rows",()=>{
+ for(const root of ["assets/js","mobile/assets/js"]){
+  const feature=fs.readFileSync(new URL("./"+root+"/features/notifications.js",import.meta.url),"utf8");
+  assert.match(feature,/const readAt=new Date\(\)\.toISOString\(\),readIds=new Set\(groupedIds\)/);
+  assert.match(feature,/applyReadState\(notificationBox&&notificationBox\._items\)/);
+  assert.match(feature,/loadNotifs\(\{preserveScroll:true\}\)/);
+ }
 });
 
 test("RealtimeHub response selects the offered KURO SNS WebSocket subprotocol",()=>{
@@ -3521,8 +3578,8 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261222-notifyfix1"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261222-notifyfix1"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261222-notifyreadfix1"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261222-notifyreadfix1"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");

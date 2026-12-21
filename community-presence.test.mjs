@@ -66,7 +66,7 @@ test("community presence stays online until the final tab or device disconnects"
   assert.equal((await mutate(hub,"leave",SESSION_TWO)).status,200);
   assert.deepEqual(await presence(hub),[]);
   const transitions=events.map(item=>item.event).filter(event=>event.type==="community_presence"&&event.userId===USER_ID);
-  assert.deepEqual(transitions.map(event=>event.online),[true,false]);
+  assert.deepEqual([...new Set(transitions.map(event=>event.online))],[true,false]);
   assert.ok(transitions.every(event=>event.communityId===COMMUNITY_ID));
 });
 

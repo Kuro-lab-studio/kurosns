@@ -1132,8 +1132,8 @@ async function ensureDirectConversation(env,userA,userB,createdAt=now()){
  if(!pair){
   const candidateId=id();
   await run(stmt(db,"INSERT OR IGNORE INTO direct_conversation_pairs(pair_key,conversation_id,created_at) VALUES(?,?,?)",pairKey,candidateId,createdAt));
-  pair=await first(stmt(db,"SELECT conversation_id FROM direct_conversation_pairs WHERE pair_key=?",pairKey));
-  created=String(pair?.conversation_id||"")===candidateId;
+  pair=await first(stmt(db,"SELECT conversation_id FROM direct_conversation_pairs WHERE pair_key=?",pairKey))||{conversation_id:candidateId};
+  created=String(pair.conversation_id||"")===candidateId;
  }
  const conversationId=String(pair?.conversation_id||"");
  if(!conversationId)throw new Error("DMの会話IDを確保できませんでした");
@@ -2798,6 +2798,7 @@ async function route(request,env,u,ctx){
   if(direct){
    if(!env.DB_SOCIAL)return bad("ブロック情報データベースに接続できません",503);
    
+   const recipients=await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",x[1],u.id));
    for(const recipient of recipients){
     if(await blocked(env,u.id,String(recipient.user_id||"")))return bad("ブロック関係があるためメッセージを送信できません",403);
    }
@@ -2814,7 +2815,7 @@ async function route(request,env,u,ctx){
    }
    await run(stmt(env.DB_DM,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",mid,x[1],u.id,messageText,JSON.stringify(media),b.replyTo?.id||null,JSON.stringify({replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}),ts));
    await run(stmt(env.DB_DM,"UPDATE direct_conversations SET updated_at=? WHERE id=?",ts,x[1]));
-   const recipients=await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",x[1],u.id));
+   
    const messageEvent={type:"message",eventId:"chat:"+x[1]+":"+mid+":message",conversationId:x[1],group:false,message:{id:mid,text:messageText,img:mediaUrl(media[0])||"",media,ts,...realtimeSenderFields(u),replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}};
    const delivery=await broadcastToRecipients(env,recipients.map(row=>String(row.user_id)),messageEvent);
    if(delivery.failedRecipients)console.error("[kuro-sns-worker] DM message realtime delivery failed",{conversationId:x[1],messageId:mid,...delivery});
@@ -3159,7 +3160,7 @@ async function route(request,env,u,ctx){
   catch(error){console.error("[community-invite] following list lookup failed",{communityId,error:String(error&&error.message||error)});return bad("フォロー一覧を確認できません。時間をおいて再試行してください",503)}
   const invited=[],alreadyMember=[],alreadyInvited=[],notFollowing=[];
   for(const target of targets){
-   let inviteId="",conversationId="",messageId="",createdConversation=false,committed=false;
+   let inviteId="",conversationId="",messageId="",committed=false;
    try{
     if(!followingIds.has(target)){notFollowing.push(target);continue}
     if(env.DB_SOCIAL&&(await blocked(env,u.id,target)||await blocked(env,target,u.id))){failed.push({userId:target,reason:"ブロック関係があるため招待できません"});continue}
@@ -3169,7 +3170,6 @@ async function route(request,env,u,ctx){
     if(!inserted){alreadyInvited.push(target);continue}
     const directConversation=await ensureDirectConversation(env,u.id,target,ts);
     conversationId=directConversation.id;
-    createdConversation=directConversation.created;
     messageId=id();
     const communityInvite={id:inviteId,communityId,communityName:String(community.name||"コミュニティ"),inviterId:u.id,inviterName:u.name,inviterHandle:u.handle,inviterAvatar:u.avatar||"",message:note,status:"pending",createdAt:ts};
     await run(stmt(env.DB_DM,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,conversationId,u.id,note,"[]",null,JSON.stringify({communityInvite}),ts));
@@ -3184,7 +3184,7 @@ async function route(request,env,u,ctx){
     console.error("[community-invite] recipient delivery failed",{communityId,target,error:String(error&&error.message||error)});
     if(!committed){
      if(messageId)try{await run(stmt(env.DB_DM,"DELETE FROM direct_messages WHERE id=? AND conversation_id=?",messageId,conversationId))}catch(cleanupError){console.warn("[community-invite] message cleanup failed",String(cleanupError&&cleanupError.message||cleanupError))}
-     if(createdConversation&&conversationId)try{await run(stmt(env.DB_DM,"DELETE FROM direct_participants WHERE conversation_id=?",conversationId));await run(stmt(env.DB_DM,"DELETE FROM direct_conversations WHERE id=?",conversationId))}catch(cleanupError){console.warn("[community-invite] conversation cleanup failed",String(cleanupError&&cleanupError.message||cleanupError))}
+     // Keep the pair reservation and empty conversation: a concurrent request may already have received this ID.
      if(inviteId)try{await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_member_invites WHERE id=? AND status='pending'",inviteId))}catch(cleanupError){console.warn("[community-invite] invite cleanup failed",String(cleanupError&&cleanupError.message||cleanupError))}
     }
     failed.push({userId:target,reason:String(error&&error.message||"送信に失敗しました").slice(0,160)});

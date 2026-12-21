@@ -80,7 +80,7 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    assert.ok(html.includes("core.js?v=20261221-avatarproxy1"),htmlPath+" must request the versioned core bundle");
+    assert.ok(html.includes("core.js?v=20261221-guestmode1"),htmlPath+" must request the versioned core bundle");
   }
   for(const path of ["sw.js","mobile/mobile-sw.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
@@ -3328,8 +3328,8 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261221-avatarproxy1"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261221-avatarproxy1"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261221-guestmode1"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261221-guestmode1"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");

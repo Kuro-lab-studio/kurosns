@@ -3705,9 +3705,11 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    getSupabaseFollowCount(env,u._accessToken,"following_id",target),
    getSupabaseFollowCount(env,u._accessToken,"follower_id",target),
    first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS posts FROM posts WHERE author_id=? AND parent_id IS NULL",target)),
-   supabaseRest(env,u._accessToken,"follows?"+new URLSearchParams({select:"follower_id",follower_id:"eq."+u.id,following_id:"eq."+target,limit:"1"}).toString())
+   u.id
+    ?supabaseRest(env,u._accessToken,"follows?"+new URLSearchParams({select:"follower_id",follower_id:"eq."+u.id,following_id:"eq."+target,limit:"1"}).toString())
+    :Promise.resolve([])
   ]);
-  const relation=Array.isArray(relationRows)&&relationRows.length>0;
+  const relation=!!u.id&&Array.isArray(relationRows)&&relationRows.length>0;
   return json({...person,followers,following,posts:Number(postCount?.posts||0),isMe:target===u.id,isFollowing:relation});
  }
  x=p.match(/^\/users\/([^/]+)\/(followers|following)$/);

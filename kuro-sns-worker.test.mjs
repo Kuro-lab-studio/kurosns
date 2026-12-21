@@ -97,7 +97,7 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    assert.match(html,/core\.js\?v=20261221-(?:guestmode1|presence1|forward4)/,htmlPath+" must request a versioned core bundle");
+    assert.match(html,/core\.js\?v=20261221-(?:guestmode1|presence1|forward5)/,htmlPath+" must request a versioned core bundle");
   }
   for(const path of ["sw.js","mobile/mobile-sw.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
@@ -3345,8 +3345,8 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261221-forward4"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261221-forward4"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261221-forward5"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261221-forward5"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");
@@ -3443,6 +3443,10 @@ test("desktop and mobile forward dialogs support recent multi-selection and lazy
  assert.match(forward,/Math\.min\(4,jobs\.length\)/,"multi-destination sends must have bounded concurrency");
  assert.match(forward,/closeOnBackdrop/,"backdrop close must restore dialog styles");
  assert.match(forward,/closeOnEscape/,"Escape close must restore dialog styles");
+ assert.match(forward,/style\.minHeight='35px'/,"destination rows must use compact list heights");
+ assert.match(forward,/style\.width='23px'/,"destination icons must be compact");
+ assert.match(forward,/min\(500px,94vw\)/,"desktop dialog width must stay compact");
+ assert.doesNotMatch(forward,/h\(['"](div|small|p)['"],['"]hint['"]/,"the list must not inherit large empty-state hint padding");
 });
 
 test("chat read receipts aggregate counts and load reader profiles only on demand",()=>{

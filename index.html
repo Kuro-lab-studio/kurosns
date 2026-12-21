@@ -657,6 +657,10 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .macts .iconbtn{width:30px;height:30px}.macts .iconbtn svg{width:16px;height:16px}
 .sres{width:100%;text-align:left;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card)}
 .sres:hover{background:var(--bg)}
+.members.closed{display:none!important}
+.members-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px 10px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+.members-head b{font-size:14px;font-weight:800}
+#community-members-close{display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font-size:21px;cursor:pointer}
 .members .search{margin:0 4px 8px;height:40px;background:var(--bg);border:0}
 .members .mem{width:100%;border-radius:10px;height:44px}
 .members .mem:hover{background:var(--bg)}
@@ -665,7 +669,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .rtag{font-size:10px;font-weight:700;padding:2px 7px;border-radius:8px;background:var(--accent-soft);color:var(--accent)}
 .rtag.owner{background:#FFE9B8;color:#8A5A00}
 .members.show{display:block;position:absolute;right:0;top:0;bottom:0;height:auto;z-index:20;box-shadow:-10px 0 28px rgba(20,20,43,.14)}
-@media(min-width:1381px){#mtoggle{display:none}}
+
 .mprof{display:flex;gap:14px;align-items:center}.mprof small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
 .dcol{display:flex;flex-direction:column;gap:8px}
 .avatar img{width:100%;height:100%;border-radius:50%;object-fit:cover}
@@ -2045,7 +2049,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
     <div class="msgs" id="cmsgs"></div><div class="chat-message-menu" id="communitymessagemenu" role="menu" hidden></div>
     <div class="community-reply-preview" id="communityreplypreview" hidden><div style="min-width:0"><b>返信先</b><span id="communityreplytext"></span></div><button type="button" id="communityreplycancel" aria-label="返信を解除">×</button></div><div class="composer2" id="cform" aria-label="コミュニティのメッセージ入力"><div class="field"><label class="sr" for="cinput">メッセージ</label><textarea id="cinput" rows="1" autocomplete="off" maxlength="1000" placeholder="チャンネルを選択してください" disabled></textarea><button type="button" class="iconbtn" id="cimg" aria-label="写真を送る" disabled><svg class="i"><use href="#image"/></svg></button><button type="button" class="iconbtn" id="csticker" aria-label="スタンプを送る" title="スタンプを送る" disabled>☺</button><button type="button" class="send" id="csend" data-submit aria-label="メッセージを送信" disabled><svg class="i" style="width:18px;height:18px"><use href="#send"/></svg></button></div></div>
   </div>
-  <aside class="members" id="members"><label class="search"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">メンバーを検索</span><input type="text" id="mq" placeholder="メンバーを検索"></label><div id="mlist"></div></aside>
+  <aside class="members" id="members"><div class="members-head"><b>メンバー・ステータス</b><button type="button" id="community-members-close" aria-label="メンバー一覧を閉じる" title="閉じる">×</button></div><label class="search"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">メンバーを検索</span><input type="text" id="mq" placeholder="メンバーを検索"></label><div id="mlist"></div></aside>
 </section>
 <section class="view" id="view-chat">
   <div class="convlist">
@@ -2253,7 +2257,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
  </div>
 </div>
 <script src="/assets/js/kuro-sns-feature-loader.js?v=20261221-guestmode1"></script>
-<script src="/assets/js/core.js?v=20261221-guestmode1"></script>
+<script src="/assets/js/core.js?v=20261221-membersclose1"></script>
 
 
 

@@ -1983,9 +1983,22 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
   body.kuro-mobile-app #view-community .chhead>div{min-width:0}
 }
 </style>
+<style id="kuroGuestBrowseStyles">
+.guest-login-entry{position:fixed;z-index:90;top:14px;right:18px;min-height:38px;padding:0 16px;border:0;border-radius:999px;background:var(--accent);color:#fff;font:inherit;font-size:13px;font-weight:800;box-shadow:0 3px 14px rgba(0,0,0,.14);cursor:pointer}
+.guest-compose-prompt{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);background:var(--card);color:var(--muted);font-size:13px}
+.guest-compose-prompt .btn{flex:none;white-space:nowrap}
+.guest-auth-required{margin:8px 0 10px;padding:10px 12px;border-radius:10px;background:var(--accent-soft);color:var(--text)}
+.guest-auth-continue{width:100%;margin:0 0 12px}
+.guest-login-entry[hidden],.guest-compose-prompt[hidden],.guest-auth-required[hidden],.guest-auth-continue[hidden],.composer[hidden]{display:none!important}
+@media(max-width:760px){
+ .guest-login-entry{top:9px;right:10px;min-height:34px;padding:0 12px;font-size:12px}
+ .guest-compose-prompt{align-items:flex-start;flex-direction:column;padding:12px}
+}
+</style>
 </head>
 <body class="kuro-mobile-app">
 <a class="skip-link" href="#main-content">本文へ移動</a>
+<button type="button" id="guest-login-entry" class="guest-login-entry" hidden>ログイン / 新規登録</button>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
 <defs>
 <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
@@ -2024,6 +2037,8 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
 <div class="modal auth-screen kuro-auth-screen" id="login" hidden>
   <div class="auth-card">
     <div class="auth-brand"><span class="auth-brand-mark">K</span><div><strong>KURO SNS</strong><small>つながりを、もっと自由に。</small></div></div>
+    <p class="auth-description guest-auth-required" id="auth-required-message" hidden>この操作を利用するにはログインまたは新規登録が必要です。</p>
+    <button type="button" class="btn ghost guest-auth-continue" id="auth-continue-guest" hidden>閲覧を続ける</button>
     <div class="auth-tabs" id="auth-tabs" role="tablist" aria-label="認証方法">
       <button type="button" class="auth-tab active" id="auth-tab-login" role="tab" aria-selected="true" aria-controls="auth-login-panel">ログイン</button>
       <button type="button" class="auth-tab" id="auth-tab-signup" role="tab" aria-selected="false" aria-controls="auth-signup-panel">新規登録</button>
@@ -2124,6 +2139,10 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
   <div class="feedcol">
     <div class="feedhead"><div class="mobile-home-headline"><h1>ホーム</h1><div class="mobile-home-actions"><button type="button" class="mobile-home-action" id="mobile-search-open" aria-label="KURO SNS全体を検索"><svg class="i"><use href="#search"/></svg><span>検索</span></button><button type="button" class="mobile-home-action" data-go="discover" aria-label="つながりを見つける"><svg class="i"><use href="#users"/></svg><span>つながり</span></button></div></div><div class="tabs" id="feedtabs"><button class="on">最新</button><button>人気</button><button>フォロー中</button><button>保存</button></div><div class="feed-displaybar"><span id="feed-mode-label">最新の投稿を表示中</span><select id="saved-collection-filter" aria-label="保存コレクションで絞り込み" hidden><option value="">すべての保存</option></select><button type="button" id="saved-collections-manage" hidden>コレクション管理</button><button type="button" id="feed-density" aria-pressed="false">表示: 標準</button></div></div>
     <div class="stories" id="stories" aria-label="ストーリー一覧" tabindex="0"></div>
+    <div id="guest-compose-prompt" class="guest-compose-prompt" hidden>
+      <span>公開投稿を閲覧中です。投稿や交流にはアカウントが必要です。</span>
+      <button type="button" class="btn" data-guest-login>ログイン / 新規登録</button>
+    </div>
     <div class="feedscroll" id="feed">
       <div class="composer"><span id="myav"></span><div class="box">
         <label class="sr" for="composer">投稿内容</label>

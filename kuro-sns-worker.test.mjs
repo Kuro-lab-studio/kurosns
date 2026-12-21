@@ -3772,7 +3772,8 @@ test("desktop and mobile recover notifications on every reconnect and continue b
   const end=feature.indexOf("export function scheduleChatNotificationAutoRead(",start);
   assert.ok(start>=0&&end>start);
   const block=feature.slice(start,end);
-  assert.match(block,/await API\.readNotifs\(ids\)/);
-  assert.doesNotMatch(block,/Promise\.allSettled\(pending\.map/);
+  assert.match(block,/API\.markChannelNotificationsRead/);
+  assert.match(block,/API\.markConversationNotificationsRead/);
+  assert.doesNotMatch(block,/API\.notifsSummary\(|API\.notifs\(/);
  }
 });

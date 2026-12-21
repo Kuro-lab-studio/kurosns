@@ -67,3 +67,62 @@ test("standalone KURO SNS report admin page is removed in favour of Kuroadmin", 
   assert.equal(fs.existsSync(new URL("./admin/reports/index.html", import.meta.url)), false);
   assert.doesNotMatch(read("./assets/js/features/settings.js"), /admin\/reports/);
 });
+
+
+test("production PC and mobile APIs keep prototype features available per account", () => {
+  const desktop = read("./assets/js/core.js");
+  const mobile = read("./mobile/assets/js/core.js");
+  assert.match(desktop, /prototypeData:async\(\)=>readBrowserPrototypeData\(\)/);
+  assert.match(desktop, /savePrototypeData:async patch=>saveBrowserPrototypeData\(patch\)/);
+  assert.match(mobile, /prototypeData:async\(\)=>readBrowserPrototypeData\(\)/);
+  assert.match(mobile, /savePrototypeData:async patch=>saveBrowserPrototypeData\(patch\)/);
+  assert.match(mobile, /notificationSettings:\(\)=>R\('GET','\/notification-settings'\)/);
+  assert.match(mobile, /saveNotificationSettings:value=>R\('PUT','\/notification-settings',value\)/);
+  assert.match(read("./mobile/assets/js/features/settings.js"), /kind==='preferences'&&typeof API\.notificationSettings==='function'/);
+});
+
+test("reported post and comment deletion removes complete trees and related records", () => {
+  const worker = read("./kuro-sns-worker.js");
+  assert.match(worker, /async function deleteReportedPostThread\(env,rootId\)/);
+  assert.match(worker, /WITH RECURSIVE post_tree\(id,depth,created_at\)/);
+  assert.match(worker, /async function deleteReportedCommentThread\(env,commentId\)/);
+  assert.match(worker, /WITH RECURSIVE comment_tree\(id,depth\)/);
+  assert.match(worker, /deleteRetentionRows\(env\.DB_LIKES,"post_reactions","post_id",postIds\)/);
+  assert.match(worker, /deleteRetentionRows\(env\.DB_COMMENTS,"comment_edits","comment_id",commentIds\)/);
+  assert.match(worker, /deleteRetentionRows\(env\.DB_LIKES,"comment_reactions","comment_id",commentIds\)/);
+});
+
+test("moderated community message deletion is broadcast and removes live desktop/mobile entries", () => {
+  const worker = read("./kuro-sns-worker.js");
+  const desktop = read("./assets/js/core.js");
+  const mobile = read("./mobile/assets/js/core.js");
+  assert.match(worker, /community-report-delete:/);
+  assert.match(worker, /type:"community_message",eventId:"community-report-delete:/);
+  assert.match(worker, /message:\{id:targetId,deleted:true,deletedAt:at\}/);
+  assert.match(desktop, /if\(message\.deleted===true\|\|message\.deletedAt\|\|event\.deletedAt\)/);
+  assert.match(mobile, /if\(message\.deleted===true\|\|message\.deletedAt\|\|event\.deletedAt\)/);
+});
+
+test("username lookup escapes LIKE wildcard characters for literal handles", () => {
+  const worker = read("./kuro-sns-worker.js");
+  assert.match(worker, /value\.replace\(\/\[\\\\%_\]\/g,character=>/);
+  assert.match(worker, /username:"ilike\."\+escaped/);
+});
+
+test("mobile media object URLs are revoked after the last connected element is removed", () => {
+  const mobile = read("./mobile/assets/js/core.js");
+  assert.match(mobile, /function revokeUnusedMobileMediaObjectUrls\(\)/);
+  assert.match(mobile, /document\.querySelectorAll\('img\[data-kuro-original-media\],video\[data-kuro-original-media\]'\)/);
+  assert.match(mobile, /URL\.revokeObjectURL\(objectUrl\)/);
+  assert.match(mobile, /revokeUnusedMobileMediaObjectUrls\(\);\s*\}\);\s*observer\.observe/);
+});
+
+test("retention cleanup reports remaining overdue posts and chats", () => {
+  const worker = read("./kuro-sns-worker.js");
+  const readme = read("./README.md");
+  for (const field of ["pendingPosts","pendingDirectMessages","pendingGroupMessages","pendingCommunityMessages"]) {
+    assert.ok(worker.includes("counts."+field), "missing "+field);
+  }
+  assert.match(worker, /overdue content remains after this run/);
+  assert.match(readme, /pending overdue counts are logged/);
+});

@@ -258,13 +258,23 @@ test("PATCH /me broadcasts profile_updated to followers",async t=>{
 
 
 class FakeD1 {
- constructor({allRows,firstValue}={}){this.calls=[];this.reads=[];this.allRows=allRows;this.firstValue=firstValue;}
+ constructor({allRows,firstValue}={}){this.calls=[];this.reads=[];this.allRows=allRows;this.firstValue=firstValue;this.directPairs=new Map();this.directConversations=new Set();}
  prepare(sql){
   const owner=this;
   return {bind(...args){return{
-   run:async()=>{owner.calls.push({sql,args});return{success:true};},
+   run:async()=>{
+    owner.calls.push({sql,args});
+    if(sql.includes("INSERT OR IGNORE INTO direct_conversation_pairs(pair_key,conversation_id,created_at) VALUES(?,?,?)")&&!owner.directPairs.has(String(args[0])))owner.directPairs.set(String(args[0]),String(args[1]));
+    if(sql.includes("INSERT OR IGNORE INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload)"))owner.directConversations.add(String(args[0]));
+    return{success:true};
+   },
    all:async()=>{owner.reads.push({sql,args});return{results:typeof owner.allRows==="function"?(owner.allRows(sql,args)||[]):(owner.allRows||[])};},
-   first:async()=>typeof owner.firstValue==="function"?owner.firstValue(sql,args):(owner.firstValue??null)
+   first:async()=>{
+    owner.reads.push({sql,args});
+    if(sql.includes("SELECT conversation_id FROM direct_conversation_pairs")){const value=owner.directPairs.get(String(args[0]));if(value)return{conversation_id:value};}
+    if(sql.includes("SELECT id FROM direct_conversations WHERE id=?")){const value=String(args[0]);if(owner.directConversations.has(value))return{id:value};}
+    return typeof owner.firstValue==="function"?owner.firstValue(sql,args):(owner.firstValue??null);
+   }
   }}};
  }
 }
@@ -275,7 +285,7 @@ class DirectPairFakeD1 {
   return {bind(...args){return{
    run:async()=>{
     owner.calls.push({sql,args});
-    if(sql.includes("INSERT OR IGNORE INTO direct_conversation_pairs")){
+    if(sql.includes("INSERT OR IGNORE INTO direct_conversation_pairs(pair_key,conversation_id,created_at) VALUES(?,?,?)")){
      if(!owner.pairs.has(String(args[0])))owner.pairs.set(String(args[0]),String(args[1]));
     }
     if(sql.includes("INSERT OR IGNORE INTO direct_conversations"))owner.conversations.add(String(args[0]));
@@ -560,7 +570,7 @@ test("PATCH /conversations/:id/messages allows only the original DM sender",asyn
  assert.equal(response.status,200);
  assert.equal((await response.json()).ok,true);
  assert.ok(dmDb.calls.some(call=>call.sql.includes("UPDATE direct_messages SET body=?,edited_at=?")));
- assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO kuro_chat_message_changes")&&call.args[4]==="edit"));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO kuro_chat_message_changes")&&call.args[4]==="edit"));
 });
 
 test("PATCH /conversations/:id/messages rejects edits by another DM participant",async t=>{

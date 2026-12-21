@@ -43,7 +43,7 @@ The daily Cron Trigger on `kuro-sns-api` runs the bounded retention sweep at 03:
 - Pinned and bookmarked content does not extend retention.
 - Notifications and stories: 30 days, including story views and reactions.
 
-The sweep is bounded to 20 post roots and 200 messages per chat type per run, then continues on the next day. Related reactions, read receipts, pins, bookmarks, comments, polls and edit records are removed with their source content.
+The sweep is bounded to 20 post roots and 200 messages per chat type per run, then continues on the next day. Each daily run logs the remaining expired post-root and chat-message counts as `pendingPosts`, `pendingDirectMessages`, `pendingGroupMessages` and `pendingCommunityMessages`; a non-zero backlog emits an `overdue content remains` warning so operators can verify whether the daily throughput is sufficient. Related reactions, read receipts, pins, bookmarks, comments, polls and edit records are removed with their source content.
 
 ### Cloudinary uploads
 

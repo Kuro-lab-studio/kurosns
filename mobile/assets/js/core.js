@@ -806,7 +806,32 @@ async function readSupabaseRelationshipUsers(ownerId,kind){
   const byId=new Map((profiles.data||[]).map(profile=>[String(profile.id),profile]));
   return ids.map(id=>byId.get(id)).filter(Boolean).map(profile=>mapSupabaseProfile(profile,{id:profile.id,handle:profile.username}));
 }
+const PROTOTYPE_DATA_DEFAULTS=Object.freeze({drafts:[],scheduled:[],polls:[],lists:[],events:[],mutedWords:[],notificationPrefs:{},savedCollections:[],postCollectionMap:{}});
+function prototypeDataStorageKey(){
+  const account=String(ME&& (ME.id||ME.userId||ME.user_id||ME.handle)||'guest').trim()||'guest';
+  return 'kuro-sns-prototype-data-v1:'+encodeURIComponent(account);
+}
+function readBrowserPrototypeData(){
+  let stored={};
+  try{stored=JSON.parse(localStorage.getItem(prototypeDataStorageKey())||'{}')}catch(_){}
+  if(!stored||typeof stored!=='object'||Array.isArray(stored))stored={};
+  return {...JSON.parse(JSON.stringify(PROTOTYPE_DATA_DEFAULTS)),...stored};
+}
+function saveBrowserPrototypeData(patch){
+  const data=readBrowserPrototypeData();
+  Object.entries(patch&&typeof patch==='object'&&!Array.isArray(patch)?patch:{}).forEach(([key,value])=>{
+    data[key]=Array.isArray(value)?value.slice():value&&typeof value==='object'?{...value}:value;
+  });
+  try{localStorage.setItem(prototypeDataStorageKey(),JSON.stringify(data))}
+  catch(_){throw new Error('この端末の保存容量が不足しているため保存できませんでした')}
+  return readBrowserPrototypeData();
+}
+
 const RemoteAPI={
+  prototypeData:async()=>readBrowserPrototypeData(),
+  savePrototypeData:async patch=>saveBrowserPrototypeData(patch),
+  notificationSettings:()=>R('GET','/notification-settings'),
+  saveNotificationSettings:value=>R('PUT','/notification-settings',value),
   me:async()=>R('GET','/me'),login:async b=>{
     if(!REMOTE_API_ENABLED)throw new Error('Supabase接続設定がありません');
     const identifier=String(b.identifier||b.email||b.handle||'').trim();
@@ -1133,6 +1158,19 @@ async function mobileMediaObjectUrl(url,kind='image'){
   if(!record||!record.blob)return '';
   const objectUrl=URL.createObjectURL(record.blob);mobileMediaObjectUrls.set(key,objectUrl);return objectUrl;
 }
+function revokeUnusedMobileMediaObjectUrls(){
+  const activeKeys=new Set();
+  document.querySelectorAll('img[data-kuro-original-media],video[data-kuro-original-media]').forEach(element=>{
+    if(!element.isConnected)return;
+    const key=mobileMediaUrlKey(element.dataset.kuroOriginalMedia||'');
+    if(key)activeKeys.add(key);
+  });
+  for(const [key,objectUrl] of mobileMediaObjectUrls){
+    if(activeKeys.has(key))continue;
+    URL.revokeObjectURL(objectUrl);
+    mobileMediaObjectUrls.delete(key);
+  }
+}
 function observeMobileMediaElement(element){
   if(!element||mobileMediaObserved.has(element))return;
   const isImage=element.tagName==='IMG',isVideo=element.tagName==='VIDEO';
@@ -1146,6 +1184,7 @@ function observeMobileMediaElement(element){
       const local=await mobileMediaObjectUrl(key,'image');
       if(local&&element.isConnected){element.dataset.kuroMediaLocal='1';element.src=local}
       element.dataset.kuroMediaBusy='0';
+      if(local&&!element.isConnected)revokeUnusedMobileMediaObjectUrls();
     }else{
       element.dataset.kuroOriginalMedia=key;
       const record=await readMobileMediaCache(key);
@@ -1184,6 +1223,7 @@ function startMobileMediaCache(){
       }
       for(const node of record.addedNodes||[])scan(node);
     }
+    revokeUnusedMobileMediaObjectUrls();
   });
   observer.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
 }
@@ -2201,7 +2241,19 @@ function normalizeCommunityMessage(message){
 }
 function appendRealtimeCommunityMessage(event){
   const message=event.message,channelId=String(event.channelId||'');
-  if(!message||!message.id||!channelId||!$('#view-community').classList.contains('active')||String(C.chid)!==channelId||$('#cq').value.trim())return;
+  if(!message||!message.id||!channelId)return;
+  if(message.deleted===true||message.deletedAt||event.deletedAt){
+    if(String(C.chid)===channelId){
+      const box=$('#cmsgs'),selector='[data-community-message-id="'+CSS.escape(String(message.id))+'"]';
+      const node=box.querySelector(selector);if(node)node.remove();
+      communityMessagesCache=communityMessagesCache.filter(item=>String(item.id)!==String(message.id));
+      if(typeof communityMessageSeenIds!=='undefined')communityMessageSeenIds.delete(String(message.id));
+      communityLastMessageSignature='';
+      if(typeof writeMobileChatCache==='function')void writeMobileChatCache('community',String(C.cid)+':'+channelId,communityMessagesCache,communityMessageNext);
+    }
+    return;
+  }
+  if(!$('#view-community').classList.contains('active')||String(C.chid)!==channelId||$('#cq').value.trim())return;
   const ch=C.chs.find(item=>String(item.id)===channelId);if(!ch)return;
   const box=$('#cmsgs');
   if(box.querySelector('[data-community-message-id="'+CSS.escape(String(message.id))+'"]'))return;

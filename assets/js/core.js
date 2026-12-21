@@ -1018,7 +1018,30 @@ async function prepareKuroUploadFile(file){
     throw new Error('写真を10MB以下に圧縮できませんでした。小さい画像を選択してください');
   }finally{if(typeof bitmap.close==='function')bitmap.close()}
 }
+const PROTOTYPE_DATA_DEFAULTS=Object.freeze({drafts:[],scheduled:[],polls:[],lists:[],events:[],mutedWords:[],notificationPrefs:{},savedCollections:[],postCollectionMap:{}});
+function prototypeDataStorageKey(){
+  const account=String(ME&& (ME.id||ME.userId||ME.user_id||ME.handle)||'guest').trim()||'guest';
+  return 'kuro-sns-prototype-data-v1:'+encodeURIComponent(account);
+}
+function readBrowserPrototypeData(){
+  let stored={};
+  try{stored=JSON.parse(localStorage.getItem(prototypeDataStorageKey())||'{}')}catch(_){}
+  if(!stored||typeof stored!=='object'||Array.isArray(stored))stored={};
+  return {...JSON.parse(JSON.stringify(PROTOTYPE_DATA_DEFAULTS)),...stored};
+}
+function saveBrowserPrototypeData(patch){
+  const data=readBrowserPrototypeData();
+  Object.entries(patch&&typeof patch==='object'&&!Array.isArray(patch)?patch:{}).forEach(([key,value])=>{
+    data[key]=Array.isArray(value)?value.slice():value&&typeof value==='object'?{...value}:value;
+  });
+  try{localStorage.setItem(prototypeDataStorageKey(),JSON.stringify(data))}
+  catch(_){throw new Error('この端末の保存容量が不足しているため保存できませんでした')}
+  return readBrowserPrototypeData();
+}
+
 const RemoteAPI={
+  prototypeData:async()=>readBrowserPrototypeData(),
+  savePrototypeData:async patch=>saveBrowserPrototypeData(patch),
   me:async()=>R('GET','/me'),login:async b=>{
     if(!REMOTE_API_ENABLED)throw new Error('Supabase接続設定がありません');
     const identifier=String(b.identifier||b.email||b.handle||'').trim();
@@ -2208,7 +2231,19 @@ function normalizeCommunityMessage(message){
 }
 function appendRealtimeCommunityMessage(event){
   const message=event.message,channelId=String(event.channelId||'');
-  if(!message||!message.id||!channelId||!$('#view-community').classList.contains('active')||String(C.chid)!==channelId||$('#cq').value.trim())return;
+  if(!message||!message.id||!channelId)return;
+  if(message.deleted===true||message.deletedAt||event.deletedAt){
+    if(String(C.chid)===channelId){
+      const box=$('#cmsgs'),selector='[data-community-message-id="'+CSS.escape(String(message.id))+'"]';
+      const node=box.querySelector(selector);if(node)node.remove();
+      communityMessagesCache=communityMessagesCache.filter(item=>String(item.id)!==String(message.id));
+      if(typeof communityMessageSeenIds!=='undefined')communityMessageSeenIds.delete(String(message.id));
+      communityLastMessageSignature='';
+      if(typeof writeMobileChatCache==='function')void writeMobileChatCache('community',String(C.cid)+':'+channelId,communityMessagesCache,communityMessageNext);
+    }
+    return;
+  }
+  if(!$('#view-community').classList.contains('active')||String(C.chid)!==channelId||$('#cq').value.trim())return;
   const ch=C.chs.find(item=>String(item.id)===channelId);if(!ch)return;
   const box=$('#cmsgs');
   if(box.querySelector('[data-community-message-id="'+CSS.escape(String(message.id))+'"]'))return;

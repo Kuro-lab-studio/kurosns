@@ -4043,8 +4043,30 @@ notificationListElement.addEventListener('click',event=>{
   });
 });
 $('#readall').onclick=async()=>{
-  try{await API.readNotifs();await Promise.all([loadNotifs(),badges(true)]);toast('すべての通知を既読にしました')}
-  catch(error){toast(error.message||'通知を既読にできませんでした')}
+  const button=$('#readall');
+  if(button)button.disabled=true;
+  try{
+    await API.readNotifs();
+    const readAt=new Date().toISOString();
+    const markCachedItemsRead=items=>(Array.isArray(items)?items:[]).forEach(item=>{
+      if(item){item.read=true;item.read_at=item.read_at||readAt;item.readPending=false}
+    });
+    const notificationBox=$('#nlist');
+    markCachedItemsRead(notificationBox&&notificationBox._items);
+    markCachedItemsRead(badgeNotificationCache);
+    if(typeof notificationItemsById!=='undefined'&&notificationItemsById instanceof Map){
+      markCachedItemsRead(Array.from(notificationItemsById.values()));
+    }
+    updateLocalBadges();
+    await Promise.all([loadNotifs({preserveScroll:true}),badges(true)]);
+    toast('すべての通知を既読にしました');
+  }catch(error){
+    toast(error.message||'通知を既読にできませんでした');
+  }finally{
+    const knownItems=typeof notificationItemsById!=='undefined'&&notificationItemsById instanceof Map
+      ?Array.from(notificationItemsById.values()):[];
+    if(button)button.disabled=!knownItems.some(item=>item&&!item.read);
+  }
 };
 
 

@@ -124,5 +124,5 @@ test("retention cleanup reports remaining overdue posts and chats", () => {
     assert.ok(worker.includes("counts."+field), "missing "+field);
   }
   assert.match(worker, /overdue content remains after this run/);
-  assert.match(readme, /pending overdue counts are logged/);
+  assert.ok(readme.includes("pendingPosts"), "README documents the pending retention metrics");
 });

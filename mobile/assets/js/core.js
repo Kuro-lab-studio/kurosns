@@ -971,6 +971,7 @@ const RemoteAPI={
     return {followers:followers.map(decorate),following:following.map(decorate)};
   },
   follow:async(h,on)=>{
+    if(IS_GUEST){showLoginPrompt();throw Object.assign(new Error('フォローするにはログインが必要です'),{friendly:true,status:401})}
     if(!supabaseAuth)throw new Error('Supabaseに接続できません');
     const target=await fetchSupabaseProfile({username:String(h||'').replace(/^@/,'').trim()});
     if(!target)throw new Error('フォロー先のユーザーが見つかりません');

@@ -3342,7 +3342,18 @@ async function route(request,env,u,ctx){
   if(!viewer&&!isSuperAdmin(u))return bad("コミュニティに参加していません",403);
   const rows=await all(stmt(env.DB_COMMUNITY,"SELECT m.user_id,m.role_id AS role_id,r.name AS role FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=?",x[1]));
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.user_id));
-  return json(rows.map(row=>{const person=profiles.get(String(row.user_id));const data=person?profileFromRow(person):null;return{id:row.user_id,name:data?.name||(row.user_id===u.id?u.name:"ユーザー"),handle:data?.handle||"",avatar:data?.avatar||"",bio:data?.bio||"",role:row.role||"member",roleId:row.role_id||null,online:row.user_id===u.id};}));
+  const onlineIds=new Set([String(u.id)]);
+  if(env.REALTIME){
+   try{
+    const presenceStub=env.REALTIME.get(env.REALTIME.idFromName("community:"+x[1]));
+    const presenceResponse=await presenceStub.fetch("https://realtime.internal/presence?communityId="+encodeURIComponent(x[1]));
+    if(presenceResponse.ok){
+     const presence=await parse(presenceResponse);
+     for(const memberId of Array.isArray(presence.userIds)?presence.userIds:[])onlineIds.add(String(memberId));
+    }
+   }catch(error){console.warn("[community-presence] snapshot unavailable",{communityId:x[1],error:String(error?.message||error)});}
+  }
+  return json(rows.map(row=>{const person=profiles.get(String(row.user_id));const data=person?profileFromRow(person):null;return{id:row.user_id,name:data?.name||(row.user_id===u.id?u.name:"ユーザー"),handle:data?.handle||"",avatar:data?.avatar||"",bio:data?.bio||"",role:row.role||"member",roleId:row.role_id||null,online:onlineIds.has(String(row.user_id))};}));
  }
   x=p.match(/^\/communities\/([^/]+)\/messages$/);
  if(x&&m==="GET"){
@@ -4492,7 +4503,7 @@ export default {async fetch(request,env,ctx){
    if(!allowed)return bad("リアルタイムルームに参加していません",403);
    const roomName=kind==="user"?"user:"+roomId:kind+":"+roomId;
    const stub=env.REALTIME.get(env.REALTIME.idFromName(roomName));
-   const target=new URL(request.url);target.pathname="/ws";target.searchParams.set("userId",user.id);
+   const target=new URL(request.url);target.pathname="/ws";target.searchParams.set("userId",user.id);target.searchParams.set("roomKind",kind);
    return await stub.fetch(new Request(target.toString(),request));
   }
   return cors(await route(request,env,user,ctx),request,env);
@@ -4525,8 +4536,86 @@ export default {async fetch(request,env,ctx){
    if(media.deleted||media.pending)console.info("[kuro-sns-retention] Cloudinary media cleanup",media);
  }
  };
+const COMMUNITY_PRESENCE_TTL_MS=90_000;
 export class RealtimeHub {
- constructor(state,env){this.state=state;this.env=env;this.sessions=new Map();this.publishQueue=Promise.resolve();}
+ constructor(state,env){this.state=state;this.env=env;this.sessions=new Map();this.publishQueue=Promise.resolve();this.presenceQueue=Promise.resolve();}
+ async registerUserPresence(meta){
+  if(!this.env.DB_COMMUNITY||!this.env.REALTIME)return;
+  const rows=await all(stmt(this.env.DB_COMMUNITY,"SELECT community_id FROM community_members WHERE user_id=?",meta.userId));
+  meta.communityIds=[...new Set(rows.map(row=>String(row.community_id||"")).filter(Boolean))];
+  await Promise.allSettled(meta.communityIds.map(communityId=>this.sendCommunityPresence(communityId,"join",meta)));
+ }
+ async heartbeatUserPresence(meta){
+  if(meta.roomKind!=="user"||meta.closed)return;
+  await meta.presenceReady;
+  await Promise.allSettled((meta.communityIds||[]).map(communityId=>this.sendCommunityPresence(communityId,"heartbeat",meta)));
+ }
+ async leaveUserPresence(meta){
+  if(meta.roomKind!=="user")return;
+  await meta.presenceReady;
+  await Promise.allSettled((meta.communityIds||[]).map(communityId=>this.sendCommunityPresence(communityId,"leave",meta)));
+ }
+ async sendCommunityPresence(communityId,operation,meta){
+  if(!this.env.REALTIME)return;
+  const stub=this.env.REALTIME.get(this.env.REALTIME.idFromName("community:"+communityId));
+  const url="https://realtime.internal/presence/"+operation+"?communityId="+encodeURIComponent(communityId);
+  const response=await stub.fetch(url,{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({userId:meta.userId,sessionId:meta.sessionId})
+  });
+  if(!response.ok)throw new Error("community presence "+operation+" failed: HTTP "+response.status);
+ }
+ async broadcastCommunityPresence(communityId,userId,online){
+  if(!this.env.DB_COMMUNITY||!this.env.REALTIME||!communityId)return;
+  const members=await all(stmt(this.env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=?",communityId));
+  const at=Date.now(),event={type:"community_presence",eventId:"community-presence:"+communityId+":"+userId+":"+(online?"online":"offline")+":"+at,communityId,userId,online,at};
+  await Promise.allSettled(members.map(row=>publishRealtimeOnce(this.env,String(row.user_id||""),event)));
+ }
+ async readCommunityPresence(communityId=""){
+  const resolvedCommunityId=String(communityId||await this.state.storage.get("meta:community-id")||"");
+  const entries=await this.state.storage.list({prefix:"presence:"});
+  const currentTime=Date.now(),onlineIds=new Set(),expiredUserIds=new Set();
+  let nextExpiry=Infinity;
+  for(const [key,value] of entries){
+   const userId=String(key).split(":")[1]||"",lastSeen=Number(value&&value.lastSeen||0);
+   if(!userId||lastSeen<=currentTime-COMMUNITY_PRESENCE_TTL_MS){
+    await this.state.storage.delete(key);
+    if(userId)expiredUserIds.add(userId);
+    continue;
+   }
+   onlineIds.add(userId);
+   nextExpiry=Math.min(nextExpiry,lastSeen+COMMUNITY_PRESENCE_TTL_MS+1000);
+  }
+  for(const userId of expiredUserIds)if(!onlineIds.has(userId))await this.broadcastCommunityPresence(resolvedCommunityId,userId,false);
+  if(Number.isFinite(nextExpiry))await this.state.storage.setAlarm(Math.max(currentTime+1000,nextExpiry));
+  else await this.state.storage.deleteAlarm();
+  return [...onlineIds];
+ }
+ async mutateCommunityPresence(operation,input,communityId){
+  const userId=String(input&&input.userId||""),sessionId=String(input&&input.sessionId||"");
+  if(!PROFILE_UUID.test(userId)||!PROFILE_UUID.test(sessionId)||!communityId)return json({ok:false,error:"invalid_presence_identity"},400);
+  const task=this.presenceQueue.then(async()=>{
+   await this.state.storage.put("meta:community-id",String(communityId));
+   const before=(await this.readCommunityPresence(communityId)).includes(userId);
+   const key="presence:"+userId+":"+sessionId;
+   if(operation==="leave")await this.state.storage.delete(key);
+   else{
+    await this.state.storage.put(key,{lastSeen:Date.now()});
+    const alarm=await this.state.storage.getAlarm();
+    if(!alarm)await this.state.storage.setAlarm(Date.now()+COMMUNITY_PRESENCE_TTL_MS+1000);
+   }
+   const after=(await this.readCommunityPresence(communityId)).includes(userId);
+   if(before!==after)await this.broadcastCommunityPresence(communityId,userId,after);
+   return json({ok:true,online:after});
+  });
+  this.presenceQueue=task.catch(error=>{console.error("[community-presence] update failed",String(error?.message||error));});
+  return await task;
+ }
+ async alarm(){
+  const task=this.presenceQueue.then(()=>this.readCommunityPresence());
+  this.presenceQueue=task.catch(error=>{console.error("[community-presence] expiry failed",String(error?.message||error));});
+  await task;
+ }
  async claimEventId(eventId){
   const storage=this.state&&this.state.storage;
   if(!storage||typeof storage.transaction!=="function")return true;
@@ -4564,7 +4653,19 @@ export class RealtimeHub {
   return json({ok:true,duplicate:false,connected:delivered>0,delivered});
  }
  async fetch(request){
-  const path=new URL(request.url).pathname;
+  const url=new URL(request.url),path=url.pathname;
+  if(path==="/presence"&&request.method==="GET"){
+   const communityId=String(url.searchParams.get("communityId")||"");
+   if(communityId)await this.state.storage.put("meta:community-id",communityId);
+   const task=this.presenceQueue.then(()=>this.readCommunityPresence(communityId));
+   this.presenceQueue=task.catch(error=>{console.error("[community-presence] snapshot failed",String(error?.message||error));});
+   return json({userIds:await task});
+  }
+  const presenceMutation=path.match(/^\/presence\/(join|heartbeat|leave)$/);
+  if(presenceMutation&&request.method==="POST"){
+   const input=await request.json().catch(()=>null);
+   return await this.mutateCommunityPresence(presenceMutation[1],input,String(url.searchParams.get("communityId")||""));
+  }
   if(request.method==="POST"&&path==="/rate-limit"){
    const input=await request.json().catch(()=>null);
    const bucket=String(input?.bucket||"");
@@ -4625,9 +4726,27 @@ export class RealtimeHub {
   }
   if(request.headers.get("Upgrade")!=="websocket")return new Response("WebSocket required",{status:426});
   const pair=new WebSocketPair(),client=pair[0],server=pair[1];server.accept();
-  const userId=new URL(request.url).searchParams.get("userId")||"anonymous";
-  this.sessions.set(server,{userId});server.addEventListener("message",event=>{let data;try{data=JSON.parse(event.data)}catch{return;}if(data.type==="ping")server.send(JSON.stringify({type:"pong",at:Date.now()}));if(data.type==="typing"||data.type==="presence"){const packet=JSON.stringify({...data,userId,at:Date.now()});for(const [socket,meta] of this.sessions)if(socket!==server&&socket.readyState===1)try{socket.send(packet)}catch{}}});
-  const cleanup=()=>this.sessions.delete(server);server.addEventListener("close",cleanup);server.addEventListener("error",cleanup);
+  const socketUrl=new URL(request.url),userId=socketUrl.searchParams.get("userId")||"anonymous";
+  const meta={userId,roomKind:String(socketUrl.searchParams.get("roomKind")||""),sessionId:id(),communityIds:[],closed:false};
+  this.sessions.set(server,meta);
+  if(meta.roomKind==="user")meta.presenceReady=this.registerUserPresence(meta).catch(error=>{console.error("[community-presence] registration failed",{userId,error:String(error?.message||error)});});
+  server.addEventListener("message",event=>{
+   let data;try{data=JSON.parse(event.data)}catch{return;}
+   if(data.type==="ping"){
+    try{server.send(JSON.stringify({type:"pong",at:Date.now()}))}catch{}
+    if(meta.roomKind==="user")void this.heartbeatUserPresence(meta).catch(error=>console.warn("[community-presence] heartbeat failed",String(error?.message||error)));
+   }
+   if(data.type==="typing"||data.type==="presence"){
+    const packet=JSON.stringify({...data,userId,at:Date.now()});
+    for(const [socket] of this.sessions)if(socket!==server&&socket.readyState===1)try{socket.send(packet)}catch{}
+   }
+  });
+  const cleanup=()=>{
+   if(meta.closed)return;
+   meta.closed=true;this.sessions.delete(server);
+   if(meta.roomKind==="user")void this.leaveUserPresence(meta).catch(error=>console.warn("[community-presence] disconnect cleanup failed",String(error?.message||error)));
+  };
+  server.addEventListener("close",cleanup);server.addEventListener("error",cleanup);
   return new Response(null,{status:101,webSocket:client,headers:{"Sec-WebSocket-Protocol":"kuro-sns"}});
  }
 }

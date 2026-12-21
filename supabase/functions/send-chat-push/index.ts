@@ -367,7 +367,7 @@ Deno.serve(async (request: Request) => {
         await webpush.sendNotification(
           subscription,
           JSON.stringify(resolved.payload),
-          { TTL: 60 }
+          { TTL: resolved.payload.requireInteraction === true ? 60 : 86400 }
         );
         return { id: String(row.id), ok: true, stale: false };
       } catch (error) {

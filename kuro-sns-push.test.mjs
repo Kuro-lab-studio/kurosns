@@ -198,4 +198,5 @@ test("the Supabase push bridge verifies Worker notifications and scopes non-call
   assert.match(source, /type === "worker_notification"/);
   assert.match(source, /notificationId, targetUserId/);
   assert.match(source, /allowNonCallerClear: type === "call_clear"/);
+  assert.match(source, /TTL: resolved\.payload\.requireInteraction === true \? 60 : 86400/);
 });

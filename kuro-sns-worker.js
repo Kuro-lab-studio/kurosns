@@ -3764,7 +3764,13 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   }
   const profiles=await getSupabaseProfiles(env,u._accessToken,allowed.map(row=>row.actor_id));
   const items=allowed.map(row=>{const extra=JSON.parse(row.payload||"{}"),profileRow=profiles.get(String(row.actor_id)),actor=profileRow?profileFromRow(profileRow):null;const text=row.kind==="follow"?((actor?.name||"ユーザー")+"さんがあなたをフォローしました"):row.body;return{...extra,id:row.id,text,actorId:row.actor_id,actorName:extra.systemActorName||actor?.name||"",actorHandle:actor?.handle||"",actorAvatar:actor?.avatar||"",actorBio:actor?.bio||"",ts:row.created_at,read:!!row.read_at,kind:row.kind};});
-  return json(paged?{items,next}:items);
+  // Count all retained unread notifications without fetching their rows.
+  let unreadCount;
+  if(url.searchParams.get("includeUnreadCount")==="1"){
+   const countRow=await first(stmt(env.DB_SOCIAL,"SELECT COUNT(*) AS count FROM notifications WHERE user_id=? AND created_at>=? AND read_at IS NULL",u.id,retentionCutoff));
+   unreadCount=Math.max(0,Number(countRow?.count)||0);
+  }
+  return json(paged?{items,next,...(unreadCount===undefined?{}:{unreadCount})}:items);
  }
  if(p==="/notifications/read"&&m==="POST"){
   // With ids, mark only those owned notifications; without ids, mark the current unread snapshot.

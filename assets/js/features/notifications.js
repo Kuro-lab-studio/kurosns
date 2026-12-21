@@ -287,7 +287,10 @@ export async function markChatNotificationsRead(scope,forceRefresh=false){
     let list;
     if(!forceRefresh&&badgeDataReady&&currentTime-cacheTime<8000)list=badgeNotificationCache;
     else{
-      list=await API.notifs();
+      const response=typeof API.notifsSummary==='function'?await API.notifsSummary():await API.notifs();
+      list=Array.isArray(response)?response:(Array.isArray(response&&response.items)?response.items:[]);
+      const unreadCount=Number(response&&response.unreadCount);
+      if(Number.isFinite(unreadCount))badgeNotificationUnreadCount=Math.max(0,unreadCount);
       chatNotificationSnapshotAt=Date.now();
       if(Array.isArray(list)){
         badgeNotificationCache=list;
@@ -304,7 +307,9 @@ export async function markChatNotificationsRead(scope,forceRefresh=false){
     pending.forEach(item=>{item.readPending=true});
     try{
       // One batch request avoids a burst of concurrent D1 writes when a chat has many unread notices.
-      await API.readNotifs(ids);
+      const readResult=await API.readNotifs(ids);
+      const updatedCount=Math.max(0,Number(readResult&&readResult.updated)||0);
+      if(Number.isFinite(badgeNotificationUnreadCount))badgeNotificationUnreadCount=Math.max(0,badgeNotificationUnreadCount-updatedCount);
       const readIds=new Set(ids);
       const apply=items=>(Array.isArray(items)?items:[]).forEach(item=>{
         if(item&&readIds.has(String(item.id))){item.read=true;item.read_at=item.read_at||timestamp;item.readPending=false}

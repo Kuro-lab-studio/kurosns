@@ -935,6 +935,7 @@ const RemoteAPI={
   messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),messagesAfter:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),messageChanges:(i,cursor)=>R('GET','/conversations/'+encodeURIComponent(i)+'/changes?'+new URLSearchParams({limit:100,...(cursor||{})}).toString()),
   groupReadUsers:(conversationId,messageId)=>R('GET','/conversations/'+encodeURIComponent(conversationId)+'/messages/'+encodeURIComponent(messageId)+'/readers'),
   setConvMuted:(id,muted,isGroup=false)=>isGroup?R('PATCH','/groups/'+id+'/settings',{muted:!!muted}):Promise.resolve((()=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return true})()),
+  notifsSummary:()=>R('GET','/notifications?limit=20&includeUnreadCount=1'),
   notifs:()=>R('GET','/notifications?limit=20').then(response=>Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[])),notifsPage:cursor=>R('GET','/notifications?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),notifsAfter:cursor=>R('GET','/notifications?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),readNotif:async id=>{
     const noticeId=String(id);
     try{return await R('POST','/notifications/'+encodeURIComponent(noticeId)+'/read')}
@@ -1446,7 +1447,7 @@ document.addEventListener('click',e=>{
  });
 const mobileSearchOpen=$('#mobile-search-open');
 if(mobileSearchOpen)mobileSearchOpen.onclick=()=>openKuroSearch();
-let badgePromise=null,badgeUpdatedAt=0,badgeNotificationCache=[],badgeConversationCache=[],badgeDataReady=false;
+let badgePromise=null,badgeUpdatedAt=0,badgeNotificationCache=[],badgeConversationCache=[],badgeDataReady=false,badgeNotificationUnreadCount=null;
 function syncKuroPwaBadge(count){
   const value=Math.max(0,Math.min(999999,Math.floor(Number(count)||0)));
   try{
@@ -1468,22 +1469,37 @@ function syncKuroPwaBadge(count){
 function updateLocalBadges(){
   if(!badgeDataReady)return;
   const unreadChats=badgeConversationCache.reduce((total,item)=>total+(!item.muted?(Number(item.unread)||0):0),0);
-  const unreadNotifications=badgeNotificationCache.filter(item=>!item.read).length;
+  const unreadNotifications=Number.isFinite(badgeNotificationUnreadCount)
+    ?Math.max(0,badgeNotificationUnreadCount)
+    :badgeNotificationCache.filter(item=>!item.read).length;
   setBadge('#navchat',unreadChats);
   setBadge('#navnotif',unreadNotifications);
   syncKuroPwaBadge(unreadChats+unreadNotifications);
 }
 async function badges(force=false){
-  if(badgePromise)return badgePromise;
+  if(badgePromise){
+    const pending=badgePromise;
+    if(!force)return pending;
+    try{await pending}catch(_){}
+    if(badgePromise===pending)badgePromise=null;
+    return badges(true);
+  }
   if(badgeDataReady&&!force){updateLocalBadges();return badgeNotificationCache;}
   const task=(async()=>{
-    const [cv,nt]=await Promise.all([API.convs(),API.notifs()]);
-    badgeConversationCache=Array.isArray(cv)?cv.map(item=>({...item})):[];
-    badgeNotificationCache=Array.isArray(nt)?nt:[];
+    const [cv,summary]=await Promise.all([
+      API.convs(),
+      typeof API.notifsSummary==='function'?API.notifsSummary():API.notifs()
+    ]);
+    const nt=Array.isArray(summary)?summary:(Array.isArray(summary&&summary.items)?summary.items:[]);
+    const unreadCount=Number(summary&&summary.unreadCount);
+    badgeConversationCache=Array.isArray(cv)?cv.map(item=>({...item})): [];
+    badgeNotificationCache=nt;
+    badgeNotificationUnreadCount=Number.isFinite(unreadCount)?Math.max(0,unreadCount):null;
     badgeDataReady=true;badgeUpdatedAt=Date.now();updateLocalBadges();return badgeNotificationCache;
   })();
-  badgePromise=task.finally(()=>{badgePromise=null;});
-  return badgePromise;
+  const tracked=task.finally(()=>{if(badgePromise===tracked)badgePromise=null;});
+  badgePromise=tracked;
+  return tracked;
 }
 function refreshAll(){
   if(!ME)return;
@@ -1686,20 +1702,40 @@ async function syncNewCommunityMessages(){
   });
   return true;
 }
+let notificationCatchupPromise=null,notificationCatchupTimer=null;
+function scheduleNotificationCatchup(){
+  if(notificationCatchupTimer)return;
+  notificationCatchupTimer=window.setTimeout(()=>{
+    notificationCatchupTimer=null;
+    if(!REMOTE||document.visibilityState==='hidden'||navigator.onLine===false||!realtimeConnected())return;
+    syncNewNotifications().catch(error=>console.warn('Realtime notification catch-up continuation failed:',error));
+  },350);
+}
 async function syncNewNotifications(){
   if(!REMOTE)return false;
-  if(!badgeDataReady){await badges(true);return true}
-  const cursor=getRealtimeCatchupCursor('notifications','all')||latestEventCursor(badgeNotificationCache)||{after:"0",afterId:""};
-  await runRealtimeCatchupBatch({
-    type:'notifications',key:'all',cursor,
-    fetchPage:pageCursor=>API.notifsAfter(pageCursor),
-    consumePage:response=>{
-      const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
-      items.forEach(appendRealtimeNotification);
-      return true;
-    }
-  });
-  return true;
+  if(notificationCatchupTimer){window.clearTimeout(notificationCatchupTimer);notificationCatchupTimer=null;}
+  if(notificationCatchupPromise)return notificationCatchupPromise;
+  const task=(async()=>{
+    if(!badgeDataReady)await badges(true);
+    const cursor=getRealtimeCatchupCursor('notifications','all')||latestEventCursor(badgeNotificationCache)||{after:"0",afterId:""};
+    return await runRealtimeCatchupBatch({
+      type:'notifications',key:'all',cursor,
+      fetchPage:pageCursor=>API.notifsAfter(pageCursor),
+      consumePage:response=>{
+        const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
+        items.forEach(appendRealtimeNotification);
+        return true;
+      }
+    });
+  })();
+  notificationCatchupPromise=task;
+  try{
+    const result=await task;
+    if(result&&result.hasMore)scheduleNotificationCatchup();
+    return true;
+  }finally{
+    if(notificationCatchupPromise===task)notificationCatchupPromise=null;
+  }
 }
 
 async function syncActiveData(options={}){
@@ -1711,7 +1747,6 @@ async function syncActiveData(options={}){
     if(view==='home')jobs.push(syncNewFeedPosts());
     else if(view==='chat')jobs.push(syncNewChatMessages());
     else if(view==='community'&&C.cid&&C.chid)jobs.push(syncNewCommunityMessages());
-    else if(view==='notif')jobs.push(syncNewNotifications());
     else if(view==='thread')jobs.push(loadThread({silent:true,preserveScroll:true}));
     await Promise.all(jobs);
     recordKuroPerf('realtime-catchup:'+view,startedAt,{success:true,reason:'realtime-connected',websocket:realtimeConnected(),incremental:true});
@@ -1793,9 +1828,13 @@ function updateCommunityNotificationButton(button,channel){
 function appendRealtimeNotification(notification){
   if(!notification||!notification.id)return;
   if(!Array.isArray(badgeNotificationCache))badgeNotificationCache=[];
-  if(!badgeNotificationCache.some(item=>String(item.id)===String(notification.id)))badgeNotificationCache.unshift(notification);
-   const notificationBox=$('#nlist');if(notificationBox&&Array.isArray(notificationBox._items)&&!notificationBox._items.some(item=>String(item.id)===String(notification.id)))notificationBox._items.unshift(notification);
-  setBadge('#navnotif',badgeNotificationCache.filter(item=>!item.read).length);
+  const known=badgeNotificationCache.some(item=>String(item.id)===String(notification.id));
+  if(!known){
+    badgeNotificationCache.unshift(notification);
+    if(!notification.read&&Number.isFinite(badgeNotificationUnreadCount))badgeNotificationUnreadCount++;
+  }
+  const notificationBox=$('#nlist');if(notificationBox&&Array.isArray(notificationBox._items)&&!notificationBox._items.some(item=>String(item.id)===String(notification.id)))notificationBox._items.unshift(notification);
+  updateLocalBadges();
   if(!$('#view-notif').classList.contains('active'))return;
   const kind=getNotificationKind(notification),filter=notificationFilter;
   if(filter!=='all'&&filter!=='unread'&&filter!==kind)return;
@@ -2473,6 +2512,7 @@ async function startEvents(){
         if(Date.now()-eventsLastPongAt>60000){try{socket.close()}catch(_){};return}
         try{socket.send(JSON.stringify({type:'ping'}))}catch(_){try{socket.close()}catch(__){}}
       },25000);
+      syncNewNotifications().catch(error=>console.warn('Realtime notification catch-up failed:',error));
       syncActiveData({force:true,reason:'realtime-connected'}).catch(error=>console.warn('Realtime reconnect sync failed:',error));
     };
     socket.onmessage=handleRealtimeEvent;
@@ -2489,6 +2529,7 @@ function resumeRealtime(){
   if(document.visibilityState==='hidden'||navigator.onLine===false)return;
   if(realtimeConnected()){
     if(eventsRetryTimer){clearTimeout(eventsRetryTimer);eventsRetryTimer=null;}
+    syncNewNotifications().catch(error=>console.warn('Realtime notification catch-up failed:',error));
     syncActiveData({reason:'realtime-connected'}).catch(error=>console.warn('Realtime resume catch-up failed:',error));
     return;
   }

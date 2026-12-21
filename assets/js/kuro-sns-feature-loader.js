@@ -8,7 +8,7 @@
     "community": () => import("./features/community.js?v=20261219-reports1"),
     "settings": () => import("./features/settings.js?v=20261219-reports1"),
     "chat": () => import("./features/chat.js?v=20261219-pushfix3"),
-    "notifications": () => import("./features/notifications.js?v=20261219-pushfix3"),
+    "notifications": () => import("./features/notifications.js?v=20261222-notifyfix1"),
     "profile": () => import("./features/profile.js?v=20261218-ui1"),
     "calls": () => import("./features/calls.js?v=20261219-callflow1")
   };

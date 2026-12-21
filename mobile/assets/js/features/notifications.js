@@ -276,7 +276,7 @@ export function notificationBelongsToChat(item,scope){
 
 export async function markChatNotificationsRead(scope,forceRefresh=false){
   const kind=String(scope&&scope.kind||''),id=String(scope&&scope.id||'');
-  if(!id||!['direct','group','community'].includes(kind)||typeof API.notifs!=='function'||typeof API.readNotif!=='function')return 0;
+  if(!id||!['direct','group','community'].includes(kind)||typeof API.notifs!=='function'||typeof API.readNotifs!=='function')return 0;
   if(kind==='community'){
     if(!$('#view-community').classList.contains('active')||String(C.chid||'')!==id)return 0;
   }else if(!$('#view-chat').classList.contains('active')||!$('#view-chat').classList.contains('convopen')||!conv||String(conv.id)!==id)return 0;
@@ -287,7 +287,10 @@ export async function markChatNotificationsRead(scope,forceRefresh=false){
     let list;
     if(!forceRefresh&&badgeDataReady&&currentTime-cacheTime<8000)list=badgeNotificationCache;
     else{
-      list=await API.notifs();
+      const response=typeof API.notifsSummary==='function'?await API.notifsSummary():await API.notifs();
+      list=Array.isArray(response)?response:(Array.isArray(response&&response.items)?response.items:[]);
+      const unreadCount=Number(response&&response.unreadCount);
+      if(Number.isFinite(unreadCount))badgeNotificationUnreadCount=Math.max(0,unreadCount);
       chatNotificationSnapshotAt=Date.now();
       if(Array.isArray(list)){
         badgeNotificationCache=list;
@@ -299,28 +302,29 @@ export async function markChatNotificationsRead(scope,forceRefresh=false){
     const notifications=Array.isArray(list)?list:[];
     const pending=notifications.filter(item=>item&&item.id&&!item.read&&!item.read_at&&!item.readAt&&!item.readPending&&notificationBelongsToChat(item,{...scope,kind,id}));
     if(!pending.length)return 0;
+    const ids=[...new Set(pending.map(item=>String(item.id)).filter(Boolean))];
     const timestamp=new Date().toISOString();
-    const results=await Promise.allSettled(pending.map(async item=>{
-      item.readPending=true;
-      try{
-        await API.readNotif(String(item.id));
-        item.read=true;
-        item.read_at=item.read_at||timestamp;
-        return String(item.id);
-      }finally{item.readPending=false}
-    }));
-    const readIds=new Set(results.filter(result=>result.status==='fulfilled'&&result.value).map(result=>result.value));
-    if(readIds.size){
+    pending.forEach(item=>{item.readPending=true});
+    try{
+      // One batch request avoids a burst of concurrent D1 writes when a chat has many unread notices.
+      const readResult=await API.readNotifs(ids);
+      const updatedCount=Math.max(0,Number(readResult&&readResult.updated)||0);
+      if(Number.isFinite(badgeNotificationUnreadCount))badgeNotificationUnreadCount=Math.max(0,badgeNotificationUnreadCount-updatedCount);
+      const readIds=new Set(ids);
       const apply=items=>(Array.isArray(items)?items:[]).forEach(item=>{
         if(item&&readIds.has(String(item.id))){item.read=true;item.read_at=item.read_at||timestamp;item.readPending=false}
       });
+      apply(pending);
       apply(badgeNotificationCache);
       if(typeof notificationItemsById!=='undefined'&&notificationItemsById instanceof Map)apply(Array.from(notificationItemsById.values()));
       updateLocalBadges();
+      return readIds.size;
+    }catch(error){
+      console.warn('チャット閲覧時の通知既読更新に失敗しました',{kind,id,failed:ids.length,error});
+      return 0;
+    }finally{
+      pending.forEach(item=>{item.readPending=false});
     }
-    const failures=results.filter(result=>result.status==='rejected').length;
-    if(failures)console.warn('チャット閲覧時の通知既読更新に失敗しました',{kind,id,failed:failures});
-    return readIds.size;
   })().catch(error=>{console.warn('チャット通知の既読確認に失敗しました',{kind,id,error});return 0});
   chatNotificationReadJobs.set(key,job);
   try{return await job}finally{if(chatNotificationReadJobs.get(key)===job)chatNotificationReadJobs.delete(key)}

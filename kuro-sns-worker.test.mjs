@@ -97,7 +97,7 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    assert.match(html,/core\.js\?v=20261221-(?:guestmode1|presence1|forward5)/,htmlPath+" must request a versioned core bundle");
+    assert.match(html,/core\.js\?v=20261222-notifyfix1/,htmlPath+" must request the notification-recovery core bundle");
   }
   for(const path of ["sw.js","mobile/mobile-sw.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
@@ -3491,4 +3491,53 @@ test("frontend caches use bounded LRU limits and cap retained feed pages",()=>{
  }
  const desktop=fs.readFileSync(new URL("./assets/js/core.js",import.meta.url),"utf8");
  assert.match(desktop,/const channelMessagesCache=createBoundedLruMap\(6\)/);
+});
+
+
+test("GET /notifications returns a server-authoritative unread count on request",async t=>{
+ mockSupabaseProfiles(t);
+ let countQuerySeen=false;
+ const socialDb=new FakeD1({
+  allRows:[],
+  firstValue:sql=>{
+   if(sql.includes("SELECT COUNT(*) AS count FROM notifications")){
+    countQuerySeen=true;
+    return{count:47};
+   }
+   return null;
+  }
+ });
+ const response=await worker.fetch(new Request("https://example.test/api/notifications?limit=20&includeUnreadCount=1",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:socialDb});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.deepEqual(data.items,[]);
+ assert.equal(data.unreadCount,47);
+ assert.equal(countQuerySeen,true,"unread badge must use COUNT(*) rather than first-page length");
+});
+
+test("desktop and mobile recover notifications on every reconnect and continue beyond three pages",()=>{
+ for(const assetRoot of ["./assets/js","./mobile/assets/js"]){
+  const core=fs.readFileSync(new URL(assetRoot+"/core.js",import.meta.url),"utf8");
+  assert.match(core,/notificationCatchupPromise/);
+  assert.match(core,/if\(result&&result\.hasMore\)scheduleNotificationCatchup\(\)/);
+  assert.match(core,/Realtime notification catch-up failed/);
+  assert.match(core,/Realtime notification catch-up continuation failed/);
+  const activeSyncStart=core.indexOf("async function syncActiveData(options={}){");
+  const activeSyncEnd=core.indexOf("function startLiveSync(){",activeSyncStart);
+  assert.ok(activeSyncStart>=0&&activeSyncEnd>activeSyncStart);
+  const activeSync=core.slice(activeSyncStart,activeSyncEnd);
+  assert.doesNotMatch(activeSync,/else if\(view==='notif'\)jobs\.push\(syncNewNotifications\(\)\)/,
+   "notification recovery must not depend on the active view");
+  const hooks=(core.match(/syncNewNotifications\(\)\.catch\(error=>console\.warn\('Realtime notification catch-up failed:'/g)||[]).length;
+  assert.ok(hooks>=2,"socket open and visible resume recover notifications");
+  const feature=fs.readFileSync(new URL(assetRoot+"/features/notifications.js",import.meta.url),"utf8");
+  const start=feature.indexOf("export async function markChatNotificationsRead(");
+  const end=feature.indexOf("export function scheduleChatNotificationAutoRead(",start);
+  assert.ok(start>=0&&end>start);
+  const block=feature.slice(start,end);
+  assert.match(block,/await API\.readNotifs\(ids\)/);
+  assert.doesNotMatch(block,/Promise\.allSettled\(pending\.map/);
+ }
 });

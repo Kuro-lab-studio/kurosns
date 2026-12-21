@@ -258,13 +258,53 @@ test("PATCH /me broadcasts profile_updated to followers",async t=>{
 
 
 class FakeD1 {
- constructor({allRows,firstValue}={}){this.calls=[];this.reads=[];this.allRows=allRows;this.firstValue=firstValue;}
+ constructor({allRows,firstValue}={}){this.calls=[];this.reads=[];this.allRows=allRows;this.firstValue=firstValue;this.directPairs=new Map();this.directConversations=new Set();}
  prepare(sql){
   const owner=this;
   return {bind(...args){return{
-   run:async()=>{owner.calls.push({sql,args});return{success:true};},
+   run:async()=>{
+    owner.calls.push({sql,args});
+    if(sql.includes("INSERT OR IGNORE INTO direct_conversation_pairs(pair_key,conversation_id,created_at) VALUES(?,?,?)")&&!owner.directPairs.has(String(args[0])))owner.directPairs.set(String(args[0]),String(args[1]));
+    if(sql.includes("INSERT OR IGNORE INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload)"))owner.directConversations.add(String(args[0]));
+    return{success:true};
+   },
    all:async()=>{owner.reads.push({sql,args});return{results:typeof owner.allRows==="function"?(owner.allRows(sql,args)||[]):(owner.allRows||[])};},
-   first:async()=>typeof owner.firstValue==="function"?owner.firstValue(sql,args):(owner.firstValue??null)
+   first:async()=>{
+    owner.reads.push({sql,args});
+    if(sql.includes("SELECT conversation_id FROM direct_conversation_pairs")){const value=owner.directPairs.get(String(args[0]));if(value)return{conversation_id:value};}
+    if(sql.includes("SELECT id FROM direct_conversations WHERE id=?")){const value=String(args[0]);if(owner.directConversations.has(value))return{id:value};}
+    return typeof owner.firstValue==="function"?owner.firstValue(sql,args):(owner.firstValue??null);
+   }
+  }}};
+ }
+}
+class DirectPairFakeD1 {
+ constructor(){this.calls=[];this.reads=[];this.pairs=new Map();this.conversations=new Set();this.participants=new Set();}
+ prepare(sql){
+  const owner=this;
+  return {bind(...args){return{
+   run:async()=>{
+    owner.calls.push({sql,args});
+    if(sql.includes("INSERT OR IGNORE INTO direct_conversation_pairs(pair_key,conversation_id,created_at) VALUES(?,?,?)")){
+     if(!owner.pairs.has(String(args[0])))owner.pairs.set(String(args[0]),String(args[1]));
+    }
+    if(sql.includes("INSERT OR IGNORE INTO direct_conversations"))owner.conversations.add(String(args[0]));
+    if(sql.includes("INSERT OR IGNORE INTO direct_participants")){
+     for(let i=0;i+2<args.length;i+=3)owner.participants.add(String(args[i])+":"+String(args[i+1]));
+    }
+    return{success:true};
+   },
+   all:async()=>{owner.reads.push({sql,args});return{results:[]};},
+   first:async()=>{
+    owner.reads.push({sql,args});
+    if(sql.includes("SELECT conversation_id FROM direct_conversation_pairs")){
+     const value=owner.pairs.get(String(args[0]));return value?{conversation_id:value}:null;
+    }
+    if(sql.includes("SELECT id FROM direct_conversations WHERE id=?")){
+     const value=String(args[0]);return owner.conversations.has(value)?{id:value}:null;
+    }
+    return null;
+   }
   }}};
  }
 }
@@ -413,43 +453,179 @@ test("POST /uploads fails closed when Cloudinary API secret is stale instead of 
 });
 
 
-test("POST /conversations resolves peer username using Supabase token and stores no profile",async t=>{
+test("POST /conversations resolves peer username, checks block state, and stores no profile",async t=>{
  const calls=mockSupabaseProfiles(t);
- const db=new FakeD1();
+ const db=new DirectPairFakeD1();
+ const socialDb=new FakeD1();
  const response=await worker.fetch(new Request("https://example.test/api/conversations",{
   method:"POST",
   headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
   body:JSON.stringify({handle:"peer_user",name:"偽の古い表示名"})
- }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:db});
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:db,DB_SOCIAL:socialDb});
  assert.equal(response.status,201);
  const data=await response.json();
  assert.equal(data.name,"正しい相手の名前");
  assert.equal(data.handle,"peer_user");
- const insert=db.calls.find(call=>call.sql.includes("INSERT INTO direct_conversations("));
+ const insert=db.calls.find(call=>call.sql.includes("INTO direct_conversations("));
  assert.ok(insert);
  assert.equal(insert.args[2],null);
  assert.equal(insert.args[6],"{}");
+ assert.ok(socialDb.reads.some(call=>call.sql.includes("FROM blocks")));
  const peerLookup=calls.find(call=>call.url.searchParams.has("username"));
  assert.ok(peerLookup);
  assert.equal(peerLookup.init.headers.authorization,"Bearer verified-access-token");
 });
 
 
-test("POST /conversations reuses the existing direct conversation for the same two users",async t=>{
+test("POST /conversations reuses the canonical direct conversation pair",async t=>{
  mockSupabaseProfiles(t);
- const db=new FakeD1({firstValue:(sql)=>sql.includes("JOIN direct_participants peer")?{id:"existing-conversation"}:null});
+ const db=new FakeD1({firstValue:(sql,args)=>{
+  if(sql.includes("SELECT conversation_id FROM direct_conversation_pairs"))return{conversation_id:"existing-conversation"};
+  if(sql.includes("SELECT id FROM direct_conversations WHERE id=?"))return{id:"existing-conversation"};
+  return null;
+ }});
  const response=await worker.fetch(new Request("https://example.test/api/conversations",{
   method:"POST",
   headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
   body:JSON.stringify({handle:"peer_user"})
- }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:db});
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:db,DB_SOCIAL:new FakeD1()});
  assert.equal(response.status,200);
  const data=await response.json();
  assert.equal(data.id,"existing-conversation");
  assert.equal(data.existing,true);
  assert.equal(data.name,"正しい相手の名前");
- assert.equal(db.calls.some(call=>call.sql.includes("INSERT INTO direct_conversations(")),false);
- assert.equal(db.calls.some(call=>call.sql.includes("INSERT INTO direct_conversations(")),false);
+ assert.equal(db.calls.some(call=>call.sql.includes("INTO direct_conversations(")),false);
+});
+
+test("concurrent POST /conversations requests reuse one unique direct conversation pair",async t=>{
+ mockSupabaseProfiles(t);
+ const dmDb=new DirectPairFakeD1(),socialDb=new FakeD1();
+ const request=()=>worker.fetch(new Request("https://example.test/api/conversations",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({handle:"peer_user"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb,DB_SOCIAL:socialDb});
+ const responses=await Promise.all([request(),request()]);
+ const payloads=await Promise.all(responses.map(response=>response.json()));
+ assert.equal(new Set(payloads.map(item=>item.id)).size,1);
+ assert.equal(dmDb.pairs.size,1);
+ assert.equal(dmDb.conversations.size,1);
+ assert.deepEqual(responses.map(response=>response.status).sort(),[200,201]);
+});
+
+test("PUT and DELETE /users/:id/block create and remove only the current user's block",async t=>{
+ mockSupabaseProfiles(t);
+ const socialDb=new FakeD1();
+ const blocked=await worker.fetch(new Request("https://example.test/api/users/"+PEER_ID+"/block",{
+  method:"PUT",headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:socialDb});
+ assert.equal(blocked.status,200);
+ assert.deepEqual(await blocked.json(),{ok:true,blocked:true});
+ assert.ok(socialDb.calls.some(call=>call.sql.includes("INSERT INTO blocks")&&call.args[0]===USER_ID&&call.args[1]===PEER_ID));
+ const unblocked=await worker.fetch(new Request("https://example.test/api/users/"+PEER_ID+"/block",{
+  method:"DELETE",headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:socialDb});
+ assert.equal(unblocked.status,200);
+ assert.deepEqual(await unblocked.json(),{ok:true,blocked:false,updated:0});
+ assert.ok(socialDb.calls.some(call=>call.sql.includes("DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?")&&call.args[0]===USER_ID&&call.args[1]===PEER_ID));
+});
+
+test("a blocked relationship prevents direct conversation creation",async t=>{
+ mockSupabaseProfiles(t);
+ const dmDb=new FakeD1(),socialDb=new FakeD1({firstValue:sql=>sql.includes("FROM blocks")?{blocked:1}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({handle:"peer_user"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb,DB_SOCIAL:socialDb});
+ assert.equal(response.status,403);
+ assert.equal(dmDb.calls.some(call=>call.sql.includes("INTO direct_conversation_pairs")),false);
+ assert.equal(dmDb.calls.some(call=>call.sql.includes("INTO direct_conversations(")),false);
+});
+
+test("a blocked relationship prevents sending or replaying direct messages",async t=>{
+ mockSupabaseProfiles(t);
+ const dmDb=new FakeD1({
+  firstValue:sql=>sql.includes("SELECT 1 FROM direct_participants")?{allowed:1}:null,
+  allRows:sql=>sql.includes("SELECT user_id FROM direct_participants")?[{user_id:PEER_ID}]:[]
+ });
+ const socialDb=new FakeD1({firstValue:sql=>sql.includes("FROM blocks")?{blocked:1}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({text:"ブロック中は送れない"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb,DB_SOCIAL:socialDb});
+ assert.equal(response.status,403);
+ assert.equal(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_messages(")),false);
+ assert.equal(socialDb.calls.some(call=>call.sql.includes("INSERT INTO notifications")),false);
+});
+
+test("PATCH /conversations/:id/messages allows only the original DM sender",async t=>{
+ mockSupabase(t);
+ const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:USER_ID}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1",{
+  method:"PATCH",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({text:"編集後の本文"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,200);
+ assert.equal((await response.json()).ok,true);
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("UPDATE direct_messages SET body=?,edited_at=?")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO kuro_chat_message_changes")&&call.args[4]==="edit"));
+});
+
+test("PATCH /conversations/:id/messages rejects edits by another DM participant",async t=>{
+ mockSupabase(t);
+ const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:PEER_ID}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1",{
+  method:"PATCH",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({text:"他人の本文を書き換える"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,403);
+ assert.equal(dmDb.calls.some(call=>call.sql.includes("UPDATE direct_messages SET body=?")),false);
+});
+
+test("DELETE /conversations/:id/messages allows only the original DM sender",async t=>{
+ mockSupabase(t);
+ const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:USER_ID}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1",{
+  method:"DELETE",headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,200);
+ assert.equal((await response.json()).ok,true);
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("UPDATE direct_messages SET deleted_at=?")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO kuro_chat_message_changes")&&call.args[4]==="delete"));
+});
+
+test("DELETE /conversations/:id/messages rejects deletion by another DM participant",async t=>{
+ mockSupabase(t);
+ const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:PEER_ID}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1",{
+  method:"DELETE",headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,403);
+ assert.equal(dmDb.calls.some(call=>call.sql.includes("UPDATE direct_messages SET deleted_at=?")),false);
+});
+
+test("PUT /conversations/:id/messages/:messageId/reactions adds a direct message reaction idempotently",async t=>{
+ mockSupabase(t);
+ const dmDb=new FakeD1({
+  firstValue:sql=>{
+   if(sql.includes("SELECT sender_id FROM direct_messages"))return{sender_id:USER_ID};
+   if(sql.includes("SELECT 1 FROM direct_participants"))return{allowed:1};
+   return null;
+  },
+  allRows:sql=>sql.includes("SELECT user_id,reaction FROM direct_reactions")?[{user_id:USER_ID,reaction:"🔥"}]:[]
+ });
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1/reactions",{
+  method:"PUT",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({emoji:"🔥",active:true})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.active,true);
+ assert.deepEqual(data.reactions,{"🔥":[USER_ID]});
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_reactions")&&call.sql.includes("ON CONFLICT(message_id,user_id,reaction) DO NOTHING")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO kuro_chat_message_changes")&&call.args[4]==="reaction"));
 });
 
 test("realtime DM, group, and community messages include sender names and avatar URLs",()=>{
@@ -1118,7 +1294,7 @@ test("POST /groups/:id/invites repairs an orphan pending invite instead of treat
  assert.deepEqual(data.alreadyInvited,[]);
  assert.equal(groupsDb.calls.some(call=>call.sql.includes("INSERT INTO group_invites")),false);
  assert.equal(dmDb.calls.filter(call=>call.sql.includes("INSERT INTO direct_messages")).length,1);
- assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_conversations(")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO direct_conversations(")));
  assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT OR IGNORE INTO direct_participants")));
  assert.ok(groupsDb.calls.some(call=>call.sql.includes("UPDATE group_invites SET conversation_id=?,message_id=?")));
 });
@@ -2679,8 +2855,8 @@ test("Market News sends personal DMs from the canonical Supabase follows table",
  assert.equal(followsCall.url.searchParams.get("select"),"follower_id");
  assert.equal(followsCall.url.searchParams.get("following_id"),"eq."+USER_ID);
  assert.equal(followsCall.init.headers.authorization,"Bearer "+SUPABASE_ANON_KEY);
- assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_conversations(")));
- assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_participants(")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO direct_conversations(")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO direct_participants(")));
  assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_messages(")));
 });
 

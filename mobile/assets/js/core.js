@@ -1717,13 +1717,19 @@ async function syncNewNotifications(){
   if(notificationCatchupPromise)return notificationCatchupPromise;
   const task=(async()=>{
     if(!badgeDataReady)await badges(true);
+    else if(typeof API.notifsSummary==='function'){
+      try{
+        const summary=await API.notifsSummary(),unreadCount=Number(summary&&summary.unreadCount);
+        if(Number.isFinite(unreadCount)){badgeNotificationUnreadCount=Math.max(0,unreadCount);updateLocalBadges();}
+      }catch(error){console.warn('Notification unread count refresh failed:',error);}
+    }
     const cursor=getRealtimeCatchupCursor('notifications','all')||latestEventCursor(badgeNotificationCache)||{after:"0",afterId:""};
     return await runRealtimeCatchupBatch({
       type:'notifications',key:'all',cursor,
       fetchPage:pageCursor=>API.notifsAfter(pageCursor),
       consumePage:response=>{
         const items=Array.isArray(response)?response:(response&&Array.isArray(response.items)?response.items:[]);
-        items.forEach(appendRealtimeNotification);
+        items.forEach(notification=>appendRealtimeNotification(notification,false));
         return true;
       }
     });
@@ -1825,13 +1831,13 @@ function updateCommunityNotificationButton(button,channel){
   const use=button.querySelector('use');
   if(use)use.setAttribute('href',muted?'#bell-off':'#bell');
 }
-function appendRealtimeNotification(notification){
+function appendRealtimeNotification(notification,countUnread=true){
   if(!notification||!notification.id)return;
   if(!Array.isArray(badgeNotificationCache))badgeNotificationCache=[];
   const known=badgeNotificationCache.some(item=>String(item.id)===String(notification.id));
   if(!known){
     badgeNotificationCache.unshift(notification);
-    if(!notification.read&&Number.isFinite(badgeNotificationUnreadCount))badgeNotificationUnreadCount++;
+    if(countUnread&&!notification.read&&Number.isFinite(badgeNotificationUnreadCount))badgeNotificationUnreadCount++;
   }
   const notificationBox=$('#nlist');if(notificationBox&&Array.isArray(notificationBox._items)&&!notificationBox._items.some(item=>String(item.id)===String(notification.id)))notificationBox._items.unshift(notification);
   updateLocalBadges();

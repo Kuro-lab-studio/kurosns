@@ -3522,6 +3522,8 @@ test("desktop and mobile recover notifications on every reconnect and continue b
   const core=fs.readFileSync(new URL(assetRoot+"/core.js",import.meta.url),"utf8");
   assert.match(core,/notificationCatchupPromise/);
   assert.match(core,/if\(result&&result\.hasMore\)scheduleNotificationCatchup\(\)/);
+  assert.match(core,/items\.forEach\(notification=>appendRealtimeNotification\(notification,false\)\)/,
+   "catch-up items are already included in the authoritative unread count");
   assert.match(core,/Realtime notification catch-up failed/);
   assert.match(core,/Realtime notification catch-up continuation failed/);
   const activeSyncStart=core.indexOf("async function syncActiveData(options={}){");

@@ -22,4 +22,4 @@ jobs:
       - name: Run report regression tests
         run: node --test kuro-sns-reports.test.mjs kuro-sns-hardening.test.mjs
       - name: Run existing tests
-        run: node --test kuro-sns-worker.test.mjs kuro-sns-admin-user-social-stats.test.mjs kuro-sns-supabase-proxy.test.mjs kuro-sns-push.test.mjs community-settings.test.cjs community-invites.test.mjs community-role-settings.test.mjs kuro2-supabase-gateway/worker.test.mjs
+        run: node --test kuro-sns-worker.test.mjs kuro-sns-admin-user-social-stats.test.mjs kuro-sns-supabase-proxy.test.mjs kuro-sns-push.test.mjs community-settings.test.cjs community-invites.test.mjs community-role-settings.test.mjs community-presence.test.mjs kuro2-supabase-gateway/worker.test.mjs

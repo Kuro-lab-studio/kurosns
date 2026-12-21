@@ -34,7 +34,7 @@
 </script>
 
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>KUROSNS（KURO SNS）公式｜ソーシャルネットワーク</title>
 <meta name="description" content="KUROSNS（KURO SNS）はKUROLABが開発・運用する日本語対応のWebソーシャルネットワークです。投稿・写真・動画・ストーリー、個人・グループチャット、コミュニティ、音声・ビデオ通話をPC・スマートフォンで利用できます。公式サイト：https://kurosns.cc.cd/">
 <meta name="application-name" content="KURO SNS">
@@ -44,11 +44,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="/mobile/manifest.webmanifest">
-<!-- 変更: 縦向き固定・ピンチズーム無効化（スマホ向け。iOS Safariはviewport指定を一部無視するためJSでも防止） -->
+<!-- 変更: 縦向き固定（スマホ向け）。[2026-12-21] アクセシビリティのためピンチズームは許可 -->
 <style>@media(max-width:760px){html,body{touch-action:manipulation}}</style>
 <script>
-document.addEventListener('gesturestart',function(e){e.preventDefault()});
-document.addEventListener('gesturechange',function(e){e.preventDefault()});
 if(window.screen&&screen.orientation&&typeof screen.orientation.lock==='function'){screen.orientation.lock('portrait').catch(function(){})}
 </script>
 <meta name="robots" content="index,follow">

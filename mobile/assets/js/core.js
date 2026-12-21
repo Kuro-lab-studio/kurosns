@@ -739,6 +739,7 @@ if(supabaseAuth){
   });
 }
 let IS_GUEST=false;
+let guestReturnRoute=null;
 const GUEST_PROFILE=Object.freeze({id:"",name:"ゲスト",handle:"",avatar:"",bio:"",link:"",socials:{},superAdmin:false});
 function guestPublicReadAllowed(method,path){
  if(String(method||"").toUpperCase()!=="GET")return false;
@@ -3596,6 +3597,10 @@ function syncGuestChrome(){
   $$('#feedtabs button').forEach((button,index)=>{if(index===2||index===3){button.setAttribute('aria-disabled',String(IS_GUEST));button.title=IS_GUEST?'ログインすると利用できます':'';}});
 }
 function showLoginPrompt(){
+  if(IS_GUEST&&!guestReturnRoute){
+    const active=document.querySelector('.view.active');
+    guestReturnRoute={view:active?String(active.id||'').replace(/^view-/,''):'home',handle:String(viewHandle||'')};
+  }
   showAuthMode('login');
   const message=$('#auth-required-message');if(message)message.hidden=false;
   const continueButton=$('#auth-continue-guest');if(continueButton)continueButton.hidden=false;
@@ -3609,6 +3614,7 @@ function clearLoginPrompt(){
 function closeLoginPrompt(){
   if(!IS_GUEST)return;
   clearLoginPrompt();
+  guestReturnRoute=null;
   $('#login').hidden=true;
 }
 const guestContinueButton=$('#auth-continue-guest');
@@ -3705,8 +3711,14 @@ function enter(){
   if(IS_GUEST){feed.tab='latest';savedCollectionFilter='';}
   paintMe();
   syncGuestChrome();
+  const pendingGuestReturn=guestReturnRoute;
+  guestReturnRoute=null;
   go('home');
   syncGuestChrome();
+  if(pendingGuestReturn&&pendingGuestReturn.view&&pendingGuestReturn.view!=='home'){
+    if(pendingGuestReturn.view==='profile'&&pendingGuestReturn.handle)viewHandle=pendingGuestReturn.handle;
+    go(pendingGuestReturn.view);
+  }
   void window.KuroSNSFeatures.load('home').then(()=>{
     if(!IS_GUEST){upd();startEvents();startLiveSync();}
     window.dispatchEvent(new Event('kuro-sns-ready'));

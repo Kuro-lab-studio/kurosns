@@ -105,7 +105,7 @@ test("moderated community message deletion is broadcast and removes live desktop
 
 test("username lookup escapes LIKE wildcard characters for literal handles", () => {
   const worker = read("./kuro-sns-worker.js");
-  assert.match(worker, /value\.replace\(\/\[\\\\%_\]\/g,character=>/);
+  assert.ok(worker.includes('const escaped=value.replace(/[\\\\%_]/g,character=>'), "LIKE metacharacters are escaped before lookup");
   assert.match(worker, /username:"ilike\."\+escaped/);
 });
 

@@ -26,11 +26,28 @@ test("guest browsing only bypasses auth for public read-only routes",()=>{
   new Request("https://kurosns.cc.cd/api/posts/123/like",{method:"PUT"}),
   new Request("https://kurosns.cc.cd/api/conversations"),
   new Request("https://kurosns.cc.cd/api/notifications"),
+  new Request("https://kurosns.cc.cd/api/users/kuro/followers"),
+  new Request("https://kurosns.cc.cd/api/users/kuro/follow",{method:"PUT"}),
   new Request("https://kurosns.cc.cd/api/search?q=secret&type=messages"),
   new Request("https://kurosns.cc.cd/api/communities"),
   new Request("https://kurosns.cc.cd/api/reports",{method:"POST"})
  ];
  for(const request of denied)assert.equal(isGuestPublicReadRequest(request),false,request.url+" "+request.method);
+});
+
+test("desktop and mobile clients start in guest mode and retain the return screen for login",()=>{
+ for(const path of ["index.html","mobile/index.html"]){
+  const source=readFrontendSource(path);
+  assert.match(source,/let IS_GUEST=false/,path+" guest state");
+  assert.match(source,/function showLoginPrompt\(\)/,path+" login prompt");
+  assert.match(source,/guestReturnRoute=null/,path+" return state");
+  assert.match(source,/pendingGuestReturn\.view/,path+" return navigation");
+  assert.match(source,/id="guest-login-entry"/,path+" guest login entry");
+  assert.match(source,/id="auth-continue-guest"/,path+" continue browsing control");
+  assert.match(source,/id="guest-compose-prompt"/,path+" guest composer prompt");
+  assert.match(source,/if\(IS_GUEST\)\{showLoginPrompt\(\);throw/,path+" API write guard");
+  assert.match(source,/if\(IS_GUEST\)\{showLoginPrompt\(\);throw Object\.assign/,path+" direct follow guard");
+ }
 });
 
 function readFrontendSource(relativeHtmlPath) {

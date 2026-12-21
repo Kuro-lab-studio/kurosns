@@ -2776,23 +2776,29 @@ function closeCommunityMembers(){
   pane.classList.add('closed');
   toggle.setAttribute('aria-expanded','false');
 }
-$('#mtoggle').setAttribute('aria-expanded','false');
+function openCommunityMembers(){
+  const pane=$('#members'),toggle=$('#mtoggle');
+  if(!pane||!toggle||!$('#view-community').classList.contains('active'))return;
+  pane.classList.remove('closed');
+  pane.classList.add('show');
+  toggle.setAttribute('aria-expanded','true');
+}
+closeCommunityMembers();
 $('#mtoggle').setAttribute('aria-controls','members');
 $('#mtoggle').onclick=()=>{
-  const pane=$('#members'),toggle=$('#mtoggle');
-  const isOpen=window.getComputedStyle(pane).display!=='none';
-  if(isOpen)closeCommunityMembers();
-  else{pane.classList.remove('closed');pane.classList.add('show');toggle.setAttribute('aria-expanded','true')}
-};
-$('#community-members-close').onclick=closeCommunityMembers;
-document.addEventListener('click',event=>{
   const pane=$('#members');
-  if(!pane||window.getComputedStyle(pane).display==='none')return;
-  if(pane.contains(event.target)||event.target.closest('#mtoggle'))return;
+  if(pane.classList.contains('closed')||window.getComputedStyle(pane).display==='none')openCommunityMembers();
+  else closeCommunityMembers();
+};
+$('#community-members-close').onclick=event=>{event.preventDefault();event.stopPropagation();closeCommunityMembers()};
+document.addEventListener('click',event=>{
+  const pane=$('#members'),target=event.target;
+  if(!pane||pane.classList.contains('closed')||!$('#view-community').classList.contains('active'))return;
+  if(pane.contains(target)||(target instanceof Element&&target.closest('#mtoggle')))return;
   closeCommunityMembers();
 });
 document.addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&$('#members')&&window.getComputedStyle($('#members')).display!=='none')closeCommunityMembers();
+  if(event.key==='Escape'&&!$('#members').classList.contains('closed')&&$('#view-community').classList.contains('active'))closeCommunityMembers();
 });
 
 let communityReplyTarget=null;

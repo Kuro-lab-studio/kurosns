@@ -2753,11 +2753,35 @@ const COMMUNITY_ROLE_FALLBACK_COLORS={owner:'#d97706',admin:'#dc2626',moderator:
 /* KURO SNS lazy feature: community.loadMembers */
 /* KURO SNS lazy feature: community.renderMembers */
 $('#mq').addEventListener('input',e=>{C.mq=e.target.value.trim();renderMembers()});
-$('#mtoggle').setAttribute('aria-expanded','false');
-$('#mtoggle').onclick=()=>{const open=!$('#members').classList.contains('show');$('#members').classList.toggle('show',open);$('#mtoggle').setAttribute('aria-expanded',String(open))};
-$('#community-mobile-back').onclick=()=>{$('#view-community').classList.remove('mobile-channel-open');$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false')};
-$('#community-mobile-list-back').onclick=()=>{$('#view-community').classList.remove('mobile-channel-open');$('#view-community').classList.add('mobile-community-list-open');$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false')};
-$('#community-members-close').onclick=()=>{$('#members').classList.remove('show');$('#mtoggle').setAttribute('aria-expanded','false')};
+function closeCommunityMembers(){
+  const pane=$('#members'),toggle=$('#mtoggle');
+  if(!pane||!toggle)return;
+  pane.classList.remove('show');
+  pane.classList.add('closed');
+  toggle.setAttribute('aria-expanded','false');
+}
+function openCommunityMembers(){
+  const pane=$('#members'),toggle=$('#mtoggle');
+  if(!pane||!toggle||!$('#view-community').classList.contains('active'))return;
+  pane.classList.remove('closed');
+  pane.classList.add('show');
+  toggle.setAttribute('aria-expanded','true');
+}
+closeCommunityMembers();
+$('#mtoggle').setAttribute('aria-controls','members');
+$('#mtoggle').onclick=()=>$('#members').classList.contains('show')?closeCommunityMembers():openCommunityMembers();
+$('#community-mobile-back').onclick=()=>{$('#view-community').classList.remove('mobile-channel-open');closeCommunityMembers()};
+$('#community-mobile-list-back').onclick=()=>{$('#view-community').classList.remove('mobile-channel-open');$('#view-community').classList.add('mobile-community-list-open');closeCommunityMembers()};
+$('#community-members-close').onclick=event=>{event.preventDefault();event.stopPropagation();closeCommunityMembers()};
+document.addEventListener('click',event=>{
+  const pane=$('#members'),target=event.target;
+  if(!pane||!pane.classList.contains('show')||!$('#view-community').classList.contains('active'))return;
+  if(pane.contains(target)||(target instanceof Element&&target.closest('#mtoggle')))return;
+  closeCommunityMembers();
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&$('#members').classList.contains('show')&&$('#view-community').classList.contains('active'))closeCommunityMembers();
+});
 
 let communityReplyTarget=null;
 /* KURO SNS lazy feature: community.clearCommunityReply */

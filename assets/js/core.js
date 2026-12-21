@@ -3777,7 +3777,7 @@ function enter(){
       if(typeof toast==='function')toast(error&&error.message||'チャットを開けませんでした。');
     });
   }
-  if(!IS_GUEST){void window.KuroSNSFeatures.restorePendingCall();void refreshKuroPushStatus();}}
+  if(!IS_GUEST){void window.KuroSNSFeatures.restorePendingCall();void refreshKuroPushStatus();}
 }
 let themeMode='s';
 try{const savedTheme=localStorage.getItem('kuro-theme');if(['l','d','s'].includes(savedTheme))themeMode=savedTheme}catch(e){}

@@ -2769,8 +2769,31 @@ const COMMUNITY_ROLE_FALLBACK_COLORS={owner:'#d97706',admin:'#dc2626',moderator:
 /* KURO SNS lazy feature: community.loadMembers */
 /* KURO SNS lazy feature: community.renderMembers */
 $('#mq').addEventListener('input',e=>{C.mq=e.target.value.trim();renderMembers()});
+function closeCommunityMembers(){
+  const pane=$('#members'),toggle=$('#mtoggle');
+  if(!pane||!toggle)return;
+  pane.classList.remove('show');
+  pane.classList.add('closed');
+  toggle.setAttribute('aria-expanded','false');
+}
 $('#mtoggle').setAttribute('aria-expanded','false');
-$('#mtoggle').onclick=()=>{const open=!$('#members').classList.contains('show');$('#members').classList.toggle('show',open);$('#mtoggle').setAttribute('aria-expanded',String(open))};
+$('#mtoggle').setAttribute('aria-controls','members');
+$('#mtoggle').onclick=()=>{
+  const pane=$('#members'),toggle=$('#mtoggle');
+  const isOpen=window.getComputedStyle(pane).display!=='none';
+  if(isOpen)closeCommunityMembers();
+  else{pane.classList.remove('closed');pane.classList.add('show');toggle.setAttribute('aria-expanded','true')}
+};
+$('#community-members-close').onclick=closeCommunityMembers;
+document.addEventListener('click',event=>{
+  const pane=$('#members');
+  if(!pane||window.getComputedStyle(pane).display==='none')return;
+  if(pane.contains(event.target)||event.target.closest('#mtoggle'))return;
+  closeCommunityMembers();
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&$('#members')&&window.getComputedStyle($('#members')).display!=='none')closeCommunityMembers();
+});
 
 let communityReplyTarget=null;
 /* KURO SNS lazy feature: community.clearCommunityReply */

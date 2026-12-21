@@ -3345,8 +3345,8 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261221-forward5"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261221-forward5"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261221-forward6"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261221-forward6"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");
@@ -3444,6 +3444,8 @@ test("desktop and mobile forward dialogs support recent multi-selection and lazy
  assert.match(forward,/closeOnBackdrop/,"backdrop close must restore dialog styles");
  assert.match(forward,/closeOnEscape/,"Escape close must restore dialog styles");
  assert.match(forward,/style\.minHeight='35px'/,"destination rows must use compact list heights");
+ assert.match(forward,/rowElement\.style\.flexDirection='row'/,"destination labels must override modal's vertical label layout");
+ assert.match(forward,/communityName\.style\.textOverflow='ellipsis'/,"long community names must not overflow destination rows");
  assert.match(forward,/style\.width='23px'/,"destination icons must be compact");
  assert.match(forward,/min\(500px,94vw\)/,"desktop dialog width must stay compact");
  assert.doesNotMatch(forward,/h\(['"](div|small|p)['"],['"]hint['"]/,"the list must not inherit large empty-state hint padding");

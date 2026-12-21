@@ -2425,6 +2425,10 @@ function handleRealtimeEvent(raw){
   }else if(event.type==='group_removed'){
     if(conv&&String(conv.id)===String(event.groupId)){clearSelectedConversation();$('#view-chat').classList.remove('convopen');toast('グループから削除されました')}
     loadConvs({preserveScroll:true}).catch(error=>console.warn('グループ一覧の更新に失敗しました',error));
+  }else if(event.type==='community_presence'){
+    if($('#view-community').classList.contains('active')&&String(C.cid||'')===String(event.communityId||'')){
+      loadMembers({silent:true}).catch(error=>console.warn('コミュニティオンライン状態の更新に失敗しました',error));
+    }
   }else if(event.type==='community_message'){
     appendRealtimeCommunityMessage(event);
     const systemType=String(event.message&&event.message.systemEvent&&event.message.systemEvent.type||'');

@@ -144,6 +144,21 @@ async function appendGroupSystemEvent(env,groupId,actorId,event){
  ]);
  return message;
 }
+async function syncConnectedCommunityPresence(env,userId,communityId,active){
+ if(!env.REALTIME||!PROFILE_UUID.test(String(userId||""))||!PROFILE_UUID.test(String(communityId||"")))return false;
+ try{
+  const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+String(userId)));
+  const response=await stub.fetch("https://realtime.internal/presence/community",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({userId:String(userId),communityId:String(communityId),active:active===true})
+  });
+  if(!response.ok)throw new Error("HTTP "+response.status);
+  return true;
+ }catch(error){
+  console.warn("[community-presence] active community sync failed",{userId,communityId,active,error:String(error?.message||error)});
+  return false;
+ }
+}
 async function appendCommunitySystemEvent(env,communityId,actorId,event){
  const channel=event.channelId
   ?await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_channels WHERE id=? AND community_id=?",event.channelId,communityId))
@@ -162,6 +177,12 @@ async function appendCommunitySystemEvent(env,communityId,actorId,event){
  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_messages(id,channel_id,author_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,channel.id,actorId,messageText,"[]",null,JSON.stringify({systemEvent}),ts));
  const recipients=await all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=?",communityId));
  const message={id:messageId,text:messageText,ts,senderId:actorId,systemEvent};
+ const eventType=String(event.type||"");
+ if(["community_created","member_joined","member_added"].includes(eventType)){
+  await syncConnectedCommunityPresence(env,String(event.targetId||actorId),communityId,true);
+ }else if(["member_left","member_removed","member_banned"].includes(eventType)&&event.targetId){
+  await syncConnectedCommunityPresence(env,String(event.targetId),communityId,false);
+ }
  await broadcastToRecipients(env,recipients.map(row=>row.user_id),[
   {type:"community_message",eventId:"community-system:"+messageId+":message",communityId,channelId:channel.id,message}
  ]);
@@ -4654,6 +4675,22 @@ export class RealtimeHub {
  }
  async fetch(request){
   const url=new URL(request.url),path=url.pathname;
+  if(path==="/presence/community"&&request.method==="POST"){
+   const input=await request.json().catch(()=>null);
+   const userId=String(input&&input.userId||""),communityId=String(input&&input.communityId||""),active=input&&input.active===true;
+   if(!PROFILE_UUID.test(userId)||!PROFILE_UUID.test(communityId))return json({ok:false,error:"invalid_presence_identity"},400);
+   const sessions=[...this.sessions.values()].filter(meta=>meta.roomKind==="user"&&meta.userId===userId&&!meta.closed);
+   const results=await Promise.allSettled(sessions.map(async meta=>{
+    await meta.presenceReady;
+    const current=new Set(meta.communityIds||[]),wasActive=current.has(communityId);
+    if(active===wasActive)return;
+    if(active){current.add(communityId);meta.communityIds=[...current];}
+    else{current.delete(communityId);meta.communityIds=[...current];}
+    await this.sendCommunityPresence(communityId,active?"join":"leave",meta);
+   }));
+   const failures=results.filter(result=>result.status==="rejected").length;
+   return json({ok:failures===0,sessions:sessions.length,failed:failures},failures?503:200);
+  }
   if(path==="/presence"&&request.method==="GET"){
    const communityId=String(url.searchParams.get("communityId")||"");
    if(communityId)await this.state.storage.put("meta:community-id",communityId);

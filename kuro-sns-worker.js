@@ -1132,7 +1132,8 @@ async function ensureDirectConversation(env,userA,userB,createdAt=now()){
  if(!pair){
   const candidateId=id();
   await run(stmt(db,"INSERT OR IGNORE INTO direct_conversation_pairs(pair_key,conversation_id,created_at) VALUES(?,?,?)",pairKey,candidateId,createdAt));
-  pair=await first(stmt(db,"SELECT conversation_id FROM direct_conversation_pairs WHERE pair_key=?",pairKey))||{conversation_id:candidateId};
+  pair=await first(stmt(db,"SELECT conversation_id FROM direct_conversation_pairs WHERE pair_key=?",pairKey));
+  if(!pair)throw new Error("DMの会話IDを確保できませんでした");
   created=String(pair.conversation_id||"")===candidateId;
  }
  const conversationId=String(pair?.conversation_id||"");

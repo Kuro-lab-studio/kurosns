@@ -3111,7 +3111,7 @@ async function openForwardDialog(message,source){
         list.innerHTML='';
         for(const [value,button] of filterButtons){
           const active=state.filter===value;
-          button.className=active?'':'ghost';
+          button.classList.toggle('ghost',!active);
           button.setAttribute('aria-pressed',String(active));
         }
         const query=state.query.trim().toLocaleLowerCase();
@@ -3213,7 +3213,7 @@ async function openForwardDialog(message,source){
         }
       }
       searchInput.addEventListener('input',()=>{
-        state.query=searchInput.value||'';state.visibleCount=20;renderList();
+        state.query=searchInput.value||'';state.visibleCount=state.query.trim()?20:10;renderList();
       });
       renderList();showStage();
       // footer actions are rendered inside each stage so their disabled states stay in sync.

@@ -343,6 +343,7 @@ async function getSupabaseProfileByUsername(env,token,username){
  return Array.isArray(rows)?rows[0]||null:null;
 }
 async function getSupabaseFollowingIds(env,token,userId){
+ if(!userId)return new Set();
  const query=new URLSearchParams({select:"following_id",follower_id:"eq."+String(userId||"")});
  const rows=await supabaseRest(env,token,"follows?"+query.toString());
  return new Set((Array.isArray(rows)?rows:[]).map(row=>String(row.following_id||"")).filter(value=>PROFILE_UUID.test(value)));
@@ -1869,6 +1870,7 @@ async function route(request,env,u,ctx){
  if(p==="/posts"&&m==="GET"){
   const limit=Math.min(50,Math.max(1,Number(url.searchParams.get("limit")||20))),cursor=Math.max(0,Number(url.searchParams.get("cursor")||0)),author=url.searchParams.get("author"),q=String(url.searchParams.get("q")||"").trim(),rawTag=String(url.searchParams.get("tag")||"").trim(),tag=rawTag?normalizeHashtag(rawTag):"",tab=String(url.searchParams.get("tab")||""),afterRaw=url.searchParams.has("after")?String(url.searchParams.get("after")):null,afterId=String(url.searchParams.get("afterId")||"");
   if(rawTag&&!tag)return bad("ハッシュタグの形式が正しくありません",400);
+  if(!u.id&&(tab==="following"||tab==="saved"))return bad("このタイムラインにはログインが必要です",401);
   let followingIds=[];
   if(tab==="following"){
    const followed=await getSupabaseFollowingIds(env,u._accessToken,u.id);
@@ -4341,6 +4343,23 @@ async function handleInternalMarketNews(request,env){
  return bad("Unsupported Market News action",400);
 }
 
+export function isGuestPublicReadRequest(request){
+ if(!request||request.method!=="GET")return false;
+ const url=new URL(request.url);
+ const path=url.pathname.replace(/^\/api/,"").replace(/\/$/,"")||"/";
+ if(path==="/posts"){
+  const tab=String(url.searchParams.get("tab")||"");
+  return tab!=="following"&&tab!=="saved";
+ }
+ if(/^\/posts\/[^/]+$/.test(path))return true;
+ if(/^\/users\/[^/]+$/.test(path)||path==="/users")return true;
+ if(path==="/trends"||path==="/stickers")return true;
+ if(path==="/search"){
+  return ["posts","users","communities","hashtags","images"].includes(String(url.searchParams.get("type")||"posts").toLowerCase());
+ }
+ return false;
+}
+
 export default {async fetch(request,env,ctx){
  const url=new URL(request.url);
  try{
@@ -4374,7 +4393,10 @@ export default {async fetch(request,env,ctx){
    try{return cors(json({publicKey:pushGetVapidConfig(env).publicKey}),request,env)}
    catch(error){return cors(json({error:String(error?.message||"Push is not configured")},Number(error?.status)||503),request,env)}
   }
-  const user=await auth(request,env);
+  const publicRead=isGuestPublicReadRequest(request);
+  const user=publicRead
+   ?{id:"",_accessToken:String(env.SUPABASE_ANON_KEY||""),email:"",name:"ゲスト",handle:"",avatar:""}
+   :await auth(request,env);
   const realtime=url.pathname.match(/^\/api\/realtime\/(user|dm|group|channel):([A-Za-z0-9_-]+)$/);
   if(realtime){
    if(!env.REALTIME)return bad("Durable Objectsのバインディングが未設定です",503);

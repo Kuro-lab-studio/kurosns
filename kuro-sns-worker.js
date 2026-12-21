@@ -791,6 +791,7 @@ export async function enforceApiWriteRateLimit(request,env,user){
  const path=new URL(request.url).pathname.replace(/^\/api/,"").replace(/\/$/,"")||"/";
  const rule=apiWriteRateRule(path,method);
  if(!rule||!user||!String(user.id||""))return null;
+ if(String(env.RATE_LIMITS_REQUIRED||"").toLowerCase()!=="true")return null;
  if(!env.REALTIME||typeof env.REALTIME.idFromName!=="function"||typeof env.REALTIME.get!=="function"){
   if(String(env.RATE_LIMITS_REQUIRED||"").toLowerCase()==="true")return json({error:"リクエスト保護サービスを利用できません。時間をおいて再度お試しください"},503);
   return null;

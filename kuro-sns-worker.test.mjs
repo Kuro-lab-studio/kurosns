@@ -3421,6 +3421,30 @@ test("PWA service workers cache only the app shell and explicitly allowlisted st
  assert.doesNotMatch(mobileWorker,/staticDependency/,"arbitrary CDN scripts, styles, and fonts must not be cached");
 });
 
+
+test("desktop and mobile forward dialogs support recent multi-selection and lazy community channels",()=>{
+ const sources=["assets/js/core.js","mobile/assets/js/core.js"].map(path=>fs.readFileSync(new URL("./"+path,import.meta.url),"utf8"));
+ const forwardSources=sources.map(source=>{
+  const start=source.indexOf("async function openForwardDialog(message,source){");
+  const end=source.indexOf("\\nconst pendingCommunitySends=new Map();",start);
+  assert.ok(start>=0&&end>start,"forward dialog must be defined");
+  return source.slice(start,end);
+ });
+ assert.equal(forwardSources[0],forwardSources[1],"desktop and mobile forward logic must remain in sync");
+ const forward=forwardSources[0];
+ assert.match(forward,/visibleCount:10/,"initial forward destinations must be limited");
+ assert.match(forward,/selected:new Map\(\)/,"multiple destinations must be selectable");
+ assert.match(forward,/kuro-sns-forward-recents-v1/,"recent destinations must be remembered");
+ assert.match(forward,/trigger\.onclick=async\(\)=>/,"community channels must load when the community is expanded");
+ assert.match(forward,/API\.channels\(target\.id\)/);
+ assert.doesNotMatch(forward,/for\(const community of communities\)/,"opening the dialog must not load every community's channels");
+ assert.match(forward,/channelQuery=communityMatchesQuery\?'':query/,"community and channel names must both be searchable");
+ assert.match(forward,/失敗した相手だけ再試行/,"partial failures must be retryable without resending successes");
+ assert.match(forward,/Math\.min\(4,jobs\.length\)/,"multi-destination sends must have bounded concurrency");
+ assert.match(forward,/closeOnBackdrop/,"backdrop close must restore dialog styles");
+ assert.match(forward,/closeOnEscape/,"Escape close must restore dialog styles");
+});
+
 test("chat read receipts aggregate counts and load reader profiles only on demand",()=>{
  const worker=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
  assert.match(worker,/SELECT COUNT\(\*\) AS count FROM group_members WHERE group_id=\? AND left_at IS NULL/);

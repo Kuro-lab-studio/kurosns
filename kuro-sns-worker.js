@@ -330,12 +330,34 @@ async function hasReportModerationAccess(u,env){
 }
 async function supabaseRest(env,token,resource,options={}){
  if(!env.SUPABASE_URL||!env.SUPABASE_ANON_KEY)throw Object.assign(new Error("Supabase環境変数が未設定です"),{status:503});
+ const method=String(options.method||"GET").toUpperCase();
  const headers={apikey:env.SUPABASE_ANON_KEY,authorization:"Bearer "+token,accept:"application/json"};
- const init={method:options.method||"GET",headers};
+ const init={method,headers};
  if(options.body!==undefined){headers["content-type"]="application/json";init.body=JSON.stringify(options.body);}
  if(options.prefer)headers.Prefer=options.prefer;
- const response=await fetch(env.SUPABASE_URL.replace(/\/$/,"")+"/rest/v1/"+resource,init);
- if(!response.ok)throw Object.assign(new Error("Supabaseプロフィールの読み書きに失敗しました"),{status:response.status===401?401:response.status===403?403:502});
+ const target=env.SUPABASE_URL.replace(/\/$/,"")+"/rest/v1/"+resource;
+ const maxAttempts=method==="GET"?3:1;
+ let response=null,lastError=null;
+ for(let attempt=1;attempt<=maxAttempts;attempt++){
+  try{
+   response=await fetch(target,init);
+   lastError=null;
+  }catch(error){
+   response=null;
+   lastError=error;
+  }
+  const status=Number(response?.status)||0;
+  const retryable=!!lastError||[408,425,429,500,502,503,504,520].includes(status);
+  if(!retryable||attempt>=maxAttempts)break;
+  if(response?.body){try{await response.body.cancel()}catch(_){}}
+  const retryAfter=Number(response?.headers?.get("retry-after")||0);
+  const delayMs=Number.isFinite(retryAfter)&&retryAfter>0
+   ?Math.min(1000,retryAfter*1000)
+   :80*attempt;
+  await new Promise(resolve=>setTimeout(resolve,delayMs));
+ }
+ if(lastError)throw Object.assign(new Error("Supabaseへの接続に失敗しました"),{status:502,cause:lastError});
+ if(!response||!response.ok)throw Object.assign(new Error("Supabaseプロフィールの読み書きに失敗しました"),{status:response?.status===401?401:response?.status===403?403:502});
  if(response.status===204)return null;
  return await parse(response);
 }
@@ -1161,6 +1183,9 @@ async function broadcast(env,userId,event){
  const packet=withRealtimeEventId(event);
  const result=await publishRealtimeWithRetries(env,userId,packet,3);
  if(result.ok)return"delivered";
+ // An offline recipient receives persisted chat changes through the incremental
+ // /changes endpoint after reconnecting; do not retry or log this as a delivery error.
+ if(result.reason==="no_connected_clients")return"offline";
  if(!result.retryable){
   console.warn("[kuro-sns-worker] realtime publish rejected permanently",{userId,eventId:packet.eventId,status:result.status||null,reason:result.reason});
   return"failed";
@@ -1180,7 +1205,7 @@ export async function broadcastToRecipients(env,recipients,events,concurrency=RE
  const eventList=(Array.isArray(events)?events:[events]).filter(event=>event&&typeof event==="object");
  if(!recipientIds.length||!eventList.length)return{recipientCount:recipientIds.length,deliveredRecipients:0,failedRecipients:0};
  const workerCount=Math.max(1,Math.min(recipientIds.length,Math.floor(Number(concurrency)||1)));
- let cursor=0,deliveredRecipients=0,queuedRecipients=0,failedRecipients=0;
+ let cursor=0,deliveredRecipients=0,queuedRecipients=0,offlineRecipients=0,failedRecipients=0;
  await Promise.all(Array.from({length:workerCount},async()=>{
   while(true){
    const index=cursor++;
@@ -1197,8 +1222,9 @@ export async function broadcastToRecipients(env,recipients,events,concurrency=RE
     }
    }
    // Once one event is deferred, defer later events for this recipient too.
-   // This prevents a newer event from overtaking its earlier retry.
+   // Offline recipients need no queue: their persisted changes are caught up on reconnect.
    for(const event of eventList){
+    if(recipientState==="offline")break;
     if(recipientState==="queued"||recipientState==="failed"){
      const queued=await enqueueRealtimeDelivery(env,userId,event,"ordered_after_deferred_event");
      if(!queued)recipientState="failed";
@@ -1210,10 +1236,11 @@ export async function broadcastToRecipients(env,recipients,events,concurrency=RE
    }
    if(recipientState==="delivered")deliveredRecipients++;
    else if(recipientState==="queued")queuedRecipients++;
+   else if(recipientState==="offline")offlineRecipients++;
    else failedRecipients++;
   }
  }));
- return{recipientCount:recipientIds.length,deliveredRecipients,queuedRecipients,failedRecipients};
+ return{recipientCount:recipientIds.length,deliveredRecipients,queuedRecipients,...(offlineRecipients?{offlineRecipients}:{}),failedRecipients};
 }
 async function broadcastChatMutation(env,conversationId,group,actorId,event){
  const db=group?env.DB_GROUP:env.DB_DM;

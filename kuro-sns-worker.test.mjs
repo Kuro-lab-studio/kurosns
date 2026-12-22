@@ -83,6 +83,49 @@ test("desktop and mobile avatar resolvers normalize canonical Worker storage URL
  }
 });
 
+
+test("desktop and mobile avatar retry URLs bypass cached failed proxy responses",()=>{
+ for(const path of ["assets/js/core.js","mobile/assets/js/core.js"]){
+  const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
+  const start=source.indexOf("function avatarRetrySource(source,attempt){");
+  const end=source.indexOf("\nconst av=",start);
+  assert.ok(start>=0&&end>start,path+" must contain the avatar retry resolver");
+  const resolver=source.slice(start,end);
+  const sandbox={
+   window:{location:{href:"https://kuro2.cc.cd/profile"}},
+   URL,
+   input:"https://kuro2.cc.cd/api/supabase-proxy/storage/v1/object/public/avatars/11111111-1111-4111-8111-111111111111/avatar-22222222-2222-4222-8222-222222222222.jpg"
+  };
+  vm.runInNewContext(resolver+"\nresult=avatarRetrySource(input,1);",sandbox);
+  const result=new URL(sandbox.result);
+  assert.equal(result.pathname,new URL(sandbox.input).pathname,path+" must preserve the proxy path");
+  assert.match(result.searchParams.get("_kuro_avatar_retry"),/^1-\d+$/,path+" must add a unique retry query");
+ }
+});
+
+test("desktop and mobile realtime clients fail over from kuro2 to the canonical Worker hostname",()=>{
+ for(const path of ["assets/js/core.js","mobile/assets/js/core.js"]){
+  const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
+  const start=source.indexOf("function realtimeSocketBaseCandidates(){");
+  const end=source.indexOf("\nlet eventsSocketBaseIndex=0;",start);
+  assert.ok(start>=0&&end>start,path+" must define realtime socket candidates");
+  const helper=source.slice(start,end);
+  const sandbox={API_BASE:"/api",window:{location:{href:"https://kuro2.cc.cd/"}}};
+  vm.runInNewContext(helper+"\nresult=realtimeSocketBaseCandidates();",sandbox);
+  assert.deepEqual(Array.from(sandbox.result),[
+   "wss://kuro2.cc.cd/api",
+   "wss://api.kurosns.cc.cd/api"
+  ],path+" must prefer the current host then the canonical Worker host");
+ }
+});
+
+test("realtime WebSocket handoff logs non-101 Durable Object responses without logging auth protocols",()=>{
+ const source=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
+ assert.ok(source.includes("Durable Object rejected WebSocket upgrade"));
+ assert.ok(source.includes("Durable Object WebSocket handoff failed"));
+ assert.ok(source.includes("roomKind:kind,status:response.status"));
+});
+
 test("desktop and mobile profile paths read and write the canonical Worker endpoints",()=>{
   for(const path of ["assets/js/core.js","mobile/assets/js/core.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
@@ -97,7 +140,7 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    assert.match(html,/core\.js\?v=20261222-pushpermission1/,htmlPath+" must request the notification-recovery core bundle");
+    assert.match(html,/core\.js\?v=20261222-realtimeavatarfix1/,htmlPath+" must request the notification-recovery core bundle");
   }
   for(const path of ["sw.js","mobile/mobile-sw.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
@@ -3616,8 +3659,8 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261222-pushpermission1"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261222-pushpermission1"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261222-realtimeavatarfix1"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261222-realtimeavatarfix1"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");

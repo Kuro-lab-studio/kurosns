@@ -5271,7 +5271,22 @@ export default {async fetch(request,env,ctx){
    const roomName=kind==="user"?"user:"+roomId:kind+":"+roomId;
    const stub=env.REALTIME.get(env.REALTIME.idFromName(roomName));
    const target=new URL(request.url);target.pathname="/ws";target.searchParams.set("userId",user.id);target.searchParams.set("roomKind",kind);
-   return await stub.fetch(new Request(target.toString(),request));
+   try{
+    const response=await stub.fetch(new Request(target.toString(),request));
+    if(response.status!==101){
+     let detail="";try{detail=(await response.clone().text()).slice(0,240)}catch(_){}
+     console.error("[kuro-sns-realtime] Durable Object rejected WebSocket upgrade",{
+      roomKind:kind,status:response.status,contentType:response.headers.get("content-type")||"",
+      detail,cfRay:String(request.headers.get("cf-ray")||"")
+     });
+    }
+    return response;
+   }catch(error){
+    console.error("[kuro-sns-realtime] Durable Object WebSocket handoff failed",{
+     roomKind:kind,message:String(error?.message||error),cfRay:String(request.headers.get("cf-ray")||"")
+    });
+    throw error;
+   }
   }
   return cors(await route(request,env,user,ctx),request,env);
  }catch(e){

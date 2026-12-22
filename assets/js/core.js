@@ -173,7 +173,8 @@ function avatarRetrySource(source,attempt){
   if(!attempt||/^data:|^blob:/i.test(String(source||'')))return source;
   try{
     const url=new URL(source,window.location.href);
-    if(/\/storage\/v1\/object\/public\/avatars\//i.test(url.pathname)){
+    // Also match Worker proxy URLs such as /api/supabase-proxy/storage/...
+    if(/(?:^|\/)storage\/v1\/object\/public\/avatars\//i.test(url.pathname)){
       url.searchParams.set('_kuro_avatar_retry',String(attempt)+'-'+Date.now());
       return url.href;
     }
@@ -2526,6 +2527,25 @@ function stopEvents(){
   if(eventsHeartbeatTimer){clearInterval(eventsHeartbeatTimer);eventsHeartbeatTimer=null}
   const socket=es;es=null;if(socket){socket.onclose=null;try{socket.close()}catch(_){}}
 }
+function realtimeSocketBaseCandidates(){
+  const candidates=[];
+  try{
+    const apiUrl=new URL(API_BASE,window.location.href);
+    apiUrl.protocol=apiUrl.protocol==='https:'?'wss:':'ws:';
+    apiUrl.search='';apiUrl.hash='';
+    const primary=apiUrl.origin+apiUrl.pathname.replace(/\/+$/,'');
+    if(primary)candidates.push(primary);
+    // kuro2 is a routed hostname; retry through the canonical Worker custom domain
+    // if the route-level WebSocket handshake fails before it opens.
+    if(apiUrl.hostname.toLowerCase()==='kuro2.cc.cd'){
+      apiUrl.hostname='api.kurosns.cc.cd';
+      const fallback=apiUrl.origin+apiUrl.pathname.replace(/\/+$/,'');
+      if(fallback&&!candidates.includes(fallback))candidates.push(fallback);
+    }
+  }catch(_){}
+  return candidates.length?candidates:[String(API_BASE||'/api')];
+}
+let eventsSocketBaseIndex=0;
 let eventsStarting=false;
 async function startEvents(){
   if(!REMOTE||es||eventsStarting||!token||!ME||eventsManuallyStopped)return;
@@ -2540,9 +2560,13 @@ async function startEvents(){
       else return;
     }
     if(!token||!ME||eventsManuallyStopped||es)return;
-    const socketBase=API_BASE.startsWith('https://')?'wss://'+API_BASE.slice(8):API_BASE.startsWith('http://')?'ws://'+API_BASE.slice(7):API_BASE;
+    const socketBases=realtimeSocketBaseCandidates();
+    const socketBaseIndex=eventsSocketBaseIndex%socketBases.length;
+    const socketBase=socketBases[socketBaseIndex];
+    let socketOpened=false;
     const socket=new WebSocket(socketBase+'/realtime/user:'+encodeURIComponent(ME.id),['kuro-sns','bearer.'+token]);es=socket;
     socket.onopen=()=>{
+      socketOpened=true;eventsSocketBaseIndex=socketBaseIndex;
       if(eventsRetryTimer){clearTimeout(eventsRetryTimer);eventsRetryTimer=null;}
       eventsRetryDelay=1000;eventsLastPongAt=Date.now();
       if(eventsHeartbeatTimer)clearInterval(eventsHeartbeatTimer);
@@ -2555,12 +2579,21 @@ async function startEvents(){
       syncActiveData({force:true,reason:'realtime-connected'}).catch(error=>console.warn('Realtime reconnect sync failed:',error));
     };
     socket.onmessage=handleRealtimeEvent;
-    socket.onclose=()=>{
+    socket.onclose=event=>{
       if(es===socket)es=null;
       if(eventsHeartbeatTimer){clearInterval(eventsHeartbeatTimer);eventsHeartbeatTimer=null}
+      if(!socketOpened&&socketBases.length>1){
+        eventsSocketBaseIndex=(socketBaseIndex+1)%socketBases.length;
+        console.warn('Realtime WebSocket handshake failed; switching API host',{
+          host:new URL(socketBase).host,code:event.code
+        });
+      }else eventsSocketBaseIndex=socketBaseIndex;
       scheduleEventsReconnect();
     };
-    socket.onerror=()=>{try{socket.close()}catch(_){}};
+    socket.onerror=()=>{
+      console.warn('Realtime WebSocket error',{host:new URL(socketBase).host});
+      try{socket.close()}catch(_){}
+    };
   }catch(error){console.warn('Realtime connection failed',error);es=null;scheduleEventsReconnect()}
   finally{eventsStarting=false}
 }

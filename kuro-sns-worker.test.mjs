@@ -667,7 +667,7 @@ test("PATCH /conversations/:id/messages rejects edits by another DM participant"
 
 test("DELETE /conversations/:id/messages allows only the original DM sender",async t=>{
  mockSupabase(t);
- const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:USER_ID}:null});
+ const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id,media_json FROM direct_messages")?{sender_id:USER_ID}:null});
  const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1",{
   method:"DELETE",headers:{authorization:"Bearer verified-access-token"}
  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
@@ -679,7 +679,7 @@ test("DELETE /conversations/:id/messages allows only the original DM sender",asy
 
 test("DELETE /conversations/:id/messages rejects deletion by another DM participant",async t=>{
  mockSupabase(t);
- const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:PEER_ID}:null});
+ const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id,media_json FROM direct_messages")?{sender_id:PEER_ID}:null});
  const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1",{
   method:"DELETE",headers:{authorization:"Bearer verified-access-token"}
  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
@@ -2722,7 +2722,7 @@ test("POST /stories stores story body, media and an exact 30-day expiration",asy
 
 test("DELETE /stories/:id removes the owner's story and its reactions",async t=>{
  mockSupabaseProfiles(t);
- const socialDb=new FakeD1({firstValue:sql=>sql.includes("SELECT author_id FROM stories")?{author_id:USER_ID}:null});
+ const socialDb=new FakeD1({firstValue:sql=>sql.includes("SELECT author_id,media_json FROM stories")?{author_id:USER_ID}:null});
  const likesDb=new FakeD1();
  const response=await worker.fetch(new Request("https://example.test/api/stories/story-1",{
   method:"DELETE",headers:{authorization:"Bearer verified-access-token"}
@@ -2735,7 +2735,7 @@ test("DELETE /stories/:id removes the owner's story and its reactions",async t=>
 
 test("DELETE /stories/:id rejects another user's story without deleting it",async t=>{
  mockSupabaseProfiles(t);
- const socialDb=new FakeD1({firstValue:sql=>sql.includes("SELECT author_id FROM stories")?{author_id:PEER_ID}:null});
+ const socialDb=new FakeD1({firstValue:sql=>sql.includes("SELECT author_id,media_json FROM stories")?{author_id:PEER_ID}:null});
  const likesDb=new FakeD1();
  const response=await worker.fetch(new Request("https://example.test/api/stories/story-1",{
   method:"DELETE",headers:{authorization:"Bearer verified-access-token"}

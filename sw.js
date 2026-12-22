@@ -1,5 +1,5 @@
 const KURO_STATIC_CACHE_PREFIX = "kuro-sns-shell-";
-const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261222-botprofiles1";
+const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261222-botprofiles2";
 const KURO_APP_DOCUMENT_URL = "/";
 const KURO_SUPABASE_SDK_URL = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0";
 const KURO_APP_SHELL_ASSETS = [
@@ -13,7 +13,7 @@ const KURO_APP_SHELL_ASSETS = [
   "/assets/js/features/home.js?v=20261221-guestmode1",
   "/assets/js/features/search.js?v=20261222-botprofiles1",
   "/assets/js/features/posts.js?v=20261221-guestmode1",
-  "/assets/js/features/community.js?v=20261222-botprofiles1",
+  "/assets/js/features/community.js?v=20261222-botprofiles2",
   "/assets/js/features/settings.js?v=20261219-reports1",
   "/assets/js/features/chat.js?v=20261219-pushfix3",
   "/assets/js/features/notifications.js?v=20261222-pushpermission1",

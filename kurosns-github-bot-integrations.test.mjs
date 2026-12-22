@@ -40,7 +40,7 @@ test("Issue assignments and pull-request review events notify without filtering 
 test("Bot Portal supports multiple GitHub repositories per Bot and channel routing", () => {
   const html = read("bots/index.html");
   const script = read("bots/bots.js");
-  assert.match(html, /20261222-github1/);
+  assert.match(html, /20261222-github2/);
   assert.match(script, /GitHub連携/);
   assert.match(script, /integration-options/);
   assert.match(script, /owner\/repository/);

@@ -4528,12 +4528,30 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   const requestedHandle=String(x[1]||"").trim().toLowerCase();
   if(env.DB_SOCIAL&&/^[a-z0-9_]{3,32}$/.test(requestedHandle)){
    const botRow=await first(stmt(env.DB_SOCIAL,
-    "SELECT b.id,b.bot_user_id,b.owner_user_id,b.handle,b.name,b.description,b.icon_url,b.banner_url,b.website_url,b.social_links_json,b.status,b.visibility FROM bots b WHERE lower(b.handle)=? AND b.status<>'deleted' AND ((b.visibility='public' AND b.status='approved') OR b.owner_user_id=? OR EXISTS (SELECT 1 FROM bot_installations bi JOIN community_members cm ON cm.community_id=bi.community_id WHERE bi.bot_id=b.id AND bi.status='active' AND cm.user_id=?)) LIMIT 1",
-    requestedHandle,u.id,u.id
+    "SELECT b.id,b.bot_user_id,b.owner_user_id,b.handle,b.name,b.description,b.icon_url,b.banner_url,b.website_url,b.social_links_json,b.status,b.visibility FROM bots b WHERE lower(b.handle)=? AND b.status<>'deleted' LIMIT 1",
+    requestedHandle
    ));
    if(botRow){
-    const postCount=env.DB_POSTS?await first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS posts FROM posts WHERE author_id=? AND parent_id IS NULL",botRow.bot_user_id)):null;
-    return json({...botProfileFromRow(botRow),posts:Number(postCount?.posts||0),followers:0,following:0,isMe:String(botRow.owner_user_id)===String(u.id),isFollowing:false});
+    let canView=(botRow.visibility==="public"&&botRow.status==="approved")||String(botRow.owner_user_id)===String(u.id);
+    if(!canView&&env.DB_COMMUNITY){
+     const installations=await all(stmt(env.DB_SOCIAL,
+      "SELECT community_id FROM bot_installations WHERE bot_id=? AND status='active' ORDER BY installed_at DESC LIMIT 100",
+      botRow.id
+     ));
+     const communityIds=[...new Set(installations.map(row=>String(row.community_id||"")).filter(Boolean))];
+     if(communityIds.length){
+      const placeholders=communityIds.map(()=>"?").join(",");
+      const membership=await first(stmt(env.DB_COMMUNITY,
+       "SELECT 1 AS ok FROM community_members WHERE user_id=? AND community_id IN ("+placeholders+") LIMIT 1",
+       u.id,...communityIds
+      ));
+      canView=!!membership;
+     }
+    }
+    if(canView){
+     const postCount=env.DB_POSTS?await first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS posts FROM posts WHERE author_id=? AND parent_id IS NULL",botRow.bot_user_id)):null;
+     return json({...botProfileFromRow(botRow),posts:Number(postCount?.posts||0),followers:0,following:0,isMe:String(botRow.owner_user_id)===String(u.id),isFollowing:false});
+    }
    }
   }
   const target=await resolveUserId(env,x[1],u._accessToken);

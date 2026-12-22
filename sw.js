@@ -16,7 +16,7 @@ const KURO_APP_SHELL_ASSETS = [
   "/assets/js/features/community.js?v=20261222-menufix3",
   "/assets/js/features/settings.js?v=20261219-reports1",
   "/assets/js/features/chat.js?v=20261222-menufix3",
-  "/assets/js/features/notifications.js?v=20261222-realtimeavatarfix1",
+  "/assets/js/features/notifications.js?v=20261222-pushpermission1",
   "/assets/js/features/profile.js?v=20261222-botprofiles1",
   "/assets/js/features/calls.js?v=20261219-callflow1",
   "/logo/kurolab_icon_maru_48.png",

@@ -29,6 +29,8 @@ for (const variant of variants) {
     const status = core.slice(start, end);
     assert.match(status, /navigator\.serviceWorker\.getRegistration\('\/'\)/);
     assert.doesNotMatch(status, /navigator\.serviceWorker\.register\('\/sw\.js'/);
+    assert.match(status, /registration&&registration\.pushManager\s*\?\s*await registration\.pushManager\.getSubscription\(\)/);
+    assert.doesNotMatch(status, /registration\.active\s*&&\s*registration\.pushManager/);
     assert.match(status, /permission==='granted'/);
     assert.match(status, /通知登録を復旧/);
   });

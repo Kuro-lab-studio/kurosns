@@ -4006,7 +4006,9 @@ async function refreshKuroPushStatus(){
   try{
     // /mobile/ may have its own offline worker; inspect only the root Push worker.
     const registration=await navigator.serviceWorker.getRegistration('/');
-    const subscription=registration&&registration.active&&registration.pushManager
+    // PushManager belongs to the registration, not only to its active worker.
+    // During a worker update, active can briefly be null even though the saved subscription still exists.
+    const subscription=registration&&registration.pushManager
       ?await registration.pushManager.getSubscription()
       :null;
     let keyMatches=true;

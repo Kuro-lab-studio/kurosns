@@ -1,5 +1,5 @@
 const KURO_STATIC_CACHE_PREFIX = "kuro-sns-shell-";
-const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261222-menufix3";
+const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261222-pushstatefix1";
 const KURO_APP_DOCUMENT_URL = "/";
 const KURO_SUPABASE_SDK_URL = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0";
 const KURO_APP_SHELL_ASSETS = [
@@ -9,7 +9,7 @@ const KURO_APP_SHELL_ASSETS = [
   "/christmas.css?v=20261216-light1",
   "/kuro-sns-config.js?v=20261214-kuro2-same-origin3",
   "/assets/js/kuro-sns-feature-loader.js?v=20261222-menufix3",
-  "/assets/js/core.js?v=20261222-realtimeavatarfix1",
+  "/assets/js/core.js?v=20261222-pushstatefix1",
   "/assets/js/features/home.js?v=20261221-guestmode1",
   "/assets/js/features/search.js?v=20261222-botprofiles1",
   "/assets/js/features/posts.js?v=20261221-guestmode1",

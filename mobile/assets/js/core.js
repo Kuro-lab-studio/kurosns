@@ -917,6 +917,7 @@ const RemoteAPI={
   reviewCommunityJoinRequest:(communityId,requestId,action)=>R('POST','/communities/'+communityId+'/join-requests/'+requestId,{action}),
   updateChannel:(id,b)=>R('PATCH','/channels/'+id,b),deleteChannel:id=>R('DELETE','/channels/'+id),
   markChannelRead:id=>R('POST','/channels/'+id+'/read'),
+  markChannelNotificationsRead:id=>R('POST','/channels/'+encodeURIComponent(id)+'/notifications/read'),
   setChannelMuted:(id,muted)=>R('PATCH','/channels/'+id+'/settings',{muted:!!muted}),
   communityPins:id=>R('GET','/channels/'+id+'/pins'),
   pinCommunityMessage:(channelId,messageId)=>R('POST','/channels/'+channelId+'/pins',{messageId}),
@@ -957,7 +958,7 @@ const RemoteAPI={
   search:(query,type)=>R('GET','/search?'+new URLSearchParams({q:String(query||''),type:String(type||'posts')}).toString()),
   searchConversationMessages:(id,q,isGroup=false)=>R('GET',(isGroup?'/groups/':'/conversations/')+encodeURIComponent(id)+'/search?q='+encodeURIComponent(q)),
   leaveGroupConv:id=>R('DELETE','/groups/'+id),
-  messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),messagesAfter:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),messageChanges:(i,cursor)=>R('GET','/conversations/'+encodeURIComponent(i)+'/changes?'+new URLSearchParams({limit:100,...(cursor||{})}).toString()),
+  messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),messagesAfter:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),markConversationNotificationsRead:id=>R('POST','/conversations/'+encodeURIComponent(id)+'/notifications/read'),messageChanges:(i,cursor)=>R('GET','/conversations/'+encodeURIComponent(i)+'/changes?'+new URLSearchParams({limit:100,...(cursor||{})}).toString()),
   groupReadUsers:(conversationId,messageId)=>R('GET','/conversations/'+encodeURIComponent(conversationId)+'/messages/'+encodeURIComponent(messageId)+'/readers'),
   setConvMuted:(id,muted,isGroup=false)=>isGroup?R('PATCH','/groups/'+id+'/settings',{muted:!!muted}):Promise.resolve((()=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return true})()),
   notifsSummary:()=>R('GET','/notifications?limit=20&includeUnreadCount=1'),
@@ -4042,8 +4043,30 @@ notificationListElement.addEventListener('click',event=>{
   });
 });
 $('#readall').onclick=async()=>{
-  try{await API.readNotifs();await Promise.all([loadNotifs(),badges(true)]);toast('すべての通知を既読にしました')}
-  catch(error){toast(error.message||'通知を既読にできませんでした')}
+  const button=$('#readall');
+  if(button)button.disabled=true;
+  try{
+    await API.readNotifs();
+    const readAt=new Date().toISOString();
+    const markCachedItemsRead=items=>(Array.isArray(items)?items:[]).forEach(item=>{
+      if(item){item.read=true;item.read_at=item.read_at||readAt;item.readPending=false}
+    });
+    const notificationBox=$('#nlist');
+    markCachedItemsRead(notificationBox&&notificationBox._items);
+    markCachedItemsRead(badgeNotificationCache);
+    if(typeof notificationItemsById!=='undefined'&&notificationItemsById instanceof Map){
+      markCachedItemsRead(Array.from(notificationItemsById.values()));
+    }
+    updateLocalBadges();
+    await Promise.all([loadNotifs({preserveScroll:true}),badges(true)]);
+    toast('すべての通知を既読にしました');
+  }catch(error){
+    toast(error.message||'通知を既読にできませんでした');
+  }finally{
+    const knownItems=typeof notificationItemsById!=='undefined'&&notificationItemsById instanceof Map
+      ?Array.from(notificationItemsById.values()):[];
+    if(button)button.disabled=!knownItems.some(item=>item&&!item.read);
+  }
 };
 
 

@@ -3500,6 +3500,14 @@ async function route(request,env,u,ctx){
   await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_channel_settings(channel_id,user_id,muted,last_read_at,updated_at) VALUES(?,?,0,?,?) ON CONFLICT(channel_id,user_id) DO UPDATE SET last_read_at=excluded.last_read_at,updated_at=excluded.updated_at",x[1],u.id,ts,ts));
   return json({ok:true,lastReadAt:ts});
  }
+ x=p.match(/^\/channels\/([^/]+)\/notifications\/read$/);
+ if(x&&m==="POST"){
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_channels c JOIN community_members m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?",x[1],u.id));
+  if(!member&&!isSuperAdmin(u))return bad("チャンネルに参加していません",403);
+  if(!env.DB_SOCIAL)return bad("通知データベースに接続できません",503);
+  const updatedNotifications=await all(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL AND json_valid(payload)=1 AND json_extract(payload,'$.channelId')=? RETURNING id",now(),u.id,x[1]));
+  return json({ok:true,updated:updatedNotifications.length});
+ }
  x=p.match(/^\/channels\/([^/]+)\/pins$/);
  if(x&&m==="GET"){
   const member=await first(stmt(env.DB_COMMUNITY,"SELECT c.community_id FROM community_channels c JOIN community_members m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?",x[1],u.id));

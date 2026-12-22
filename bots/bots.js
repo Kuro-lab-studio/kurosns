@@ -209,7 +209,7 @@
     groups.get(communityId).append(item);
    });
    if(!options.length){
-    const item=node("option","","送信権限があるBot追加済みチャンネルがありません");
+    const item=node("option","","Botをコミュニティに追加すると選択できます");
     item.value="";item.disabled=true;destination.append(item);destination.disabled=true;
    }
    destinationField.append(destinationLabel,destination);
@@ -241,10 +241,61 @@
     finally{add.disabled=false}
    },"");
    add.disabled=!options.length;
-   const emptyReason=optionsResult.reason==="send_messages_permission_required"?"Botはコミュニティに追加されていますが、「メッセージ送信」権限が無効です。インストール先から権限を有効にしてください。":optionsResult.reason==="bot_not_installed"?"先にBotを通知先コミュニティへ追加してください。":"通知先コミュニティにチャンネルがありません。";
-   const formHint=node("p","hint",options.length?"通知先は、このBotが追加済みで「メッセージ送信」権限を持つチャンネルから選べます。Bot所有者が後からコミュニティを退出していても設定できます。":emptyReason);
+   const emptyReason=optionsResult.reason==="send_messages_permission_required"
+    ?"Botはコミュニティに追加されていますが、「メッセージ送信」権限がありません。下から権限を付け直せます。"
+    :optionsResult.reason==="bot_not_installed"
+     ?"通知先を選ぶ前に、先にBotをコミュニティへ追加してください。下の欄で追加先を選べます。"
+     :"送信可能なチャンネルがありません。下からチャンネルのあるコミュニティを選んでBotを追加できます。";
+   const formHint=node("p","hint",options.length
+    ?"通知先は、このBotが追加済みで「メッセージ送信」権限を持つチャンネルから選べます。"
+    :emptyReason);
    form.append(repoField,destinationField,eventWrap,add,formHint);
-   if(!options.length)form.append(button("先にBotをコミュニティへ追加",()=>openInstallFlow(selectedBot),"secondary"));
+
+   if(!options.length){
+    const setup=node("div","tokenbox");
+    setup.append(node("strong","","通知先チャンネルを使えるようにする"));
+    setup.append(node("p","hint","コミュニティを選択してBotを追加します。GitHub通知を投稿するため「メッセージ送信」権限だけを付与します。"));
+    try{
+     const communities=(await getCommunities()).filter(canInstallBotToCommunity);
+     if(!communities.length){
+      setup.append(node("p","hint","追加できるコミュニティがありません。コミュニティのオーナー、またはメンバー管理権限を持つ管理者アカウントで操作してください。"));
+     }else{
+      const communityField=node("div","field"),communityLabel=node("label","","Botを追加するコミュニティ"),communitySelect=document.createElement("select");
+      communitySelect.id="githubInstallCommunity";communityLabel.htmlFor=communitySelect.id;
+      const communityPlaceholder=node("option","","コミュニティを選択");
+      communityPlaceholder.value="";communityPlaceholder.disabled=true;communityPlaceholder.selected=true;communitySelect.append(communityPlaceholder);
+      communities.forEach(community=>{
+       const option=node("option","",community.name||community.id);option.value=community.id;communitySelect.append(option);
+      });
+      communityField.append(communityLabel,communitySelect);
+      const permissionRow=node("label","checkboxline"),sendPermission=document.createElement("input");
+      sendPermission.type="checkbox";sendPermission.checked=true;
+      permissionRow.append(sendPermission,document.createTextNode("メッセージ送信を許可する（GitHub通知の投稿に必要）"));
+      const install=button("Botを追加してチャンネルを読み込む",async()=>{
+       if(!communitySelect.value){toast("コミュニティを選択してください");return}
+       if(!sendPermission.checked){toast("GitHub通知にはメッセージ送信権限が必要です");return}
+       install.disabled=true;
+       try{
+        await api(botPath+"/installations",{method:"POST",body:{communityId:communitySelect.value,permissions:{readMessages:false,sendMessages:true,useCommands:false}}});
+        toast("Botを追加しました。通知先チャンネルを読み込みます。");
+        await selectBot(selectedBotId);
+       }catch(error){
+        toast(error.message||"Botを追加できませんでした");
+        install.disabled=false;
+       }
+      },"");
+      const updateInstallState=()=>{install.disabled=!communitySelect.value||!sendPermission.checked};
+      communitySelect.addEventListener("change",updateInstallState);
+      sendPermission.addEventListener("change",updateInstallState);
+      updateInstallState();
+      setup.append(communityField,permissionRow,install);
+     }
+    }catch(error){
+     setup.append(node("p","hint","コミュニティ一覧を取得できませんでした: "+error.message));
+    }
+    form.append(setup);
+   }
+
    host.append(form,node("div","sep"));
    const listHost=node("div","stack");host.append(node("h3","","登録済みGitHub連携"),listHost);
    await refreshGithubIntegrationList(listHost,botPath,integrationResult);
@@ -312,13 +363,19 @@
    if(!(result.items||[]).length)host.append(node("div","hint","追加先のコミュニティはありません"));
   }catch(error){host.append(node("div","hint","インストール情報を取得できませんでした: "+error.message))}
  }
+ function canInstallBotToCommunity(community){
+  if(!community||!community.id)return false;
+  const role=String(community.role||"").toLowerCase();
+  const permissions=community.permissions&&typeof community.permissions==="object"?community.permissions:{};
+  return community.superAdmin===true||role==="owner"||permissions.all===true||permissions.manageMembers===true;
+ }
  async function getCommunities(){
   const result=await api("/communities");return Array.isArray(result)?result:(Array.isArray(result.items)?result.items:[]);
  }
  async function openInstallFlow(bot){
   try{
-   const communities=await getCommunities(),active=communities.filter(c=>c&&c.id);
-   if(!active.length){toast("追加できるコミュニティがありません");return}
+   const communities=await getCommunities(),active=communities.filter(canInstallBotToCommunity);
+   if(!active.length){toast("Botを追加できる管理権限のあるコミュニティがありません");return}
    const panel=node("div","panel");panel.style.marginTop="14px";
    panel.append(node("h3","","Botを追加するコミュニティを選択"));
    const select=document.createElement("select");active.forEach(c=>{const opt=node("option","",c.name||c.id);opt.value=c.id;select.append(opt)});panel.append(select);

@@ -21,6 +21,8 @@ jobs:
           node-version: 22
       - name: Run Bot platform regression tests
         run: node --test kurosns-bots.test.mjs
+      - name: Run GitHub Bot integration regression tests
+        run: node --test kurosns-github-bot-integrations.test.mjs
       - name: Run report regression tests
         run: node --test kuro-sns-reports.test.mjs kuro-sns-hardening.test.mjs
       - name: Run existing tests

@@ -3950,3 +3950,26 @@ test("manual Cloudinary media deletion keeps assets still referenced by another 
  assert.equal(result.retained,1);
  assert.equal(socialDb.calls.some(call=>call.sql.includes("INSERT INTO kurosns_media_retention_queue")),false);
 });
+
+
+test("post timeline metrics are fetched in page-sized aggregates, not per-post queries",()=>{
+ const source=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
+ const start=source.indexOf('if(p==="/posts"&&m==="GET"){');
+ const end=source.indexOf('if(p==="/posts"&&m==="POST"){',start);
+ assert.ok(start>=0&&end>start,"post GET route must be present");
+ const route=source.slice(start,end);
+ assert.match(route,/GROUP BY post_id/);
+ assert.match(route,/GROUP BY parent_id/);
+ assert.match(route,/post_bookmarks WHERE user_id=\? AND post_id IN/);
+ assert.doesNotMatch(route,/const repostCount=await first/);
+ assert.doesNotMatch(route,/SELECT COUNT\(\*\) AS n FROM post_reposts WHERE post_id=\?/);
+});
+
+test("DM and group unread/read receipt queries use last-read checkpoints",()=>{
+ const source=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
+ assert.ok(source.includes("dm.created_at>COALESCE(p.last_read_at,0)"),"DM unread count must use the participant read marker");
+ assert.ok(source.includes("gm.created_at>COALESCE(m.last_read_at,0)"),"group unread count must use the member read marker");
+ assert.ok(source.includes("created_at>=? AND created_at<=?"),"read receipt inserts must be bounded to the unread time window");
+ assert.ok(source.includes("m.created_at>=? AND m.created_at<=?"),"read receipt broadcasts must only load newly-read message IDs");
+ assert.doesNotMatch(source,/direct_read_receipts rr WHERE rr.message_id=dm\.id AND rr\.user_id=p\.user_id/);
+});

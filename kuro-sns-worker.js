@@ -2783,19 +2783,28 @@ async function route(request,env,u,ctx){
   const quoteCountIds=[...new Set([...visibleRows.map(row=>String(row.id)),...quoteIds])];
   const quoteCounts=quoteCountIds.length?await all(stmt(env.DB_POSTS,"SELECT quote_post_id,COUNT(*) AS n FROM posts WHERE quote_post_id IN ("+quoteCountIds.map(()=>"?").join(",")+") GROUP BY quote_post_id",...quoteCountIds)):[];
   const quoteCountById=new Map(quoteCounts.map(row=>[String(row.quote_post_id),Number(row.n||0)]));
+  const postIds=visibleRows.map(row=>String(row.id));
+  const postPlaceholders=postIds.map(()=>"?").join(",");
+  const [reactionRows,repostRows,replyRows,savedRows]=postIds.length?await Promise.all([
+   all(stmt(env.DB_LIKES,"SELECT post_id,COUNT(*) AS n,MAX(CASE WHEN user_id=? THEN 1 ELSE 0 END) AS mine FROM post_reactions WHERE post_id IN ("+postPlaceholders+") AND reaction='like' GROUP BY post_id",u.id,...postIds)),
+   all(stmt(env.DB_POSTS,"SELECT post_id,COUNT(*) AS n,MAX(CASE WHEN user_id=? THEN 1 ELSE 0 END) AS mine FROM post_reposts WHERE post_id IN ("+postPlaceholders+") GROUP BY post_id",u.id,...postIds)),
+   all(stmt(env.DB_POSTS,"SELECT parent_id,COUNT(*) AS n FROM posts WHERE parent_id IN ("+postPlaceholders+") GROUP BY parent_id",...postIds)),
+   all(stmt(env.DB_POSTS,"SELECT post_id FROM post_bookmarks WHERE user_id=? AND post_id IN ("+postPlaceholders+")",u.id,...postIds))
+  ]):[[],[],[],[]];
+  const reactionByPostId=new Map(reactionRows.map(row=>[String(row.post_id),row]));
+  const repostByPostId=new Map(repostRows.map(row=>[String(row.post_id),row]));
+  const replyCountByPostId=new Map(replyRows.map(row=>[String(row.parent_id),Number(row.n||0)]));
+  const savedPostIds=new Set(savedRows.map(row=>String(row.post_id)));
   const items=[];
   for(const row of visibleRows){
    const person=profiles.get(String(row.author_id)),authorProfile=person?profileFromRow(person):null;
    const quotedRow=quoteById.get(String(row.quote_post_id||""))||null;
    const quotedPerson=quotedRow&&profiles.get(String(quotedRow.author_id)),quotedProfile=quotedPerson?profileFromRow(quotedPerson):null;
-    const quotedMedia=quotedRow?readPostMedia(quotedRow.media_json):[];
-    const quotedPost=quotedRow?{id:quotedRow.id,uid:quotedRow.author_id,name:quotedProfile?.name||(quotedRow.author_id===u.id?u.name:"ユーザー"),handle:quotedProfile?.handle||"",avatar:quotedProfile?.avatar||"",text:quotedRow.body,media:quotedMedia,img:quotedMedia[0]?.url||"",ts:quotedRow.created_at}:null;
-   const reactions=await first(stmt(env.DB_LIKES,"SELECT COUNT(*) AS n FROM post_reactions WHERE post_id=? AND reaction='like'",row.id));
-   const saved=!!await first(stmt(env.DB_POSTS,"SELECT 1 FROM post_bookmarks WHERE user_id=? AND post_id=?",u.id,row.id));
-   const repostCount=await first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS n FROM post_reposts WHERE post_id=?",row.id));
-   const replyCount=await first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS n FROM posts WHERE parent_id=?",row.id));
-    const media=readPostMedia(row.media_json);
-    items.push({id:row.id,uid:row.author_id,name:authorProfile?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:authorProfile?.handle||"",avatar:authorProfile?.avatar||"",bio:authorProfile?.bio||"",text:row.body,media,img:media[0]?.url||"",ts:row.created_at,likes:reactions?.n||0,reposts:Number(repostCount?.n||0),liked:!!await first(stmt(env.DB_LIKES,"SELECT 1 FROM post_reactions WHERE user_id=? AND post_id=? AND reaction='like'",u.id,row.id)),reposted:!!await first(stmt(env.DB_POSTS,"SELECT 1 FROM post_reposts WHERE user_id=? AND post_id=?",u.id,row.id)),saved,mine:row.author_id===u.id,replies:Number(replyCount?.n||0),quoteCount:quoteCountById.get(String(row.id))||0,quotedPost,quoteUnavailable:!!row.quote_post_id&&!quotedPost});
+   const quotedMedia=quotedRow?readPostMedia(quotedRow.media_json):[];
+   const quotedPost=quotedRow?{id:quotedRow.id,uid:quotedRow.author_id,name:quotedProfile?.name||(quotedRow.author_id===u.id?u.name:"ユーザー"),handle:quotedProfile?.handle||"",avatar:quotedProfile?.avatar||"",text:quotedRow.body,media:quotedMedia,img:quotedMedia[0]?.url||"",ts:quotedRow.created_at}:null;
+   const metricsId=String(row.id),reactions=reactionByPostId.get(metricsId),repost=repostByPostId.get(metricsId);
+   const media=readPostMedia(row.media_json);
+   items.push({id:row.id,uid:row.author_id,name:authorProfile?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:authorProfile?.handle||"",avatar:authorProfile?.avatar||"",bio:authorProfile?.bio||"",text:row.body,media,img:media[0]?.url||"",ts:row.created_at,likes:Number(reactions?.n||0),reposts:Number(repost?.n||0),liked:Number(reactions?.mine||0)>0,reposted:Number(repost?.mine||0)>0,saved:savedPostIds.has(metricsId),mine:row.author_id===u.id,replies:replyCountByPostId.get(metricsId)||0,quoteCount:quoteCountById.get(metricsId)||0,quotedPost,quoteUnavailable:!!row.quote_post_id&&!quotedPost});
   }
   return json({items,next,...(tab==="following"?{followingIds}:{})});
  }
@@ -3019,8 +3028,8 @@ async function route(request,env,u,ctx){
   return json({ok:true,reactions});
  }
  if(p==="/conversations"&&m==="GET"){
-  const direct=await all(stmt(env.DB_DM,"SELECT c.*, (SELECT dm.body FROM direct_messages dm WHERE dm.conversation_id=c.id AND dm.deleted_at IS NULL ORDER BY dm.created_at DESC,dm.id DESC LIMIT 1) AS last_message_body, (SELECT dm.media_json FROM direct_messages dm WHERE dm.conversation_id=c.id AND dm.deleted_at IS NULL ORDER BY dm.created_at DESC,dm.id DESC LIMIT 1) AS last_message_media_json, (SELECT COUNT(*) FROM direct_messages dm WHERE dm.conversation_id=c.id AND dm.sender_id<>? AND dm.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM direct_read_receipts rr WHERE rr.message_id=dm.id AND rr.user_id=p.user_id)) AS unread_count,p.last_read_at AS last_read_at FROM direct_conversations c JOIN direct_participants p ON p.conversation_id=c.id WHERE p.user_id=? ORDER BY c.updated_at DESC,c.id DESC",u.id,u.id));
-  const groups=await all(stmt(env.DB_GROUP,"SELECT g.*,(SELECT gm.body FROM group_messages gm WHERE gm.group_id=g.id AND gm.deleted_at IS NULL ORDER BY gm.created_at DESC,gm.id DESC LIMIT 1) AS last_message_body,(SELECT gm.media_json FROM group_messages gm WHERE gm.group_id=g.id AND gm.deleted_at IS NULL ORDER BY gm.created_at DESC,gm.id DESC LIMIT 1) AS last_message_media_json,(SELECT COUNT(*) FROM group_messages gm WHERE gm.group_id=g.id AND gm.sender_id<>? AND gm.deleted_at IS NULL AND json_extract(gm.payload,'$.systemEvent') IS NULL AND NOT EXISTS(SELECT 1 FROM group_read_receipts rr WHERE rr.message_id=gm.id AND rr.user_id=m.user_id)) AS unread_count,m.last_read_at AS last_read_at,COALESCE((SELECT muted FROM group_member_settings ms WHERE ms.group_id=g.id AND ms.user_id=m.user_id),0) AS muted FROM group_conversations g JOIN group_members m ON m.group_id=g.id WHERE m.user_id=? AND m.left_at IS NULL ORDER BY g.updated_at DESC",u.id,u.id));
+  const direct=await all(stmt(env.DB_DM,"SELECT c.*, (SELECT dm.body FROM direct_messages dm WHERE dm.conversation_id=c.id AND dm.deleted_at IS NULL ORDER BY dm.created_at DESC,dm.id DESC LIMIT 1) AS last_message_body, (SELECT dm.media_json FROM direct_messages dm WHERE dm.conversation_id=c.id AND dm.deleted_at IS NULL ORDER BY dm.created_at DESC,dm.id DESC LIMIT 1) AS last_message_media_json, (SELECT COUNT(*) FROM direct_messages dm WHERE dm.conversation_id=c.id AND dm.sender_id<>? AND dm.deleted_at IS NULL AND dm.created_at>COALESCE(p.last_read_at,0)) AS unread_count,p.last_read_at AS last_read_at FROM direct_conversations c JOIN direct_participants p ON p.conversation_id=c.id WHERE p.user_id=? ORDER BY c.updated_at DESC,c.id DESC",u.id,u.id));
+  const groups=await all(stmt(env.DB_GROUP,"SELECT g.*,(SELECT gm.body FROM group_messages gm WHERE gm.group_id=g.id AND gm.deleted_at IS NULL ORDER BY gm.created_at DESC,gm.id DESC LIMIT 1) AS last_message_body,(SELECT gm.media_json FROM group_messages gm WHERE gm.group_id=g.id AND gm.deleted_at IS NULL ORDER BY gm.created_at DESC,gm.id DESC LIMIT 1) AS last_message_media_json,(SELECT COUNT(*) FROM group_messages gm WHERE gm.group_id=g.id AND gm.sender_id<>? AND gm.deleted_at IS NULL AND json_extract(gm.payload,'$.systemEvent') IS NULL AND gm.created_at>COALESCE(m.last_read_at,0)) AS unread_count,m.last_read_at AS last_read_at,COALESCE((SELECT muted FROM group_member_settings ms WHERE ms.group_id=g.id AND ms.user_id=m.user_id),0) AS muted FROM group_conversations g JOIN group_members m ON m.group_id=g.id WHERE m.user_id=? AND m.left_at IS NULL ORDER BY g.updated_at DESC",u.id,u.id));
   let peers=[];
   if(direct.length){
    const marks=direct.map(()=>"?").join(",");
@@ -3381,9 +3390,12 @@ async function route(request,env,u,ctx){
   const isGroup=!direct,db=isGroup?env.DB_GROUP:env.DB_DM,table=isGroup?"group_messages":"direct_messages";
   const keyColumn=isGroup?"group_id":"conversation_id",membershipTable=isGroup?"group_members":"direct_participants";
   const receiptTable=isGroup?"group_read_receipts":"direct_read_receipts",readAt=now();
-  const inserted=await run(stmt(db,"INSERT OR IGNORE INTO "+receiptTable+"(message_id,user_id,read_at) SELECT id,?,? FROM "+table+" WHERE "+keyColumn+"=? AND sender_id<>? AND deleted_at IS NULL",u.id,readAt,conversationId,u.id));
-  await run(stmt(db,"UPDATE "+membershipTable+" SET last_read_at=MAX(COALESCE(last_read_at,0),?) WHERE "+(isGroup?"group_id":"conversation_id")+"=? AND user_id=?",readAt,conversationId,u.id));
-  const readRows=await all(stmt(db,"SELECT m.id FROM "+table+" m JOIN "+receiptTable+" rr ON rr.message_id=m.id WHERE m."+keyColumn+"=? AND m.sender_id<>? AND m.deleted_at IS NULL AND rr.user_id=? AND rr.read_at=? ORDER BY m.created_at DESC,m.id DESC",conversationId,u.id,u.id,readAt));
+  const membershipKey=isGroup?"group_id":"conversation_id";
+  const previousReadRow=await first(stmt(db,"SELECT COALESCE(last_read_at,0) AS last_read_at FROM "+membershipTable+" WHERE "+membershipKey+"=? AND user_id=?",conversationId,u.id));
+  const previousReadAt=Math.max(0,Number(previousReadRow?.last_read_at)||0);
+  const inserted=await run(stmt(db,"INSERT OR IGNORE INTO "+receiptTable+"(message_id,user_id,read_at) SELECT id,?,? FROM "+table+" WHERE "+keyColumn+"=? AND sender_id<>? AND deleted_at IS NULL AND created_at>=? AND created_at<=?",u.id,readAt,conversationId,u.id,previousReadAt,readAt));
+  await run(stmt(db,"UPDATE "+membershipTable+" SET last_read_at=MAX(COALESCE(last_read_at,0),?) WHERE "+membershipKey+"=? AND user_id=?",readAt,conversationId,u.id));
+  const readRows=await all(stmt(db,"SELECT m.id FROM "+table+" m JOIN "+receiptTable+" rr ON rr.message_id=m.id WHERE m."+keyColumn+"=? AND m.sender_id<>? AND m.deleted_at IS NULL AND m.created_at>=? AND m.created_at<=? AND rr.user_id=? AND rr.read_at=? ORDER BY m.created_at DESC,m.id DESC",conversationId,u.id,previousReadAt,readAt,u.id,readAt));
   const messageIds=readRows.map(row=>String(row.id||"")).filter(Boolean);
   const reader={name:u.name||"ユーザー",handle:u.handle||"",avatar:u.avatar||""};
   const readEventRoot=id();

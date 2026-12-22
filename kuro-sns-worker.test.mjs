@@ -3920,6 +3920,21 @@ test("manual Cloudinary media deletion queues and deletes the asset immediately"
  assert.equal(insert.args[5],"manual-delete");
 });
 
+test("manual Cloudinary media deletion keeps assets referenced by a Bot profile",async t=>{
+ const publicId="kurosns/user-media-30d/bot-profile";
+ const socialDb=new FakeD1({firstValue:sql=>sql.includes("FROM bots WHERE icon_url LIKE")?{found:1}:null});
+ const originalFetch=globalThis.fetch;
+ globalThis.fetch=async()=>{throw new Error("Cloudinary must not be called for Bot profile media")};
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const result=await deleteCloudinaryMediaAfterContentRemoval({
+  DB_SOCIAL:socialDb,DB_POSTS:new FakeD1(),DB_DM:new FakeD1(),DB_GROUP:new FakeD1(),DB_COMMUNITY:new FakeD1(),
+  CLOUDINARY_CLOUD_NAME:"obh7ipic",CLOUDINARY_API_KEY:"test-api-key",CLOUDINARY_API_SECRET:"test-api-secret"
+ },["https://res.cloudinary.com/obh7ipic/image/upload/v1797648000/"+publicId+".png"],"manual-delete");
+ assert.equal(result.queued,0);
+ assert.equal(result.retained,1);
+ assert.equal(socialDb.calls.some(call=>call.sql.includes("INSERT INTO kurosns_media_retention_queue")),false);
+});
+
 test("manual Cloudinary media deletion keeps assets still referenced by another post",async t=>{
  const publicId="kurosns/user-media-30d/shared-media";
  const socialDb=new FakeD1();

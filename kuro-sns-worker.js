@@ -538,7 +538,8 @@ async function cloudinaryMediaHasReferences(env,publicId){
   [env.DB_GROUP,"SELECT 1 FROM group_conversations WHERE avatar_url LIKE ? OR settings_json LIKE ? LIMIT 1",[pattern,pattern]],
   [env.DB_COMMUNITY,"SELECT 1 FROM communities WHERE settings_json LIKE ? LIMIT 1",[pattern]],
   [env.DB_POSTS,"SELECT 1 FROM market_news_account_settings WHERE avatar_url LIKE ? LIMIT 1",[pattern]],
-  [env.DB_SOCIAL,"SELECT 1 FROM market_news_official_profile WHERE avatar_url LIKE ? LIMIT 1",[pattern]]
+  [env.DB_SOCIAL,"SELECT 1 FROM market_news_official_profile WHERE avatar_url LIKE ? LIMIT 1",[pattern]],
+  [env.DB_SOCIAL,"SELECT 1 FROM bots WHERE icon_url LIKE ? OR banner_url LIKE ? OR social_links_json LIKE ? LIMIT 1",[pattern,pattern,pattern]]
  ];
  for(const [db,sql,args] of checks){
   if(!db)continue;

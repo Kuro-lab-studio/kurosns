@@ -64,3 +64,6 @@ npx wrangler deploy --config wrangler.toml
 - Bot APIは `https://api.kurosns.cc.cd/api/bot/v1`。外部サーバーから `Authorization: Bot <token>` で接続します。
 - Webhookシークレットは暗号化して保存し、発行時だけ表示します。Webhook受信側は `x-kuro-bot-signature: sha256=<hex>` をHMAC-SHA256で検証してください。
 - 初期リリースはコミュニティBotに対応します。DM・グループDM、細かなチャンネル別権限、Webhook再送キューは後続拡張です。
+- GitHub連携は `cloudflare/migrations/social/0016_bot_github_integrations.sql` を DB_SOCIAL に適用します。Bot PortalでBotを選び、Botを追加済みでメッセージ送信権限のあるコミュニティチャンネルと `owner/repository` を指定して連携を追加します。
+- 各連携に表示されるWebhook URLとSecretを、GitHubの対象リポジトリ → Settings → Webhooks → Add webhook に登録します。Content type は `application/json`、Secret はPortalに一度だけ表示される値を設定し、Portalで選択したイベント（Issues / Pull requests / Pull request reviews / Issue comments）を有効にします。
+- 1つのBotに複数リポジトリを登録でき、複数Botが同じリポジトリを個別に受信できます。Webhookは `X-Hub-Signature-256` を検証し、GitHub delivery IDで重複を防止します。通知先は連携ごとに既存コミュニティのチャンネルを指定します。GitHub側のWebhook登録・Secret管理は、そのリポジトリへの管理権限を持つGitHubアカウントで行ってください。

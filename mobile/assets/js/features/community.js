@@ -1,4 +1,5 @@
 /* KURO SNS mobile community module. Uses shared runtime state from core.js. */
+import { positionMessageMenu } from "./message-menu-position.js?v=20261222-mobilemenu1";
 function syncCommunityChannelUnreadDisplay(channelId,unread,readAt){
  const id=String(channelId||'');if(!id)return;
  const count=Math.max(0,Number(unread)||0),channel=(C.chs||[]).find(item=>String(item.id)===id);
@@ -269,9 +270,7 @@ export function openCommunityMessageMenu(message,event,ch){
   if(message.text)add('コピー','▢',async()=>{try{await navigator.clipboard.writeText(String(message.text));toast('メッセージをコピーしました')}catch(_){toast('コピーできませんでした')}});
   if(message.mine&&message.text)add('編集','✎',()=>openCommunityMessageEditor(message,ch));
   if(message.mine||canManageCommunity(cur()))add('削除','⌫',async()=>{if(!await ask('このメッセージを削除しますか？',false))return;await API.deleteChMessage(ch.id,message.id);await loadChMsgs()},'danger');
-  menu.hidden=false;const rect=event&&event.currentTarget&&event.currentTarget.getBoundingClientRect?event.currentTarget.getBoundingClientRect():null;
-  const x=event&&Number.isFinite(event.clientX)&&event.clientX?event.clientX:(rect?rect.left:16),y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
-  menu.style.left=Math.max(8,Math.min(x,window.innerWidth-220))+'px';menu.style.top=Math.max(8,Math.min(y,window.innerHeight-300))+'px';
+  positionMessageMenu(menu,event);
 }
 
 export function highlightCommunityMentions(container,text){

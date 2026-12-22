@@ -1997,9 +1997,12 @@ async function botHmacHex(secret,value){
  return Array.from(new Uint8Array(signature),byte=>byte.toString(16).padStart(2,"0")).join("");
 }
 async function botEncryptionKey(env){
- const secret=String(env.BOT_WEBHOOK_ENCRYPTION_KEY||"");
- if(secret.length<32)throw Object.assign(new Error("Bot Webhookの暗号化キーが未設定です。BOT_WEBHOOK_ENCRYPTION_KEYを設定してください"),{status:503});
- const raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret));
+ // Prefer a dedicated Bot key. The existing, already-provisioned notification secret
+ // is a secure fallback so first production rollout does not require exposing or
+ // replacing any existing Worker secret. Domain separation prevents key reuse.
+ const secret=String(env.BOT_WEBHOOK_ENCRYPTION_KEY||env.KURO_SNS_NOTIFICATION_SECRET||"");
+ if(secret.length<32)throw Object.assign(new Error("Bot Webhook暗号化用の32文字以上のWorker Secretが必要です"),{status:503});
+ const raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("kuro-sns-bot-webhook:v1:"+secret));
  return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"]);
 }
 async function botEncryptSecret(env,secret){

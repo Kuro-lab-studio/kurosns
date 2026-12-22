@@ -32,6 +32,8 @@ test("Worker keeps Bot credentials separate and exposes scoped external APIs", (
 test("Webhook delivery uses encrypted secrets, HMAC signatures and bounded requests", () => {
   const worker = read("kuro-sns-worker.js");
   assert.match(worker, /BOT_WEBHOOK_ENCRYPTION_KEY/);
+  assert.match(worker, /env\.KURO_SNS_NOTIFICATION_SECRET/);
+  assert.match(worker, /kuro-sns-bot-webhook:v1:/);
   assert.match(worker, /AES-GCM/);
   assert.match(worker, /HMAC/);
   assert.match(worker, /x-kuro-bot-signature/);

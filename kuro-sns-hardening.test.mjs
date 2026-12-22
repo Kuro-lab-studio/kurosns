@@ -101,18 +101,33 @@ function versionsFromServiceWorker(source){
  }
  return versions;
 }
+function versionsFromFeatureDependencies(root,features){
+ const versions=new Map();
+ for(const feature of features.keys()){
+  const source=fs.readFileSync(new URL("./"+root+"/features/"+feature+".js",import.meta.url),"utf8");
+  for(const match of source.matchAll(/from\s+["']\.\/([^/"]+)\.js\?v=([^"']+)["']/g)){
+   versions.set(match[1],match[2]);
+  }
+ }
+ return versions;
+}
 
-test("desktop and mobile Service Worker precache URLs match their lazy module versions",()=>{
+test("desktop and mobile Service Worker precache URLs match their lazy module versions and local imports",()=>{
  const targets=[
-  {loader:"assets/js/kuro-sns-feature-loader.js",worker:"sw.js",generation:"20261222-pushpermission1"},
-  {loader:"mobile/assets/js/kuro-sns-feature-loader.js",worker:"mobile/mobile-sw.js",generation:"20261222-pushpermission1"}
+  {loader:"assets/js/kuro-sns-feature-loader.js",root:"assets/js",worker:"sw.js",generation:"20261222-pushpermission1"},
+  {loader:"mobile/assets/js/kuro-sns-feature-loader.js",root:"mobile/assets/js",worker:"mobile/mobile-sw.js",generation:"20261222-pushpermission1"}
  ];
  for(const target of targets){
   const loader=fs.readFileSync(new URL("./"+target.loader,import.meta.url),"utf8");
   const worker=fs.readFileSync(new URL("./"+target.worker,import.meta.url),"utf8");
-  const expected=versionsFromLoader(loader),actual=versionsFromServiceWorker(worker);
-  assert.equal(expected.size,9,target.loader+" must define all feature modules");
-  assert.equal(actual.size,expected.size,target.worker+" must precache every feature module");
+  const expected=versionsFromLoader(loader),dependencies=versionsFromFeatureDependencies(target.root,expected),actual=versionsFromServiceWorker(worker);
+  assert.equal(expected.size,9,target.loader+" must define all primary feature modules");
+  for(const [feature,version] of dependencies){
+   const existing=expected.get(feature);
+   assert.ok(!existing||existing===version,target.loader+" must not request conflicting versions for "+feature);
+   expected.set(feature,version);
+  }
+  assert.equal(actual.size,expected.size,target.worker+" must precache every module dependency");
   for(const [feature,version] of expected){
    assert.equal(actual.get(feature),version,target.worker+" must use the same version for "+feature);
   }

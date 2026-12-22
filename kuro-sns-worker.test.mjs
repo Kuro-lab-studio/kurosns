@@ -371,7 +371,7 @@ test("expected HTTP authentication rejections are not logged as Worker errors",a
  console.error=(...args)=>errors.push(args);
  console.info=(...args)=>infos.push(args);
  try{
-  const response=await worker.fetch(new Request("https://example.test/api/reports"));
+  const response=await worker.fetch(new Request("https://example.test/api/admin"),env);
   assert.equal(response.status,401);
   assert.equal(errors.length,0);
   assert.ok(infos.some(args=>args[0]==="[kuro-sns-worker] request rejected"));

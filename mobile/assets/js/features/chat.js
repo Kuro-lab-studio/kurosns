@@ -1,4 +1,5 @@
 /* KURO SNS mobile chat module. Uses shared runtime state from core.js. */
+import { positionMessageMenu } from "./message-menu-position.js?v=20261222-mobilemenu1";
 function observeKuroPagination(button,root,edge,load){
   if(!button||typeof IntersectionObserver!=='function')return;
   if(button._kuroPageObserver)button._kuroPageObserver.disconnect();
@@ -720,12 +721,7 @@ export function openChatMessageMenu(message,event){
       catch(error){toast(error.message||'メッセージを削除できませんでした')}
     },'danger');
   }
-  menu.hidden=false;
-  const rect=event&&event.currentTarget&&event.currentTarget.getBoundingClientRect?event.currentTarget.getBoundingClientRect():null;
-  const x=event&&Number.isFinite(event.clientX)&&event.clientX?event.clientX:(rect?rect.left:16);
-  const y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
-  menu.style.left=Math.max(8,Math.min(x,window.innerWidth-220))+'px';
-  menu.style.top=Math.max(8,Math.min(y,window.innerHeight-260))+'px';
+  positionMessageMenu(menu,event);
 }
 
 

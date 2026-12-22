@@ -87,7 +87,7 @@
  $("refreshMine").addEventListener("click",loadMyBots);
  $("createForm").addEventListener("submit",async event=>{
   event.preventDefault();
-  const payload={name:$("newName").value.trim(),description:$("newDescription").value.trim(),iconUrl:$("newIcon").value.trim(),category:$("newCategory").value,visibility:$("newVisibility").value};
+  const payload={name:$("newName").value.trim(),description:$("newDescription").value.trim(),iconUrl:$("newIcon").value.trim(),bannerUrl:$("newBanner").value.trim(),websiteUrl:$("newWebsite").value.trim(),socials:{x:$("newX").value.trim(),instagram:$("newInstagram").value.trim(),github:$("newGithub").value.trim()},category:$("newCategory").value,visibility:$("newVisibility").value};
   try{
    const created=await api("/bots",{method:"POST",body:payload});
    $("createForm").reset();toast("Botを作成しました");await loadMyBots();await selectBot(created.id);
@@ -112,18 +112,26 @@
   const heading=node("div","botcopy");heading.append(node("h2","",selectedBot.name),node("small","muted",statusNames[selectedBot.status]||selectedBot.status));header.append(heading,node("span","status "+selectedBot.status,statusNames[selectedBot.status]||selectedBot.status));host.append(header);
   const reviewNote=String(selectedBot.review_note||"");if(reviewNote)host.append(node("div","note","審査からの連絡："+reviewNote));
   host.append(node("div","sep"));
-  const basic=section("基本情報","Bot名・説明・アイコン・カテゴリー・公開設定を編集します。");
-  const name=field("Bot名","botName","text",selectedBot.name),description=field("説明","botDescription","textarea",selectedBot.description),icon=field("アイコンURL","botIcon","url",selectedBot.icon_url||"","https://...");
+  const basic=section("プロフィール","通常ユーザーと同じプロフィール画面に表示されます。BotユーザーIDは作成後に変更できません。");
+  const handle=field("BotユーザーID（変更不可）","botHandle","text",selectedBot.handle||"");
+  handle.querySelector("input").readOnly=true;
+  const name=field("表示名","botName","text",selectedBot.name),description=field("自己紹介・説明","botDescription","textarea",selectedBot.description),icon=field("プロフィール画像URL","botIcon","url",selectedBot.iconUrl||selectedBot.icon_url||"","https://...");
+  const banner=field("ヘッダー画像URL","botBanner","url",selectedBot.bannerUrl||"","https://...");
+  const website=field("Webサイト","botWebsite","url",selectedBot.websiteUrl||"","https://...");
+  const socials=selectedBot.socialLinks||{};
+  const socialX=field("X","botSocialX","url",socials.x||"","https://x.com/...");
+  const socialInstagram=field("Instagram","botSocialInstagram","url",socials.instagram||"","https://instagram.com/...");
+  const socialGithub=field("GitHub","botSocialGithub","url",socials.github||"","https://github.com/...");
   const category=field("カテゴリー","botCategory","text",selectedBot.category||"utility");
   const visibilityWrap=node("div","field"),visibilityLabel=node("label","","公開設定");visibilityLabel.htmlFor="botVisibility";
   const visibility=document.createElement("select");visibility.id="botVisibility";
   [["private","非公開"],["public","公開（審査が必要）"]].forEach(([value,label])=>{const option=node("option","",label);option.value=value;visibility.append(option)});
   visibility.value=selectedBot.visibility;visibilityWrap.append(visibilityLabel,visibility);
   const save=button("基本情報を保存",async()=>{
-   try{await api("/bots/"+encodeURIComponent(selectedBotId),{method:"PATCH",body:{name:$("botName").value.trim(),description:$("botDescription").value.trim(),iconUrl:$("botIcon").value.trim(),category:$("botCategory").value.trim(),visibility:$("botVisibility").value}});toast("Bot情報を保存しました");await selectBot(selectedBotId)}
+   try{await api("/bots/"+encodeURIComponent(selectedBotId),{method:"PATCH",body:{name:$("botName").value.trim(),description:$("botDescription").value.trim(),iconUrl:$("botIcon").value.trim(),bannerUrl:$("botBanner").value.trim(),websiteUrl:$("botWebsite").value.trim(),socials:{x:$("botSocialX").value.trim(),instagram:$("botSocialInstagram").value.trim(),github:$("botSocialGithub").value.trim()},category:$("botCategory").value.trim(),visibility:$("botVisibility").value}});toast("Botプロフィールを保存しました");await selectBot(selectedBotId)}
    catch(error){toast(error.message)}
   },"");
-  basic.append(name,description,icon,category,visibilityWrap,save);
+  basic.append(handle,name,description,icon,banner,website,socialX,socialInstagram,socialGithub,category,visibilityWrap,save);
   if(selectedBot.visibility==="public"&&["draft","rejected"].includes(selectedBot.status)){
    basic.append(button("公開審査を申請",async()=>{try{await api("/bots/"+encodeURIComponent(selectedBotId)+"/publish",{method:"POST",body:{}});toast("公開審査を申請しました");await selectBot(selectedBotId)}catch(error){toast(error.message)}}));
   }

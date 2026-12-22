@@ -805,13 +805,21 @@ export function openChatMessageMenu(message,event){
       catch(error){toast(error.message||'メッセージを削除できませんでした')}
     },'danger');
   }
-  menu.hidden=false;
   const rect=event&&event.currentTarget&&event.currentTarget.getBoundingClientRect?event.currentTarget.getBoundingClientRect():null;
   const x=event&&Number.isFinite(event.clientX)&&event.clientX?event.clientX:(rect?rect.left:16);
   const y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
-  menu.style.left=Math.max(8,Math.min(x,window.innerWidth-220))+'px';
-  menu.style.top=Math.max(8,Math.min(y,window.innerHeight-260))+'px';
+  menu.style.left=menu.style.top=menu.style.maxHeight=menu.style.overflowY='';
+  menu.hidden=false;
   presentMessageMenu(menu);
+  if(!menu.classList.contains('sheet')){
+    const margin=8;
+    menu.style.boxSizing='border-box';
+    menu.style.maxHeight=(window.innerHeight-margin*2)+'px';
+    menu.style.overflowY='auto';
+    const menuWidth=menu.offsetWidth,menuHeight=menu.offsetHeight;
+    menu.style.left=Math.max(margin,Math.min(x,window.innerWidth-menuWidth-margin))+'px';
+    menu.style.top=Math.max(margin,Math.min(y,window.innerHeight-menuHeight-margin))+'px';
+  }
 }
 
 

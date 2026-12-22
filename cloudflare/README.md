@@ -53,3 +53,14 @@ npx wrangler deploy --config wrangler.toml
 
 ## API
 `/api/health` は公開、その他はSupabase access tokenをBearerで受け取り、Supabase Authで検証します。プロフィールはSupabase `public.profiles` から取得し、本人の行だけ更新します。未対応のAPIは404、認証失敗は401です。
+
+
+## KURO SNS Bot プラットフォーム
+
+- Botデータは DB_SOCIAL の 0015_bot_platform.sql で追加します。
+- マイグレーション適用: `npx wrangler d1 migrations apply kuro-sns-social --remote --config wrangler.toml`
+- Worker secret `BOT_WEBHOOK_ENCRYPTION_KEY` を設定してください（32文字以上のランダム値）。例: `openssl rand -base64 48` で生成し、`npx wrangler secret put BOT_WEBHOOK_ENCRYPTION_KEY --config wrangler.toml` で登録します。
+- 公開Botの審査は既存のKUROLAB管理権限（Moderator / Admin / Owner）で利用できます。必要な場合は `BOT_REVIEWER_USER_IDS`（Supabase Auth UUID）または `BOT_REVIEWER_HANDLES`（ユーザーネーム）を追加担当者として設定できます。
+- Bot APIは `https://api.kurosns.cc.cd/api/bot/v1`。外部サーバーから `Authorization: Bot <token>` で接続します。
+- Webhookシークレットは暗号化して保存し、発行時だけ表示します。Webhook受信側は `x-kuro-bot-signature: sha256=<hex>` をHMAC-SHA256で検証してください。
+- 初期リリースはコミュニティBotに対応します。DM・グループDM、細かなチャンネル別権限、Webhook再送キューは後続拡張です。

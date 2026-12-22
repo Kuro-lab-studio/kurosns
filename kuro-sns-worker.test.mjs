@@ -3777,3 +3777,32 @@ test("desktop and mobile recover notifications on every reconnect and continue b
   assert.doesNotMatch(block,/API\.notifsSummary\(|API\.notifs\(/);
  }
 });
+
+test("KURO SNS Bot platform uses dedicated identities, hashed tokens, signed webhooks and review-gated public listing",()=>{
+ const workerSource=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
+ const migration=fs.readFileSync(new URL("./cloudflare/migrations/social/0015_bot_platform.sql",import.meta.url),"utf8");
+ const portal=fs.readFileSync(new URL("./bots/bots.js",import.meta.url),"utf8");
+ const portalHtml=fs.readFileSync(new URL("./bots/index.html",import.meta.url),"utf8");
+ for(const table of ["bots","bot_tokens","bot_installations","bot_commands","bot_webhooks","bot_api_rate_limits"]){
+  assert.match(migration,new RegExp("CREATE TABLE IF NOT EXISTS "+table+"\\b"),table+" migration");
+ }
+ assert.match(migration,/token_hash TEXT NOT NULL UNIQUE/,"Bot tokens must only be stored as hashes");
+ assert.match(workerSource,/Authorization: Bot|kurobot_/,"external Bot token authentication exists");
+ assert.match(workerSource,/botSha256Hex\(token\)/,"Bot token lookup hashes the supplied token");
+ assert.match(workerSource,/BOT_WEBHOOK_ENCRYPTION_KEY/,"Webhook secrets require an encryption key");
+ assert.match(workerSource,/x-kuro-bot-signature/,"webhooks carry HMAC signatures");
+ assert.match(workerSource,/visibility='public' AND status='approved'/,"only approved public Bots enter the directory");
+ assert.match(workerSource,/command\.invoked/,"registered slash commands generate invocation events");
+ assert.match(workerSource,/publicInstallRequest/,"approved public Bots can be installed by other community admins");
+ assert.match(portal,/createForm/,"Bot creation form is wired");
+ assert.match(portalHtml,/Bot Developer Portal/);
+ assert.match(portalHtml,/公開審査/);
+ for(const path of ["index.html","mobile/index.html"]){
+  const html=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
+  assert.match(html,/href="\/bots\/"/,path+" links to the Bot Portal");
+ }
+ for(const path of ["assets/js/features/community.js","mobile/assets/js/features/community.js"]){
+  const feature=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
+  assert.match(feature,/community-bot-badge/,path+" renders the Bot marker");
+ }
+});

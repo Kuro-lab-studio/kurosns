@@ -2022,6 +2022,8 @@ function botCleanWebhookUrl(value){
  try{parsed=new URL(raw)}catch{return ""}
  if(parsed.protocol!=="https:"||parsed.username||parsed.password||parsed.hash)return "";
  const host=String(parsed.hostname||"").toLowerCase();
+ if(parsed.port&&parsed.port!=="443")return "";
+ if(host.includes(":"))return ""; // IPv6 literal targets are not accepted for user-configured callbacks.
  if(!host||host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal")||host==="metadata.google.internal")return "";
  if(host==="169.254.169.254"||host==="metadata.google.internal"||host==="127.0.0.1"||host==="::1")return "";
  const ipv4=host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
@@ -2207,7 +2209,8 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
  const bot=await first(stmt(env.DB_SOCIAL,"SELECT * FROM bots WHERE id=? AND status<>'deleted'",botId));
  if(!bot)return bad("Botが見つかりません",404);
  const isOwner=String(bot.owner_user_id)===String(user.id);
- if(!isOwner&&!isSuperAdmin(user))return bad("このBotを管理する権限がありません",403);
+ const publicInstallRequest=subpath==="installations"&&method==="POST"&&bot.visibility==="public"&&bot.status==="approved";
+ if(!isOwner&&!isSuperAdmin(user)&&!publicInstallRequest)return bad("このBotを管理する権限がありません",403);
  if(!subpath&&method==="GET"){
   return json({id:bot.id,name:bot.name,description:bot.description,iconUrl:bot.icon_url||"",category:bot.category,visibility:bot.visibility,status:bot.status,reviewNote:bot.review_note||"",createdAt:bot.created_at,updatedAt:bot.updated_at});
  }

@@ -2293,7 +2293,7 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
  if(!env.DB_SOCIAL)return bad("Bot database is unavailable",503);
  if(path==="/bots"&&method==="GET"){
   const rows=await all(stmt(env.DB_SOCIAL,"SELECT id,bot_user_id,handle,name,description,icon_url,banner_url,website_url,social_links_json,category,visibility,status,created_at,updated_at,submitted_at,review_note FROM bots WHERE owner_user_id=? AND status<>'deleted' ORDER BY updated_at DESC LIMIT 100",user.id));
-  return json({items:rows});
+  return json({items:rows.map(row=>({...row,iconUrl:row.icon_url||"",bannerUrl:row.banner_url||"",websiteUrl:row.website_url||"",socialLinks:botSocialLinksFromRow(row)}))});
  }
  if(path==="/bots"&&method==="POST"){
   const b=await body(request),name=String(b.name||"").trim().slice(0,32),description=String(b.description||"").trim().slice(0,500);
@@ -2311,7 +2311,7 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
   const rows=q
    ?await all(stmt(env.DB_SOCIAL,"SELECT id,bot_user_id,handle,name,description,icon_url,banner_url,website_url,social_links_json,category,created_at FROM bots WHERE visibility='public' AND status='approved' AND (handle LIKE ? OR name LIKE ? OR description LIKE ? OR category LIKE ?) ORDER BY created_at DESC LIMIT 60","%"+q+"%","%"+q+"%","%"+q+"%","%"+q+"%"))
    :await all(stmt(env.DB_SOCIAL,"SELECT id,bot_user_id,handle,name,description,icon_url,banner_url,website_url,social_links_json,category,created_at FROM bots WHERE visibility='public' AND status='approved' ORDER BY created_at DESC LIMIT 60"));
-  return json({items:rows});
+  return json({items:rows.map(row=>({...row,iconUrl:row.icon_url||"",bannerUrl:row.banner_url||"",websiteUrl:row.website_url||"",socialLinks:botSocialLinksFromRow(row)}))});
  }
  if(path==="/bots/review/queue"&&method==="GET"){
   if(!await isBotReviewer(user,env))return bad("Bot審査権限がありません",403);
@@ -2338,7 +2338,7 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
   const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",communityId,user.id));
   if(!member&&!isSuperAdmin(user))return bad("コミュニティに参加していません",403);
   const rows=await all(stmt(env.DB_SOCIAL,"SELECT b.id,b.bot_user_id,b.handle,b.name,b.description,b.icon_url,b.banner_url,b.website_url,b.social_links_json,b.category,b.status,bi.permissions_json,bi.installed_at FROM bot_installations bi JOIN bots b ON b.id=bi.bot_id WHERE bi.community_id=? AND bi.status='active' ORDER BY bi.installed_at DESC",communityId));
-  return json({items:rows.map(row=>({...row,permissions:botPermissionSet(JSON.parse(row.permissions_json||"{}"))}))});
+  return json({items:rows.map(row=>({...row,iconUrl:row.icon_url||"",bannerUrl:row.banner_url||"",websiteUrl:row.website_url||"",socialLinks:botSocialLinksFromRow(row),permissions:botPermissionSet(JSON.parse(row.permissions_json||"{}"))}))});
  }
  const uninstallMatch=path.match(/^\/communities\/([^/]+)\/bots\/([^/]+)$/);
  if(uninstallMatch&&method==="DELETE"){
@@ -2362,6 +2362,7 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
   return json({id:bot.id,botUserId:bot.bot_user_id,handle:bot.handle||"",name:bot.name,description:bot.description,iconUrl:bot.icon_url||"",bannerUrl:bot.banner_url||"",websiteUrl:bot.website_url||"",socialLinks:botSocialLinksFromRow(bot),category:bot.category,visibility:bot.visibility,status:bot.status,reviewNote:bot.review_note||"",createdAt:bot.created_at,updatedAt:bot.updated_at});
  }
  if(!subpath&&method==="PATCH"){
+  if(!isOwner)return bad("Botプロフィールを編集できるのは作成者のみです",403);
   const b=await body(request),name=String(b.name===undefined?bot.name:b.name).trim().slice(0,32),description=String(b.description===undefined?bot.description:b.description).trim().slice(0,500);
   if(name.length<2||!description)return bad("Bot名と説明を確認してください",400);
   const iconUrl=b.iconUrl===undefined?bot.icon_url:cleanPublicUrl(b.iconUrl).slice(0,2048);
@@ -4528,12 +4529,30 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   const requestedHandle=String(x[1]||"").trim().toLowerCase();
   if(env.DB_SOCIAL&&/^[a-z0-9_]{3,32}$/.test(requestedHandle)){
    const botRow=await first(stmt(env.DB_SOCIAL,
-    "SELECT b.id,b.bot_user_id,b.owner_user_id,b.handle,b.name,b.description,b.icon_url,b.banner_url,b.website_url,b.social_links_json,b.status,b.visibility FROM bots b WHERE lower(b.handle)=? AND b.status<>'deleted' AND ((b.visibility='public' AND b.status='approved') OR b.owner_user_id=? OR EXISTS (SELECT 1 FROM bot_installations bi JOIN community_members cm ON cm.community_id=bi.community_id WHERE bi.bot_id=b.id AND bi.status='active' AND cm.user_id=?)) LIMIT 1",
-    requestedHandle,u.id,u.id
+    "SELECT b.id,b.bot_user_id,b.owner_user_id,b.handle,b.name,b.description,b.icon_url,b.banner_url,b.website_url,b.social_links_json,b.status,b.visibility FROM bots b WHERE lower(b.handle)=? AND b.status<>'deleted' LIMIT 1",
+    requestedHandle
    ));
    if(botRow){
-    const postCount=env.DB_POSTS?await first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS posts FROM posts WHERE author_id=? AND parent_id IS NULL",botRow.bot_user_id)):null;
-    return json({...botProfileFromRow(botRow),posts:Number(postCount?.posts||0),followers:0,following:0,isMe:String(botRow.owner_user_id)===String(u.id),isFollowing:false});
+    let canView=(botRow.visibility==="public"&&botRow.status==="approved")||String(botRow.owner_user_id)===String(u.id);
+    if(!canView&&env.DB_COMMUNITY&&["draft","approved"].includes(String(botRow.status))){
+     const installations=await all(stmt(env.DB_SOCIAL,
+      "SELECT community_id FROM bot_installations WHERE bot_id=? AND status='active' ORDER BY installed_at DESC LIMIT 100",
+      botRow.id
+     ));
+     const communityIds=[...new Set(installations.map(row=>String(row.community_id||"")).filter(Boolean))];
+     if(communityIds.length){
+      const placeholders=communityIds.map(()=>"?").join(",");
+      const membership=await first(stmt(env.DB_COMMUNITY,
+       "SELECT 1 AS ok FROM community_members WHERE user_id=? AND community_id IN ("+placeholders+") LIMIT 1",
+       u.id,...communityIds
+      ));
+      canView=!!membership;
+     }
+    }
+    if(canView){
+     const postCount=env.DB_POSTS?await first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS posts FROM posts WHERE author_id=? AND parent_id IS NULL",botRow.bot_user_id)):null;
+     return json({...botProfileFromRow(botRow),posts:Number(postCount?.posts||0),followers:0,following:0,isMe:String(botRow.owner_user_id)===String(u.id),isFollowing:false});
+    }
    }
   }
   const target=await resolveUserId(env,x[1],u._accessToken);

@@ -5,7 +5,7 @@
     "home": () => import("./features/home.js?v=20261221-guestmode1"),
     "search": () => import("./features/search.js?v=20261222-botprofiles1"),
     "posts": () => import("./features/posts.js?v=20261221-guestmode1"),
-    "community": () => import("./features/community.js?v=20261222-botprofiles1"),
+    "community": () => import("./features/community.js?v=20261222-botprofiles2"),
     "settings": () => import("./features/settings.js?v=20261217-paging4"),
     "chat": () => import("./features/chat.js?v=20261219-chatfix3"),
     "notifications": () => import("./features/notifications.js?v=20261222-pushpermission1"),

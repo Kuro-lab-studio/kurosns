@@ -1973,7 +1973,7 @@ async function flushModerationNotificationOutbox(env){
 }
 
 
-const BOT_PERMISSION_KEYS=["readMessages","sendMessages"];
+const BOT_PERMISSION_KEYS=["readMessages","sendMessages","useCommands"];
 function botPermissionSet(value){
  const input=value&&typeof value==="object"&&!Array.isArray(value)?value:{};
  return Object.fromEntries(BOT_PERMISSION_KEYS.map(key=>[key,input[key]===true]));
@@ -2268,7 +2268,7 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
  if(subpath==="webhook"&&method==="POST"){
   const b=await body(request),target=botCleanWebhookUrl(b.url);
   if(!target)return bad("Webhook URLには安全なHTTPS公開URLを指定してください",400);
-  const allowedEvents=["message.created"],events=[...new Set((Array.isArray(b.events)?b.events:[]).map(value=>String(value)).filter(value=>allowedEvents.includes(value)))];
+  const allowedEvents=["message.created","command.invoked"],events=[...new Set((Array.isArray(b.events)?b.events:[]).map(value=>String(value)).filter(value=>allowedEvents.includes(value)))];
   if(!events.length)return bad("少なくとも1つの対応イベントを選択してください",400);
   const secret=botRandomSecret(""),encrypted=await botEncryptSecret(env,secret),ts=now();
   await run(stmt(env.DB_SOCIAL,"INSERT INTO bot_webhooks(bot_id,url,events_json,secret_ciphertext,secret_iv,active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?) ON CONFLICT(bot_id) DO UPDATE SET url=excluded.url,events_json=excluded.events_json,secret_ciphertext=excluded.secret_ciphertext,secret_iv=excluded.secret_iv,active=1,updated_at=excluded.updated_at,last_error='',last_status_code=NULL",botId,target,JSON.stringify(events),encrypted.ciphertext,encrypted.iv,ts,ts));
@@ -2305,8 +2305,21 @@ async function routeUserBotFeature(request,env,user,ctx,path,method,url){
  return null;
 }
 async function dispatchBotCommunityMessage(env,ctx,communityId,channelId,message){
- const event={id:id(),type:"message.created",createdAt:now(),data:{communityId,channelId,message:{id:message.id,authorId:message.uid,authorName:message.name,text:String(message.text||"").slice(0,1000),createdAt:message.ts}}};
- const task=dispatchCommunityBotEvent(env,communityId,event);
+ const messageData={id:message.id,authorId:message.uid,authorName:message.name,text:String(message.text||"").slice(0,1000),createdAt:message.ts};
+ const tasks=[dispatchCommunityBotEvent(env,communityId,{id:id(),type:"message.created",createdAt:now(),data:{communityId,channelId,message:messageData}})];
+ const command=String(message.text||"").trim().match(/^\/([a-z0-9_-]{1,32})(?:\s+([\s\S]*))?$/i);
+ if(command&&env.DB_SOCIAL){
+  const name=String(command[1]).toLowerCase(),rows=await all(stmt(env.DB_SOCIAL,
+   "SELECT b.id AS bot_id,bi.permissions_json FROM bot_commands c JOIN bots b ON b.id=c.bot_id JOIN bot_installations bi ON bi.bot_id=b.id WHERE c.name=? AND c.enabled=1 AND b.status IN ('approved','draft') AND bi.community_id=? AND bi.status='active' LIMIT 20",
+   name,communityId
+  ));
+  for(const row of rows){
+   let permissions={};try{permissions=botPermissionSet(JSON.parse(row.permissions_json||"{}"))}catch{}
+   if(!permissions.useCommands)continue;
+   tasks.push(botWebhookDeliver(env,row.bot_id,{id:id(),type:"command.invoked",createdAt:now(),data:{communityId,channelId,command:{name,arguments:String(command[2]||"").slice(0,1000)},message:messageData}}));
+  }
+ }
+ const task=Promise.allSettled(tasks);
  if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(task);
  else await task;
 }

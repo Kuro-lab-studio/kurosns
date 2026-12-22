@@ -2035,11 +2035,12 @@ function botCleanWebhookUrl(value){
  }
  return parsed.href;
 }
-function isBotReviewer(user,env){
+async function isBotReviewer(user,env){
  if(isSuperAdmin(user))return true;
  const ids=new Set(String(env?.BOT_REVIEWER_USER_IDS||"").split(/[;,\r\n]+/).map(value=>value.trim().toLowerCase()).filter(Boolean));
  const handles=new Set(String(env?.BOT_REVIEWER_HANDLES||"").split(/[;,\r\n]+/).map(value=>value.trim().replace(/^@/,"").toLowerCase()).filter(Boolean));
- return ids.has(String(user?.id||"").toLowerCase())||handles.has(String(user?.handle||"").replace(/^@/,"").toLowerCase());
+ if(ids.has(String(user?.id||"").toLowerCase())||handles.has(String(user?.handle||"").replace(/^@/,"").toLowerCase()))return true;
+ try{return await hasReportModerationAccess(user,env)}catch(error){console.warn("[kuro-bot] reviewer permission lookup failed",String(error?.message||error));return false}
 }
 async function enforceBotRateLimit(env,botId,limit=120,bucket="default"){
  if(!env.DB_SOCIAL)throw Object.assign(new Error("Bot database is unavailable"),{status:503});
@@ -2169,13 +2170,13 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
   return json({items:rows});
  }
  if(path==="/bots/review/queue"&&method==="GET"){
-  if(!isBotReviewer(user,env))return bad("Bot審査権限がありません",403);
+  if(!await isBotReviewer(user,env))return bad("Bot審査権限がありません",403);
   const rows=await all(stmt(env.DB_SOCIAL,"SELECT id,name,description,icon_url,category,owner_user_id,submitted_at FROM bots WHERE visibility='public' AND status='pending' ORDER BY submitted_at ASC LIMIT 100"));
   return json({items:rows});
  }
  const reviewMatch=path.match(/^\/bots\/([^/]+)\/review$/);
  if(reviewMatch&&method==="POST"){
-  if(!isBotReviewer(user,env))return bad("Bot審査権限がありません",403);
+  if(!await isBotReviewer(user,env))return bad("Bot審査権限がありません",403);
   const actionBody=await body(request),action=String(actionBody.action||"");
   if(!["approve","reject","suspend","restore"].includes(action))return bad("審査操作が正しくありません",400);
   const current=await first(stmt(env.DB_SOCIAL,"SELECT id,status,visibility FROM bots WHERE id=? AND status<>'deleted'",reviewMatch[1]));

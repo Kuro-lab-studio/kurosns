@@ -108,7 +108,7 @@
  async function renderDetail(){
   const host=$("detail");host.replaceChildren();
   if(!selectedBot){host.append(node("div","empty","Botを選択してください"));return}
-  const header=node("div","row");header.append(avatar(selectedBot.name,selectedBot.icon_url));
+  const header=node("div","row");header.append(avatar(selectedBot.name,selectedBot.iconUrl||selectedBot.icon_url||""));
   const heading=node("div","botcopy");heading.append(node("h2","",selectedBot.name),node("small","muted",statusNames[selectedBot.status]||selectedBot.status));header.append(heading,node("span","status "+selectedBot.status,statusNames[selectedBot.status]||selectedBot.status));host.append(header);
   const reviewNote=String(selectedBot.review_note||"");if(reviewNote)host.append(node("div","note","審査からの連絡："+reviewNote));
   host.append(node("div","sep"));

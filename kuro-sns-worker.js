@@ -2108,6 +2108,7 @@ async function handleExternalBotApi(request,env,bot,ctx){
   if(!PROFILE_UUID.test(communityId))return bad("communityIdが正しくありません",400);
   const installation=await first(stmt(env.DB_SOCIAL,"SELECT permissions_json FROM bot_installations WHERE bot_id=? AND community_id=? AND status='active'",bot.id,communityId));
   if(!installation)return bad("Botがこのコミュニティに追加されていません",403);
+  if(!botPermissionSet(JSON.parse(installation.permissions_json||"{}")).useCommands)return bad("このBotにはコマンド実行権限がありません",403);
   const rows=await all(stmt(env.DB_SOCIAL,"SELECT name,description,options_json FROM bot_commands WHERE bot_id=? AND enabled=1 ORDER BY name ASC",bot.id));
   return json(rows.map(row=>{let options=[];try{options=JSON.parse(row.options_json||"[]")}catch{}return{name:row.name,description:row.description,options}}));
  }
@@ -2179,6 +2180,7 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
   if(!["approve","reject","suspend","restore"].includes(action))return bad("審査操作が正しくありません",400);
   const current=await first(stmt(env.DB_SOCIAL,"SELECT id,status,visibility FROM bots WHERE id=? AND status<>'deleted'",reviewMatch[1]));
   if(!current)return bad("Botが見つかりません",404);
+  if(action==="restore"&&current.status!=="suspended")return bad("停止中のBotのみ再開できます",409);
   const status=action==="approve"?"approved":action==="reject"?"rejected":action==="suspend"?"suspended":"approved";
   const note=String(actionBody.note||"").trim().slice(0,500);
   const ts=now();
@@ -2219,8 +2221,14 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
   if(name.length<2||!description)return bad("Bot名と説明を確認してください",400);
   const iconUrl=b.iconUrl===undefined?bot.icon_url:cleanPublicUrl(b.iconUrl).slice(0,2048);
   const category=String(b.category===undefined?bot.category:b.category).slice(0,32);
-  await run(stmt(env.DB_SOCIAL,"UPDATE bots SET name=?,description=?,icon_url=?,category=?,updated_at=? WHERE id=?",name,description,iconUrl,category,now(),botId));
-  return json({ok:true});
+  const visibility=b.visibility===undefined?bot.visibility:String(b.visibility);
+  if(!["private","public"].includes(visibility))return bad("公開設定が正しくありません",400);
+  const visibilityChanged=visibility!==String(bot.visibility);
+  const status=visibilityChanged?"draft":String(bot.status);
+  const submittedAt=visibilityChanged?null:bot.submitted_at;
+  const reviewNote=visibilityChanged?"":String(bot.review_note||"");
+  await run(stmt(env.DB_SOCIAL,"UPDATE bots SET name=?,description=?,icon_url=?,category=?,visibility=?,status=?,submitted_at=?,review_note=?,updated_at=? WHERE id=?",name,description,iconUrl,category,visibility,status,submittedAt,reviewNote,now(),botId));
+  return json({ok:true,visibility,status});
  }
  if(subpath==="publish"&&method==="POST"){
   if(bot.visibility==="public"&&bot.status==="pending")return bad("すでに公開審査中です",409);

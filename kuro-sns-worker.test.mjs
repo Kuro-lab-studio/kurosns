@@ -899,6 +899,35 @@ test("GET /conversations/:id/messages uses current Supabase profile, not stale m
  assert.match(messageSql,/direct_read_receipts/);
 });
 
+test("GET /conversations/:id/messages retries transient Supabase profile reads without changing the response",async t=>{
+ const originalFetch=globalThis.fetch;
+ let profileAttempts=0;
+ globalThis.fetch=async(input,init={})=>{
+  const url=new URL(typeof input==="string"?input:input.url);
+  if(url.pathname==="/auth/v1/user")return jsonResponse(authUser);
+  if(url.pathname==="/rest/v1/profiles"){
+   profileAttempts++;
+   if(profileAttempts===1)return jsonResponse({message:"temporary upstream failure"},503);
+   return jsonResponse([peerProfile]);
+  }
+  if(url.pathname==="/rest/v1/follows")return jsonResponse([]);
+  throw new Error("Unexpected mocked request: "+url.pathname);
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const message={id:"message-retry-1",sender_id:PEER_ID,body:"一時失敗後のDM",media_json:"[]",created_at:456,edited_at:null,read_at:null,payload:"{}",reply_to:null};
+ const dmDb=new FakeD1({
+  allRows:sql=>sql.includes("FROM direct_messages m")?[message]:[],
+  firstValue:sql=>sql.includes("FROM direct_participants")?{allowed:1}:null
+ });
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.items[0].name,"正しい相手の名前");
+ assert.equal(profileAttempts,2,"a transient GET failure should be retried once");
+});
+
 test("GET /conversations/:id/messages supports after cursors for incremental sync",async t=>{
  mockSupabaseProfiles(t);
  let messageSql="";
@@ -3522,6 +3551,27 @@ test("permanent realtime publish errors are not added to the retry queue",async(
  assert.equal(queueWrites,0);
 });
 
+
+test("offline realtime recipients are not treated as delivery failures or queued",async()=>{
+ let sendAttempts=0,queueWrites=0;
+ const env={
+  REALTIME:{
+   idFromName:name=>name,
+   get:name=>({fetch:async()=>{
+    sendAttempts++;
+    return new Response(JSON.stringify({ok:true,connected:false,delivered:0}),{status:200,headers:{"content-type":"application/json"}});
+   }})
+  },
+  REALTIME_RETRY_QUEUE:{async send(){queueWrites++}}
+ };
+ const result=await broadcastToRecipients(env,[USER_ID],[
+  {type:"message",eventId:"offline-message"},
+  {type:"message_update",eventId:"offline-message-update"}
+ ],1);
+ assert.deepEqual(result,{recipientCount:1,deliveredRecipients:0,queuedRecipients:0,offlineRecipients:1,failedRecipients:0});
+ assert.equal(sendAttempts,1,"later events for an offline recipient are not redundantly published");
+ assert.equal(queueWrites,0,"offline messages are recovered from persisted changes on reconnect");
+});
 
 test("home post deletion prunes every feed cache and cached reply descendants without reloading",()=>{
  const homeSource=fs.readFileSync(new URL("./assets/js/features/home.js",import.meta.url),"utf8");

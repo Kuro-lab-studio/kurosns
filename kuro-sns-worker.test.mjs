@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import worker, {RealtimeHub,stickerAssetGatewayUrl,cloudinaryMediaFromUrl,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds,isGuestPublicReadRequest} from "./kuro-sns-worker.js";
+import worker, {RealtimeHub,stickerAssetGatewayUrl,cloudinaryMediaFromUrl,deleteCloudinaryMediaAfterContentRemoval,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds,isGuestPublicReadRequest} from "./kuro-sns-worker.js";
 const FRONTEND_FEATURES = ["home", "posts", "search", "community", "settings", "chat", "notifications", "profile", "calls"];
 
 test("guest browsing only bypasses auth for public read-only routes",()=>{
@@ -83,6 +83,49 @@ test("desktop and mobile avatar resolvers normalize canonical Worker storage URL
  }
 });
 
+
+test("desktop and mobile avatar retry URLs bypass cached failed proxy responses",()=>{
+ for(const path of ["assets/js/core.js","mobile/assets/js/core.js"]){
+  const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
+  const start=source.indexOf("function avatarRetrySource(source,attempt){");
+  const end=source.indexOf("\nconst av=",start);
+  assert.ok(start>=0&&end>start,path+" must contain the avatar retry resolver");
+  const resolver=source.slice(start,end);
+  const sandbox={
+   window:{location:{href:"https://kuro2.cc.cd/profile"}},
+   URL,
+   input:"https://kuro2.cc.cd/api/supabase-proxy/storage/v1/object/public/avatars/11111111-1111-4111-8111-111111111111/avatar-22222222-2222-4222-8222-222222222222.jpg"
+  };
+  vm.runInNewContext(resolver+"\nresult=avatarRetrySource(input,1);",sandbox);
+  const result=new URL(sandbox.result);
+  assert.equal(result.pathname,new URL(sandbox.input).pathname,path+" must preserve the proxy path");
+  assert.match(result.searchParams.get("_kuro_avatar_retry"),/^1-\d+$/,path+" must add a unique retry query");
+ }
+});
+
+test("desktop and mobile realtime clients fail over from kuro2 to the canonical Worker hostname",()=>{
+ for(const path of ["assets/js/core.js","mobile/assets/js/core.js"]){
+  const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
+  const start=source.indexOf("function realtimeSocketBaseCandidates(){");
+  const end=source.indexOf("\nlet eventsSocketBaseIndex=0;",start);
+  assert.ok(start>=0&&end>start,path+" must define realtime socket candidates");
+  const helper=source.slice(start,end);
+  const sandbox={API_BASE:"/api",URL,window:{location:{href:"https://kuro2.cc.cd/"}}};
+  vm.runInNewContext(helper+"\nresult=realtimeSocketBaseCandidates();",sandbox);
+  assert.deepEqual(Array.from(sandbox.result),[
+   "wss://kuro2.cc.cd/api",
+   "wss://api.kurosns.cc.cd/api"
+  ],path+" must prefer the current host then the canonical Worker host");
+ }
+});
+
+test("realtime WebSocket handoff logs non-101 Durable Object responses without logging auth protocols",()=>{
+ const source=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
+ assert.ok(source.includes("Durable Object rejected WebSocket upgrade"));
+ assert.ok(source.includes("Durable Object WebSocket handoff failed"));
+ assert.ok(source.includes("roomKind:kind,status:response.status"));
+});
+
 test("desktop and mobile profile paths read and write the canonical Worker endpoints",()=>{
   for(const path of ["assets/js/core.js","mobile/assets/js/core.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
@@ -97,7 +140,7 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    assert.match(html,/core\.js\?v=20261222-pushpermission1/,htmlPath+" must request the notification-recovery core bundle");
+    assert.match(html,/core\.js\?v=20261222-pushstatefix1/,htmlPath+" must request the notification-recovery core bundle");
   }
   for(const path of ["sw.js","mobile/mobile-sw.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
@@ -341,6 +384,44 @@ function mockSupabaseProfiles(t){
  t.after(()=>{globalThis.fetch=originalFetch});
  return calls;
 }
+
+test("GET /communities/:id/channels refreshes the connected user's presence after membership changes",async t=>{
+ mockSupabaseProfiles(t);
+ const communityDb=new FakeD1({allRows:sql=>sql.includes("WITH scoped_channels")?[{is_member:1,id:"channel-1",name:"雑談",topic:"",muted:0,last_read_at:0,unread:0}]:[]});
+ const presenceCalls=[];
+ const REALTIME={
+  idFromName:name=>name,
+  get:name=>({fetch:async(input,init={})=>{
+   const url=new URL(typeof input==="string"?input:input.url);
+   presenceCalls.push({name,url,body:JSON.parse(init.body||"{}")});
+   return jsonResponse({ok:true,sessions:1,failed:0});
+  }})
+ };
+ const communityId="33333333-3333-4333-8333-333333333333";
+ const response=await worker.fetch(new Request("https://example.test/api/communities/"+communityId+"/channels",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb,REALTIME});
+ assert.equal(response.status,200);
+ assert.equal(presenceCalls.length,1);
+ assert.equal(presenceCalls[0].name,"user:"+USER_ID);
+ assert.equal(presenceCalls[0].url.pathname,"/presence/community");
+ assert.deepEqual(presenceCalls[0].body,{userId:USER_ID,communityId,active:true});
+ assert.deepEqual(await response.json(),[{id:"channel-1",name:"雑談",topic:"",unread:0,lastReadAt:0,muted:false}]);
+});
+
+test("expected HTTP authentication rejections are not logged as Worker errors",async()=>{
+ const originalError=console.error,originalInfo=console.info,errors=[],infos=[];
+ console.error=(...args)=>errors.push(args);
+ console.info=(...args)=>infos.push(args);
+ try{
+  const response=await worker.fetch(new Request("https://example.test/api/admin"),env);
+  assert.equal(response.status,401);
+  assert.equal(errors.length,0);
+  assert.ok(infos.some(args=>args[0]==="[kuro-sns-worker] request rejected"));
+ }finally{
+  console.error=originalError;console.info=originalInfo;
+ }
+});
 
 test("POST /posts stores only UUID and post data, not profile snapshots",async t=>{
  mockSupabaseProfiles(t);
@@ -586,7 +667,7 @@ test("PATCH /conversations/:id/messages rejects edits by another DM participant"
 
 test("DELETE /conversations/:id/messages allows only the original DM sender",async t=>{
  mockSupabase(t);
- const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:USER_ID}:null});
+ const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id,media_json FROM direct_messages")?{sender_id:USER_ID}:null});
  const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1",{
   method:"DELETE",headers:{authorization:"Bearer verified-access-token"}
  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
@@ -598,7 +679,7 @@ test("DELETE /conversations/:id/messages allows only the original DM sender",asy
 
 test("DELETE /conversations/:id/messages rejects deletion by another DM participant",async t=>{
  mockSupabase(t);
- const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:PEER_ID}:null});
+ const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id,media_json FROM direct_messages")?{sender_id:PEER_ID}:null});
  const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1",{
   method:"DELETE",headers:{authorization:"Bearer verified-access-token"}
  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
@@ -658,7 +739,8 @@ test("GET /conversations returns the latest direct message preview and unread co
  assert.equal(conversation.id,"conversation-1");
  assert.equal(conversation.last,"最新のDM");
  assert.equal(conversation.unread,2);
- assert.match(directListSql,/direct_read_receipts/);
+ assert.match(directListSql,/last_read_at/);
+ assert.doesNotMatch(directListSql,/direct_read_receipts/);
  assert.match(directListSql,/last_message_body/);
 });
 
@@ -2641,7 +2723,7 @@ test("POST /stories stores story body, media and an exact 30-day expiration",asy
 
 test("DELETE /stories/:id removes the owner's story and its reactions",async t=>{
  mockSupabaseProfiles(t);
- const socialDb=new FakeD1({firstValue:sql=>sql.includes("SELECT author_id FROM stories")?{author_id:USER_ID}:null});
+ const socialDb=new FakeD1({firstValue:sql=>sql.includes("SELECT author_id,media_json FROM stories")?{author_id:USER_ID}:null});
  const likesDb=new FakeD1();
  const response=await worker.fetch(new Request("https://example.test/api/stories/story-1",{
   method:"DELETE",headers:{authorization:"Bearer verified-access-token"}
@@ -2654,7 +2736,7 @@ test("DELETE /stories/:id removes the owner's story and its reactions",async t=>
 
 test("DELETE /stories/:id rejects another user's story without deleting it",async t=>{
  mockSupabaseProfiles(t);
- const socialDb=new FakeD1({firstValue:sql=>sql.includes("SELECT author_id FROM stories")?{author_id:PEER_ID}:null});
+ const socialDb=new FakeD1({firstValue:sql=>sql.includes("SELECT author_id,media_json FROM stories")?{author_id:PEER_ID}:null});
  const likesDb=new FakeD1();
  const response=await worker.fetch(new Request("https://example.test/api/stories/story-1",{
   method:"DELETE",headers:{authorization:"Bearer verified-access-token"}
@@ -3578,8 +3660,8 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261222-pushpermission1"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261222-pushpermission1"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261222-pushstatefix1"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261222-pushstatefix1"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");
@@ -3805,4 +3887,90 @@ test("KURO SNS Bot platform uses dedicated identities, hashed tokens, signed web
   const feature=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
   assert.match(feature,/community-bot-badge/,path+" renders the Bot marker");
  }
+});
+
+test("manual Cloudinary media deletion queues and deletes the asset immediately",async t=>{
+ const publicId="kurosns/user-media-30d/manual-delete";
+ const asset={asset_key:"image:"+publicId,public_id:publicId,resource_type:"image"};
+ const socialDb=new FakeD1({
+  allRows:sql=>sql.includes("FROM kurosns_media_retention_queue")?[asset]:[],
+  firstValue:sql=>sql.includes("COUNT(*)")?{total:0}:null
+ });
+ const dbs={DB_SOCIAL:socialDb,DB_POSTS:new FakeD1(),DB_DM:new FakeD1(),DB_GROUP:new FakeD1(),DB_COMMUNITY:new FakeD1(),
+  CLOUDINARY_CLOUD_NAME:"obh7ipic",CLOUDINARY_API_KEY:"test-api-key",CLOUDINARY_API_SECRET:"test-api-secret"};
+ const originalFetch=globalThis.fetch,calls=[];
+ globalThis.fetch=async(input,init={})=>{
+  const url=new URL(typeof input==="string"?input:input.url);
+  calls.push({url,init});
+  return jsonResponse({deleted:{[publicId]:"deleted"}});
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const result=await deleteCloudinaryMediaAfterContentRemoval(dbs,
+  JSON.stringify([{url:"https://res.cloudinary.com/obh7ipic/image/upload/v1797648000/"+publicId+".png",type:"image"}]),
+  "manual-delete"
+ );
+ assert.equal(result.queued,1);
+ assert.equal(result.deleted,1);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].init.method,"DELETE");
+ const form=new URLSearchParams(String(calls[0].init.body||""));
+ assert.deepEqual(form.getAll("public_ids[]"),[publicId]);
+ const insert=socialDb.calls.find(call=>call.sql.includes("INSERT INTO kurosns_media_retention_queue"));
+ assert.ok(insert);
+ assert.equal(insert.args[1],publicId);
+ assert.equal(insert.args[5],"manual-delete");
+});
+
+test("manual Cloudinary media deletion keeps assets referenced by a Bot profile",async t=>{
+ const publicId="kurosns/user-media-30d/bot-profile";
+ const socialDb=new FakeD1({firstValue:sql=>sql.includes("FROM bots WHERE icon_url LIKE")?{found:1}:null});
+ const originalFetch=globalThis.fetch;
+ globalThis.fetch=async()=>{throw new Error("Cloudinary must not be called for Bot profile media")};
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const result=await deleteCloudinaryMediaAfterContentRemoval({
+  DB_SOCIAL:socialDb,DB_POSTS:new FakeD1(),DB_DM:new FakeD1(),DB_GROUP:new FakeD1(),DB_COMMUNITY:new FakeD1(),
+  CLOUDINARY_CLOUD_NAME:"obh7ipic",CLOUDINARY_API_KEY:"test-api-key",CLOUDINARY_API_SECRET:"test-api-secret"
+ },["https://res.cloudinary.com/obh7ipic/image/upload/v1797648000/"+publicId+".png"],"manual-delete");
+ assert.equal(result.queued,0);
+ assert.equal(result.retained,1);
+ assert.equal(socialDb.calls.some(call=>call.sql.includes("INSERT INTO kurosns_media_retention_queue")),false);
+});
+
+test("manual Cloudinary media deletion keeps assets still referenced by another post",async t=>{
+ const publicId="kurosns/user-media-30d/shared-media";
+ const socialDb=new FakeD1();
+ const postsDb=new FakeD1({firstValue:sql=>sql.includes("FROM posts WHERE media_json LIKE")?{found:1}:null});
+ const originalFetch=globalThis.fetch;
+ globalThis.fetch=async()=>{throw new Error("Cloudinary must not be called for shared media")};
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const result=await deleteCloudinaryMediaAfterContentRemoval({
+  DB_SOCIAL:socialDb,DB_POSTS:postsDb,DB_DM:new FakeD1(),DB_GROUP:new FakeD1(),DB_COMMUNITY:new FakeD1(),
+  CLOUDINARY_CLOUD_NAME:"obh7ipic",CLOUDINARY_API_KEY:"test-api-key",CLOUDINARY_API_SECRET:"test-api-secret"
+ },["https://res.cloudinary.com/obh7ipic/image/upload/v1797648000/"+publicId+".png"],"manual-delete");
+ assert.equal(result.queued,0);
+ assert.equal(result.retained,1);
+ assert.equal(socialDb.calls.some(call=>call.sql.includes("INSERT INTO kurosns_media_retention_queue")),false);
+});
+
+
+test("post timeline metrics are fetched in page-sized aggregates, not per-post queries",()=>{
+ const source=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
+ const start=source.indexOf('if(p==="/posts"&&m==="GET"){');
+ const end=source.indexOf('if(p==="/posts"&&m==="POST"){',start);
+ assert.ok(start>=0&&end>start,"post GET route must be present");
+ const route=source.slice(start,end);
+ assert.match(route,/GROUP BY post_id/);
+ assert.match(route,/GROUP BY parent_id/);
+ assert.match(route,/post_bookmarks WHERE user_id=\? AND post_id IN/);
+ assert.doesNotMatch(route,/const repostCount=await first/);
+ assert.doesNotMatch(route,/SELECT COUNT\(\*\) AS n FROM post_reposts WHERE post_id=\?/);
+});
+
+test("DM and group unread/read receipt queries use last-read checkpoints",()=>{
+ const source=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
+ assert.ok(source.includes("dm.created_at>COALESCE(p.last_read_at,0)"),"DM unread count must use the participant read marker");
+ assert.ok(source.includes("gm.created_at>COALESCE(m.last_read_at,0)"),"group unread count must use the member read marker");
+ assert.ok(source.includes("created_at>=? AND created_at<=?"),"read receipt inserts must be bounded to the unread time window");
+ assert.ok(source.includes("m.created_at>=? AND m.created_at<=?"),"read receipt broadcasts must only load newly-read message IDs");
+ assert.doesNotMatch(source,/direct_read_receipts rr WHERE rr.message_id=dm\.id AND rr\.user_id=p\.user_id/);
 });

@@ -102,6 +102,20 @@ test("Bot profiles use isolated handles and share the normal profile experience"
   }
 });
 
+
+test("Bot Portal lets owners upload Bot icons and banners through the normal profile avatar storage", () => {
+  const portal = read("bots/bots.js");
+  assert.ok(portal.includes('supabaseClient.storage.from("avatars").upload'));
+  assert.ok(portal.includes('supabaseClient.storage.from("avatars").getPublicUrl'));
+  assert.ok(portal.includes('"image/jpeg":"jpg","image/png":"png","image/webp":"webp"'));
+  assert.ok(portal.includes("5*1024*1024"));
+  assert.ok(portal.includes('addImageUploader($("newIcon").parentElement,$("newIcon"))'));
+  assert.ok(portal.includes('addImageUploader($("newBanner").parentElement,$("newBanner"))'));
+  assert.ok(portal.includes("addImageUploader(icon,iconInput);addImageUploader(banner,bannerInput)"));
+  assert.ok(portal.includes("await waitForImageUploads()"));
+  assert.ok(read("bots/index.html").includes("20261222-profileupload1"));
+});
+
 test("Private Bot profile visibility is checked against the separate community database", () => {
   const worker = read("kuro-sns-worker.js");
   assert.match(worker, /SELECT community_id FROM bot_installations WHERE bot_id=\? AND status='active'/);

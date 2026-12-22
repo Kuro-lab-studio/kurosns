@@ -1,4 +1,5 @@
 /* KURO SNS mobile chat module. Uses shared runtime state from core.js. */
+import { positionMessageMenu } from "./message-menu-position.js?v=20261222-mobilemenu1";
 function observeKuroPagination(button,root,edge,load){
   if(!button||typeof IntersectionObserver!=='function')return;
   if(button._kuroPageObserver)button._kuroPageObserver.disconnect();
@@ -720,19 +721,7 @@ export function openChatMessageMenu(message,event){
       catch(error){toast(error.message||'メッセージを削除できませんでした')}
     },'danger');
   }
-  const rect=event&&event.currentTarget&&event.currentTarget.getBoundingClientRect?event.currentTarget.getBoundingClientRect():null;
-  const x=event&&Number.isFinite(event.clientX)&&event.clientX?event.clientX:(rect?rect.left:16);
-  const y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
-  // 前回の位置指定を消してから表示し、実際の大きさを測って画面内に収める（下端・右端のはみ出し防止）
-  menu.style.left=menu.style.top=menu.style.maxHeight=menu.style.overflowY='';
-  menu.hidden=false;
-  const margin=8;
-  menu.style.boxSizing='border-box';
-  menu.style.maxHeight=(window.innerHeight-margin*2)+'px';
-  menu.style.overflowY='auto';
-  const menuWidth=menu.offsetWidth,menuHeight=menu.offsetHeight;
-  menu.style.left=Math.max(margin,Math.min(x,window.innerWidth-menuWidth-margin))+'px';
-  menu.style.top=Math.max(margin,Math.min(y,window.innerHeight-menuHeight-margin))+'px';
+  positionMessageMenu(menu,event);
 }
 
 

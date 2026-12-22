@@ -2122,10 +2122,18 @@ async function handleGithubBotIntegrationWebhook(request,env,integrationId){
  let payload;try{payload=raw?JSON.parse(raw):{}}catch{return bad("Invalid JSON payload",400)}
  const repository=botGithubRepository(payload.repository?.full_name);
  if(!repository||repository.toLowerCase()!==String(integration.repository_full_name||"").toLowerCase())return bad("Repository does not match this integration",403);
- const receivedAt=now(),existing=await first(stmt(env.DB_SOCIAL,"SELECT status FROM bot_integration_deliveries WHERE integration_id=? AND delivery_id=?",integrationId,deliveryId));
- if(existing&&existing.status!=="failed")return json({ok:true,duplicate:true,status:existing.status});
- if(existing)await run(stmt(env.DB_SOCIAL,"UPDATE bot_integration_deliveries SET status='processing',event_type=?,received_at=?,error='' WHERE integration_id=? AND delivery_id=?",eventName,receivedAt,integrationId,deliveryId));
- else await run(stmt(env.DB_SOCIAL,"INSERT OR IGNORE INTO bot_integration_deliveries(id,integration_id,delivery_id,event_type,status,received_at) VALUES(?,?,?,?,?,?)",id(),integrationId,deliveryId,eventName,"processing",receivedAt));
+ const receivedAt=now();
+ // Atomically claim each GitHub delivery so concurrent retries cannot post duplicates.
+ const inserted=await first(stmt(env.DB_SOCIAL,"INSERT INTO bot_integration_deliveries(id,integration_id,delivery_id,event_type,status,received_at) VALUES(?,?,?,?,?,?) ON CONFLICT(integration_id,delivery_id) DO NOTHING RETURNING id",id(),integrationId,deliveryId,eventName,"processing",receivedAt));
+ let claimed=!!inserted;
+ if(!claimed){
+  const retry=await first(stmt(env.DB_SOCIAL,"UPDATE bot_integration_deliveries SET status='processing',event_type=?,received_at=?,error='' WHERE integration_id=? AND delivery_id=? AND status='failed' RETURNING id",eventName,receivedAt,integrationId,deliveryId));
+  claimed=!!retry;
+ }
+ if(!claimed){
+  const existing=await first(stmt(env.DB_SOCIAL,"SELECT status FROM bot_integration_deliveries WHERE integration_id=? AND delivery_id=?",integrationId,deliveryId));
+  return json({ok:true,duplicate:true,status:String(existing?.status||"processing")});
+ }
  let events=[];try{events=JSON.parse(integration.events_json||"[]")}catch{}
  const action=String(payload.action||"");
  if(!BOT_GITHUB_EVENTS.has(eventName)||!events.includes(eventName)||!BOT_GITHUB_ACTIONS[eventName]?.has(action)){

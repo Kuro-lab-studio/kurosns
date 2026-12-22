@@ -246,10 +246,23 @@ export function openCommunityMessageMenu(message,event,ch){
   if(message.text)add('コピー','▢',async()=>{try{await navigator.clipboard.writeText(String(message.text));toast('メッセージをコピーしました')}catch(_){toast('コピーできませんでした')}});
   if(message.mine&&message.text)add('編集','✎',()=>openCommunityMessageEditor(message,ch));
   if(message.mine||canManageCommunity(cur()))add('削除','⌫',async()=>{if(!await ask('このメッセージを削除しますか？',false))return;try{await API.deleteChMessage(ch.id,message.id);await loadChMsgs()}catch(error){toast(error.message||'メッセージを削除できませんでした')}},'danger');
-  menu.hidden=false;const rect=event&&event.currentTarget&&event.currentTarget.getBoundingClientRect?event.currentTarget.getBoundingClientRect():null;
-  const x=event&&Number.isFinite(event.clientX)&&event.clientX?event.clientX:(rect?rect.left:16),y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
-  menu.style.left=Math.max(8,Math.min(x,window.innerWidth-220))+'px';menu.style.top=Math.max(8,Math.min(y,window.innerHeight-300))+'px';
+
+  const rect=event&&event.currentTarget&&event.currentTarget.getBoundingClientRect?event.currentTarget.getBoundingClientRect():null;
+  const x=event&&Number.isFinite(event.clientX)&&event.clientX?event.clientX:(rect?rect.left:16);
+  const y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
+  // 前回の位置指定を消してから表示する
+  menu.style.left=menu.style.top=menu.style.maxHeight=menu.style.overflowY='';
+  menu.hidden=false;
   presentMessageMenu(menu);
+  if(!menu.classList.contains('sheet')){
+    const margin=8;
+    menu.style.boxSizing='border-box';
+    menu.style.maxHeight=(window.innerHeight-margin*2)+'px';
+    menu.style.overflowY='auto';
+    const menuWidth=menu.offsetWidth,menuHeight=menu.offsetHeight;
+    menu.style.left=Math.max(margin,Math.min(x,window.innerWidth-menuWidth-margin))+'px';
+    menu.style.top=Math.max(margin,Math.min(y,window.innerHeight-menuHeight-margin))+'px';
+  }
 }
 
 export function highlightCommunityMentions(container,text){

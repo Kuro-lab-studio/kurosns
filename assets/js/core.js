@@ -3971,9 +3971,11 @@ async function refreshKuroPushStatus(){
     test.disabled=true;disable.disabled=true;return;
   }
   try{
-    const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'});
-    await navigator.serviceWorker.ready;
-    const subscription=registration&&registration.pushManager?await registration.pushManager.getSubscription():null;
+    // /mobile/ may have its own offline worker; inspect only the root Push worker.
+    const registration=await navigator.serviceWorker.getRegistration('/');
+    const subscription=registration&&registration.active&&registration.pushManager
+      ?await registration.pushManager.getSubscription()
+      :null;
     let keyMatches=true;
     if(subscription){
       try{keyMatches=kuroPushSubscriptionUsesPublicKey(subscription,await kuroPushPublicKey())}
@@ -3981,16 +3983,16 @@ async function refreshKuroPushStatus(){
     }
     const needsReregistration=!!subscription&&!keyMatches;
     const isPushEnabled=!!subscription&&keyMatches;
-    status.textContent=needsReregistration?'通知キーが更新されています。再登録してください。':(subscription?'この端末のプッシュ通知は有効です':'この端末のプッシュ通知は無効です');
+    status.textContent=needsReregistration?'通知キーが更新されています。再登録してください。':(subscription?'この端末のプッシュ通知は有効です':(permission==='granted'?'ブラウザ通知は許可済みですが、端末登録がありません。通知登録を復旧してください。':'この端末のプッシュ通知は無効です'));
     enable.style.setProperty('display',isPushEnabled?'none':'','important');
-    enable.textContent=needsReregistration?'通知を再登録':'プッシュ通知を有効にする';
+    enable.textContent=needsReregistration?'通知を再登録':(permission==='granted'?'通知登録を復旧':'プッシュ通知を有効にする');
     test.style.setProperty('display',subscription?'':'none','important');
     disable.style.setProperty('display',subscription?'':'none','important');
-    if(settingsStatus)settingsStatus.textContent=needsReregistration?'通知キーが更新されています。再登録が必要です。':(subscription?'この端末ではプッシュ通知がオンです':(permission==='granted'?'通知は許可済みです。端末登録を確認してください':'この端末では通知がオフです'));
+    if(settingsStatus)settingsStatus.textContent=needsReregistration?'通知キーが更新されています。再登録が必要です。':(subscription?'この端末ではプッシュ通知がオンです':(permission==='granted'?'ブラウザ通知は許可済みですが、端末登録がありません。通知登録を復旧してください。':'この端末では通知がオフです'));
     if(settingsEnable){
       settingsEnable.style.setProperty('display',isPushEnabled?'none':'','important');
       settingsEnable.disabled=false;
-      settingsEnable.textContent=needsReregistration?'通知を再登録':'プッシュ通知をオンにする';
+      settingsEnable.textContent=needsReregistration?'通知を再登録':(permission==='granted'?'通知登録を復旧':'プッシュ通知をオンにする');
     }
     test.disabled=!isPushEnabled;
     disable.disabled=!subscription;

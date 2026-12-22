@@ -246,10 +246,21 @@ export function openCommunityMessageMenu(message,event,ch){
   if(message.text)add('コピー','▢',async()=>{try{await navigator.clipboard.writeText(String(message.text));toast('メッセージをコピーしました')}catch(_){toast('コピーできませんでした')}});
   if(message.mine&&message.text)add('編集','✎',()=>openCommunityMessageEditor(message,ch));
   if(message.mine||canManageCommunity(cur()))add('削除','⌫',async()=>{if(!await ask('このメッセージを削除しますか？',false))return;try{await API.deleteChMessage(ch.id,message.id);await loadChMsgs()}catch(error){toast(error.message||'メッセージを削除できませんでした')}},'danger');
-  menu.hidden=false;const rect=event&&event.currentTarget&&event.currentTarget.getBoundingClientRect?event.currentTarget.getBoundingClientRect():null;
-  const x=event&&Number.isFinite(event.clientX)&&event.clientX?event.clientX:(rect?rect.left:16),y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
-  menu.style.left=Math.max(8,Math.min(x,window.innerWidth-220))+'px';menu.style.top=Math.max(8,Math.min(y,window.innerHeight-300))+'px';
+  const rect=event&&event.currentTarget&&event.currentTarget.getBoundingClientRect?event.currentTarget.getBoundingClientRect():null;
+  const x=event&&Number.isFinite(event.clientX)&&event.clientX?event.clientX:(rect?rect.left:16);
+  const y=event&&Number.isFinite(event.clientY)&&event.clientY?event.clientY:(rect?rect.bottom:80);
+  menu.style.left=menu.style.top=menu.style.maxHeight=menu.style.overflowY='';
+  menu.hidden=false;
   presentMessageMenu(menu);
+  if(!menu.classList.contains('sheet')){
+    const margin=8;
+    menu.style.boxSizing='border-box';
+    menu.style.maxHeight=(window.innerHeight-margin*2)+'px';
+    menu.style.overflowY='auto';
+    const menuWidth=menu.offsetWidth,menuHeight=menu.offsetHeight;
+    menu.style.left=Math.max(margin,Math.min(x,window.innerWidth-menuWidth-margin))+'px';
+    menu.style.top=Math.max(margin,Math.min(y,window.innerHeight-menuHeight-margin))+'px';
+  }
 }
 
 export function highlightCommunityMentions(container,text){
@@ -1214,7 +1225,7 @@ export function openCommSettings(){
       const permissionText=h('div','community-settings-note',permission==='granted'?'このブラウザで通知が許可されています。':permission==='denied'?'通知はブラウザ側で拒否されています。ブラウザ設定から変更してください。':permission==='unsupported'?'この環境はデスクトップ通知に対応していません。':'通知を有効にするには許可が必要です。');
       const request=settingButton('ブラウザ通知を許可','ghost',async()=>{
         if(typeof window.Notification!=='function'){toast('このブラウザは通知に対応していません');return}
-        try{const result=window.Notification.permission==='granted'?'granted':await window.Notification.requestPermission();permissionText.textContent=result==='granted'?'このブラウザで通知が許可されています。':result==='denied'?'通知はブラウザ側で拒否されています。':'通知は許可されませんでした。';toast(result==='granted'?'通知を許可しました':'通知の許可が得られませんでした')}
+        try{const result=await window.Notification.requestPermission();permissionText.textContent=result==='granted'?'このブラウザで通知が許可されています。':result==='denied'?'通知はブラウザ側で拒否されています。':'通知は許可されませんでした。';toast(result==='granted'?'通知を許可しました':'通知の許可が得られませんでした')}
         catch(error){toast('通知の許可を取得できませんでした')}
       });
       const save=settingButton('通知設定を保存','',async()=>runDialogAction(save,'保存中…',async()=>{

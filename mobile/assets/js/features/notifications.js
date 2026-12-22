@@ -110,7 +110,7 @@ export function kuroPushDecodeKey(value){
 
 async function waitForKuroPushServiceWorker(registration){
   if(registration&&registration.active&&registration.active.state==='activated')return registration;
-  const worker=registration&&(registration.installing||registration.waiting);
+  const worker=registration&&(registration.active||registration.installing||registration.waiting);
   if(!worker)throw new Error('プッシュ通知用のService Workerを起動できませんでした。ページを再読み込みしてください。');
   await new Promise((resolve,reject)=>{
     let settled=false;

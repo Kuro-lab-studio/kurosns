@@ -200,7 +200,7 @@
    });
    if(!options.length){const item=node("option","","Botを追加済みで送信権限のあるチャンネルがありません");item.value="";destination.append(item);destination.disabled=true}
    destinationField.append(destinationLabel,destination);
-   const eventWrap=node("div","field"),eventLabel=node("label","","受信するイベント");
+   const eventWrap=node("div","field"),eventLabel=node("label","","受信するイベント");eventWrap.append(eventLabel);
    const eventDefinitions=[
     ["issues","Issues（作成・担当者変更・更新・クローズ等）",true],
     ["pull_request","Pull Requests（作成・レビュー依頼・更新等）",true],
@@ -215,7 +215,7 @@
    const add=button("このBotにGitHubリポジトリを追加",async()=>{
     const repository=$("githubRepository").value.trim(),destinationParts=destination.value.split("|");
     const events=Object.entries(eventChecks).filter(([,input])=>input.checked).map(([value])=>value);
-    if(!/^[A-Za-z0-9_.-]{1,100}\\/[A-Za-z0-9_.-]{1,100}$/.test(repository)){toast("owner/repository 形式で入力してください");return}
+    if(!/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(repository)){toast("owner/repository 形式で入力してください");return}
     if(destinationParts.length!==2||!destinationParts[0]||!destinationParts[1]){toast("通知先チャンネルを選択してください");return}
     if(!events.length){toast("受信するイベントを1つ以上選択してください");return}
     add.disabled=true;
@@ -258,7 +258,7 @@
     },item.active?"danger":""));
     if(item.active)actions.append(button("Secretを再発行",async()=>{
      if(!confirm("Secretを再発行します。GitHub側のWebhook Secretも新しい値に変更する必要があります。"))return;
-     try{const rotated=await api(botPath+"/integrations/"+encodeURIComponent(item.id)+"/rotate-secret",{method:"POST",body:{}});showGithubWebhookSetup(host,rotated);toast("Secretを再発行しました")}
+     try{const rotated=await api(botPath+"/integrations/"+encodeURIComponent(item.id)+"/rotate-secret",{method:"POST",body:{}});showGithubWebhookSetup(host.parentElement,rotated);toast("Secretを再発行しました")}
      catch(error){toast(error.message)}
     }));
     card.append(actions);host.append(card);

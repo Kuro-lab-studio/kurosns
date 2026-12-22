@@ -527,6 +527,59 @@ async function enqueueCloudinaryUpload(env,data,uploadedAt){
  };
  return await enqueueCloudinaryMediaAsset(env,asset,uploadedAt+CLOUDINARY_MEDIA_RETENTION_MS,"upload");
 }
+async function cloudinaryMediaHasReferences(env,publicId){
+ const pattern="%"+String(publicId||"")+"%";
+ const checks=[
+  [env.DB_POSTS,"SELECT 1 FROM posts WHERE media_json LIKE ? LIMIT 1",[pattern]],
+  [env.DB_SOCIAL,"SELECT 1 FROM stories WHERE media_json LIKE ? LIMIT 1",[pattern]],
+  [env.DB_DM,"SELECT 1 FROM direct_messages WHERE deleted_at IS NULL AND media_json LIKE ? LIMIT 1",[pattern]],
+  [env.DB_GROUP,"SELECT 1 FROM group_messages WHERE deleted_at IS NULL AND media_json LIKE ? LIMIT 1",[pattern]],
+  [env.DB_COMMUNITY,"SELECT 1 FROM community_messages WHERE deleted_at IS NULL AND media_json LIKE ? LIMIT 1",[pattern]],
+  [env.DB_GROUP,"SELECT 1 FROM group_conversations WHERE avatar_url LIKE ? OR settings_json LIKE ? LIMIT 1",[pattern,pattern]],
+  [env.DB_COMMUNITY,"SELECT 1 FROM communities WHERE settings_json LIKE ? LIMIT 1",[pattern]],
+  [env.DB_POSTS,"SELECT 1 FROM market_news_account_settings WHERE avatar_url LIKE ? LIMIT 1",[pattern]],
+  [env.DB_SOCIAL,"SELECT 1 FROM market_news_official_profile WHERE avatar_url LIKE ? LIMIT 1",[pattern]]
+ ];
+ for(const [db,sql,args] of checks){
+  if(!db)continue;
+  if(await first(stmt(db,sql,...args)))return true;
+ }
+ return false;
+}
+export async function deleteCloudinaryMediaAfterContentRemoval(env,value,source="manual-delete"){
+ if(!env?.DB_SOCIAL)return{queued:0,retained:0,deleted:0,pending:0,disabled:true};
+ const values=[];
+ const collect=input=>{
+  if(input==null)return;
+  if(typeof input==="string"){
+   const raw=input.trim();if(!raw)return;
+   try{const parsed=JSON.parse(raw);if(parsed!==raw){collect(parsed);return}}catch{}
+   values.push(raw);return;
+  }
+  if(Array.isArray(input)){for(const item of input)collect(item);return}
+  if(typeof input==="object"){
+   const url=String(input.url||input.secure_url||"").trim();
+   if(url){values.push(url);return}
+   for(const child of Object.values(input))collect(child);
+  }
+ };
+ collect(value);
+ let queued=0,retained=0;
+ const seen=new Set(),deletedAt=now();
+ for(const url of values){
+  const asset=cloudinaryMediaFromUrl(url,env.CLOUDINARY_CLOUD_NAME);
+  if(!asset)continue;
+  const key=asset.resourceType+":"+asset.publicId;
+  if(seen.has(key))continue;
+  seen.add(key);
+  if(await cloudinaryMediaHasReferences(env,asset.publicId)){retained++;continue}
+  if(await enqueueCloudinaryMediaAsset(env,{...asset,createdAt:deletedAt},deletedAt,source))queued++;
+ }
+ if(!queued)return{queued,retained,deleted:0,pending:0,disabled:false};
+ const cleanup=await deleteExpiredCloudinaryMedia(env,now());
+ return{queued,retained,...cleanup};
+}
+
 async function deleteExpiredCloudinaryMedia(env,currentTime){
  if(!env.DB_SOCIAL)return{deleted:0,pending:0,disabled:true};
  const rows=await all(stmt(env.DB_SOCIAL,
@@ -534,16 +587,25 @@ async function deleteExpiredCloudinaryMedia(env,currentTime){
   currentTime,CLOUDINARY_MEDIA_BATCH
  ));
  if(!rows.length)return{deleted:0,pending:0,disabled:false};
+ const eligibleRows=[];
+ for(const row of rows){
+  if(await cloudinaryMediaHasReferences(env,row.public_id)){
+   await run(stmt(env.DB_SOCIAL,"UPDATE kurosns_media_retention_queue SET due_at=?,last_error=NULL WHERE asset_key=?",currentTime+86400000,row.asset_key));
+   continue;
+  }
+  eligibleRows.push(row);
+ }
+ if(!eligibleRows.length)return{deleted:0,pending:0,disabled:false,retained:rows.length};
  const apiKey=String(env.CLOUDINARY_API_KEY||"").trim();
  const apiSecret=String(env.CLOUDINARY_API_SECRET||"").trim();
  const cloudName=String(env.CLOUDINARY_CLOUD_NAME||"").trim();
  if(!apiKey||!apiSecret||!cloudName){
   console.warn("[kuro-sns-retention] Cloudinary deletion is queued; CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET are not configured");
-  return{deleted:0,pending:rows.length,disabled:true};
+  return{deleted:0,pending:eligibleRows.length,disabled:true};
  }
  let deleted=0;
  for(const resourceType of CLOUDINARY_MEDIA_RESOURCE_TYPES){
-  const batch=rows.filter(row=>row.resource_type===resourceType);
+  const batch=eligibleRows.filter(row=>row.resource_type===resourceType);
   for(let offset=0;offset<batch.length;offset+=CLOUDINARY_MEDIA_BATCH){
    const chunk=batch.slice(offset,offset+CLOUDINARY_MEDIA_BATCH);
    if(!chunk.length)continue;
@@ -647,7 +709,6 @@ async function deleteReportedPostThread(env,rootId){
  ));
  const postIds=[...new Set(threadRows.map(row=>String(row.id||"")).filter(Boolean))];
  if(!postIds.includes(String(rootId)))return false;
- for(const row of threadRows)await enqueueCloudinaryMediaValue(env,row.media_json,Number(row.created_at||0)+CLOUDINARY_MEDIA_RETENTION_MS,"post");
  const commentIds=await selectRetentionIds(env.DB_COMMENTS,"comments","post_id",postIds);
  const pollIds=await selectRetentionIds(env.DB_SOCIAL,"polls","post_id",postIds);
  await deleteRetentionRows(env.DB_LIKES,"post_reactions","post_id",postIds);
@@ -664,6 +725,7 @@ async function deleteReportedPostThread(env,rootId){
   .sort((a,b)=>Number(b.depth||0)-Number(a.depth||0)).map(row=>String(row.id));
  await deleteRetentionRows(env.DB_POSTS,"posts","id",childIds);
  await deleteRetentionRows(env.DB_POSTS,"posts","id",[rootId]);
+ await deleteCloudinaryMediaAfterContentRemoval(env,threadRows.map(row=>row.media_json),"moderation-post-delete");
  return true;
 }
 
@@ -1867,13 +1929,14 @@ async function removeReportedContent(env,user,report){
  const targetId=String(report.target_id||""),type=String(report.target_type||""),at=now();
  if(type==="post")return await deleteReportedPostThread(env,targetId);
  if(type==="comment")return await deleteReportedCommentThread(env,targetId);
- if(type==="story"){const row=await first(stmt(env.DB_SOCIAL,"SELECT id FROM stories WHERE id=?",targetId));if(!row)return false;if(env.DB_LIKES)await run(stmt(env.DB_LIKES,"DELETE FROM story_reactions WHERE story_id=?",targetId));await run(stmt(env.DB_SOCIAL,"DELETE FROM stories WHERE id=?",targetId))}
- else if(type==="dm"){const row=await first(stmt(env.DB_DM,"SELECT conversation_id FROM direct_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_DM,"UPDATE direct_messages SET deleted_at=? WHERE id=?",at,targetId));await broadcastChatMutation(env,row.conversation_id,false,user.id,{action:"delete",eventId:"chat-report-delete:"+row.conversation_id+":"+targetId+":"+at,messageId:targetId,deletedAt:at})}
- else if(type==="group_message"){const row=await first(stmt(env.DB_GROUP,"SELECT group_id FROM group_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_GROUP,"UPDATE group_messages SET deleted_at=? WHERE id=?",at,targetId));await broadcastChatMutation(env,row.group_id,true,user.id,{action:"delete",eventId:"chat-report-delete:"+row.group_id+":"+targetId+":"+at,messageId:targetId,deletedAt:at})}
+ if(type==="story"){const row=await first(stmt(env.DB_SOCIAL,"SELECT id,media_json FROM stories WHERE id=?",targetId));if(!row)return false;if(env.DB_LIKES)await run(stmt(env.DB_LIKES,"DELETE FROM story_reactions WHERE story_id=?",targetId));await run(stmt(env.DB_SOCIAL,"DELETE FROM stories WHERE id=?",targetId));await deleteCloudinaryMediaAfterContentRemoval(env,row.media_json,"moderation-story-delete")}
+ else if(type==="dm"){const row=await first(stmt(env.DB_DM,"SELECT conversation_id,media_json FROM direct_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_DM,"UPDATE direct_messages SET deleted_at=?,media_json='[]' WHERE id=?",at,targetId));await deleteCloudinaryMediaAfterContentRemoval(env,row.media_json,"moderation-dm-delete");await broadcastChatMutation(env,row.conversation_id,false,user.id,{action:"delete",eventId:"chat-report-delete:"+row.conversation_id+":"+targetId+":"+at,messageId:targetId,deletedAt:at})}
+ else if(type==="group_message"){const row=await first(stmt(env.DB_GROUP,"SELECT group_id,media_json FROM group_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_GROUP,"UPDATE group_messages SET deleted_at=?,media_json='[]' WHERE id=?",at,targetId));await deleteCloudinaryMediaAfterContentRemoval(env,row.media_json,"moderation-group-delete");await broadcastChatMutation(env,row.group_id,true,user.id,{action:"delete",eventId:"chat-report-delete:"+row.group_id+":"+targetId+":"+at,messageId:targetId,deletedAt:at})}
  else if(type==="community_message"){
-  const row=await first(stmt(env.DB_COMMUNITY,"SELECT m.id,m.channel_id,c.community_id FROM community_messages m JOIN community_channels c ON c.id=m.channel_id WHERE m.id=? AND m.deleted_at IS NULL",targetId));
+  const row=await first(stmt(env.DB_COMMUNITY,"SELECT m.id,m.channel_id,c.community_id,m.media_json FROM community_messages m JOIN community_channels c ON c.id=m.channel_id WHERE m.id=? AND m.deleted_at IS NULL",targetId));
   if(!row)return false;
-  await run(stmt(env.DB_COMMUNITY,"UPDATE community_messages SET deleted_at=? WHERE id=?",at,targetId));
+  await run(stmt(env.DB_COMMUNITY,"UPDATE community_messages SET deleted_at=?,media_json='[]' WHERE id=?",at,targetId));
+  await deleteCloudinaryMediaAfterContentRemoval(env,row.media_json,"moderation-community-delete");
   const recipients=await all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=?",row.community_id));
   await broadcastToRecipients(env,recipients.map(item=>String(item.user_id||"")).filter(Boolean),{
    type:"community_message",eventId:"community-report-delete:"+row.channel_id+":"+targetId+":"+at,
@@ -2814,7 +2877,15 @@ async function route(request,env,u,ctx){
    next:replyNext
   });
  }
- if(x&&m==="DELETE"){const r=await first(stmt(env.DB_POSTS,"SELECT author_id FROM posts WHERE id=?",x[1]));if(!r)return bad("投稿が見つかりません",404);if(r.author_id!==u.id&&!isSuperAdmin(u))return bad("削除権限がありません",403);await run(stmt(env.DB_POSTS,"DELETE FROM posts WHERE id=?",x[1]));await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE post_id=?",x[1]));return json({ok:true});}
+ if(x&&m==="DELETE"){
+  const r=await first(stmt(env.DB_POSTS,"SELECT author_id,media_json FROM posts WHERE id=?",x[1]));
+  if(!r)return bad("投稿が見つかりません",404);
+  if(r.author_id!==u.id&&!isSuperAdmin(u))return bad("削除権限がありません",403);
+  await run(stmt(env.DB_POSTS,"DELETE FROM posts WHERE id=?",x[1]));
+  await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE post_id=?",x[1]));
+  await deleteCloudinaryMediaAfterContentRemoval(env,r.media_json,"post-delete");
+  return json({ok:true});
+ }
  if(x&&m==="PATCH"){const b=await body(request),r=await first(stmt(env.DB_POSTS,"SELECT * FROM posts WHERE id=?",x[1]));if(!r)return bad("投稿が見つかりません",404);if(r.author_id!==u.id)return bad("編集権限がありません",403);const nextText=String(b.text||"");if([...nextText].length>200)return bad("投稿本文は200文字以内で入力してください",400);await run(stmt(env.DB_POSTS,"INSERT INTO post_edits(id,post_id,editor_id,body,edited_at) VALUES(?,?,?,?,?)",id(),x[1],u.id,r.body,now()));await run(stmt(env.DB_POSTS,"UPDATE posts SET body=?,updated_at=? WHERE id=?",nextText,now(),x[1]));return json({ok:true});}
  x=p.match(/^\/posts\/([^/]+)\/(like|repost|save)$/);
  if(x&&(m==="PUT"||m==="DELETE")){
@@ -2913,11 +2984,12 @@ async function route(request,env,u,ctx){
  x=p.match(/^\/stories\/([^/]+)$/);
  if(x&&m==="DELETE"){
   const storyNow=now(),storyCutoff=storyNow-STORY_LIFETIME_MS;
-  const story=await first(stmt(env.DB_SOCIAL,"SELECT author_id FROM stories WHERE id=? AND created_at>? AND (expires_at IS NULL OR expires_at>?)",x[1],storyCutoff,storyNow));
+  const story=await first(stmt(env.DB_SOCIAL,"SELECT author_id,media_json FROM stories WHERE id=? AND created_at>? AND (expires_at IS NULL OR expires_at>?)",x[1],storyCutoff,storyNow));
   if(!story)return bad("ストーリーが見つかりません",404);
   if(story.author_id!==u.id&&!isSuperAdmin(u))return bad("削除権限がありません",403); // [2026-12-15] スーパー管理者も可
   await run(stmt(env.DB_LIKES,"DELETE FROM story_reactions WHERE story_id=?",x[1]));
   await run(stmt(env.DB_SOCIAL,"DELETE FROM stories WHERE id=?",x[1]));
+  await deleteCloudinaryMediaAfterContentRemoval(env,story.media_json,"story-delete");
   return json({ok:true});
  }
  x=p.match(/^\/stories\/([^/]+)\/react$/);
@@ -3543,19 +3615,21 @@ async function route(request,env,u,ctx){
  }
  if(x&&m==="DELETE"){
   const deletedAt=now();
-  const direct=await first(stmt(env.DB_DM,"SELECT sender_id FROM direct_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL",x[2],x[1]));
+  const direct=await first(stmt(env.DB_DM,"SELECT sender_id,media_json FROM direct_messages WHERE id=? AND conversation_id=? AND deleted_at IS NULL",x[2],x[1]));
   if(direct){
    if(direct.sender_id!==u.id&&!isSuperAdmin(u))return bad("自分のメッセージだけ削除できます",403);
-   await run(stmt(env.DB_DM,"UPDATE direct_messages SET deleted_at=? WHERE id=?",deletedAt,x[2]));
+   await run(stmt(env.DB_DM,"UPDATE direct_messages SET deleted_at=?,media_json='[]' WHERE id=?",deletedAt,x[2]));
+   await deleteCloudinaryMediaAfterContentRemoval(env,direct.media_json,"dm-delete");
    await broadcastChatMutation(env,x[1],false,u.id,{action:"delete",eventId:"chat-delete:"+x[1]+":"+x[2]+":"+deletedAt,messageId:x[2],deletedAt});
    return json({ok:true});
   }
-  const group=await first(stmt(env.DB_GROUP,"SELECT sender_id FROM group_messages WHERE id=? AND group_id=? AND deleted_at IS NULL",x[2],x[1]));
+  const group=await first(stmt(env.DB_GROUP,"SELECT sender_id,media_json FROM group_messages WHERE id=? AND group_id=? AND deleted_at IS NULL",x[2],x[1]));
   if(!group)return bad("メッセージが見つかりません",404);
   if(group.sender_id!==u.id&&!isSuperAdmin(u))return bad("自分のメッセージだけ削除できます",403);
   const member=await first(stmt(env.DB_GROUP,"SELECT 1 FROM group_members WHERE group_id=? AND user_id=? AND left_at IS NULL",x[1],u.id));
   if(!member)return bad("グループに参加していません",403);
-  await run(stmt(env.DB_GROUP,"UPDATE group_messages SET deleted_at=? WHERE id=?",deletedAt,x[2]));
+  await run(stmt(env.DB_GROUP,"UPDATE group_messages SET deleted_at=?,media_json='[]' WHERE id=?",deletedAt,x[2]));
+  await deleteCloudinaryMediaAfterContentRemoval(env,group.media_json,"group-message-delete");
   await broadcastChatMutation(env,x[1],true,u.id,{action:"delete",eventId:"chat-delete:"+x[1]+":"+x[2]+":"+deletedAt,messageId:x[2],deletedAt});
   return json({ok:true});
  }
@@ -3730,7 +3804,30 @@ async function route(request,env,u,ctx){
   if(nextName!==String(current.name||""))await appendCommunitySystemEvent(env,x[1],u.id,{type:"community_renamed",actorName:u.name,oldName:current.name,newName:nextName,text:u.name+"さんがコミュニティ名を「"+current.name+"」から「"+nextName+"」に変更しました"});
   return json({ok:true,iconImage:settings.iconImage||"",joinApproval:settings.joinApproval===true,welcomeMessage:String(settings.welcomeMessage||""),moderationSettings:normalizeCommunityModerationSettings(settings.moderationSettings)||normalizeCommunityModerationSettings({})});
  }
-  if(x&&m==="DELETE"){if(String(x[1])===OFFICIAL_COMMUNITY_ID)return bad("公式コミュニティは削除できません",403);const community=await first(stmt(env.DB_COMMUNITY,"SELECT owner_id FROM communities WHERE id=?",x[1]));if(!community)return bad("コミュニティが見つかりません",404);if(community.owner_id!==u.id&&!isSuperAdmin(u))return bad("削除できるのはオーナーだけです",403); /* [2026-12-15] スーパー管理者も可（公式コミュニティは従来通り削除不可） */const channels=await all(stmt(env.DB_COMMUNITY,"SELECT id FROM community_channels WHERE community_id=?",x[1]));for(const channel of channels)await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE channel_id=?",channel.id));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_channels WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_members WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_roles WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_invites WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_member_invites WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_bans WHERE community_id=?",x[1]));await run(stmt(env.DB_COMMUNITY,"DELETE FROM communities WHERE id=?",x[1]));return json({ok:true});}
+  if(x&&m==="DELETE"){
+   if(String(x[1])===OFFICIAL_COMMUNITY_ID)return bad("公式コミュニティは削除できません",403);
+   const community=await first(stmt(env.DB_COMMUNITY,"SELECT owner_id,settings_json FROM communities WHERE id=?",x[1]));
+   if(!community)return bad("コミュニティが見つかりません",404);
+   if(community.owner_id!==u.id&&!isSuperAdmin(u))return bad("削除できるのはオーナーだけです",403);
+   const channels=await all(stmt(env.DB_COMMUNITY,"SELECT id FROM community_channels WHERE community_id=?",x[1]));
+   const mediaValues=[];
+   for(const channel of channels){
+    const messages=await all(stmt(env.DB_COMMUNITY,"SELECT media_json FROM community_messages WHERE channel_id=?",channel.id));
+    mediaValues.push(...messages.map(row=>row.media_json));
+    await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE channel_id=?",channel.id));
+   }
+   await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_channels WHERE community_id=?",x[1]));
+   await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_members WHERE community_id=?",x[1]));
+   await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_roles WHERE community_id=?",x[1]));
+   await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_invites WHERE community_id=?",x[1]));
+   await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_member_invites WHERE community_id=?",x[1]));
+   await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_bans WHERE community_id=?",x[1]));
+   await run(stmt(env.DB_COMMUNITY,"DELETE FROM communities WHERE id=?",x[1]));
+   let communitySettings={};try{communitySettings=JSON.parse(community.settings_json||"{}")}catch{}
+   if(communitySettings.iconImage)mediaValues.push(communitySettings.iconImage);
+   await deleteCloudinaryMediaAfterContentRemoval(env,mediaValues,"community-delete");
+   return json({ok:true});
+  }
  x=p.match(/^\/communities\/([^/]+)\/leave$/);
  if(x&&m==="POST"){
   const communityId=x[1],member=await first(stmt(env.DB_COMMUNITY,"SELECT r.name AS role FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=? AND m.user_id=?",communityId,u.id));
@@ -4283,8 +4380,10 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   if(!isSuperAdmin(u)&&(!member.role||!communityRoleAllows(member,"manageChannels")))return bad("チャンネルを管理できる権限がありません",403);
   const count=await first(stmt(env.DB_COMMUNITY,"SELECT COUNT(*) AS n FROM community_channels WHERE community_id=?",member.community_id));
   if(Number(count?.n||0)<=1)return bad("最後のチャンネルは削除できません",409);
+  const channelMessages=await all(stmt(env.DB_COMMUNITY,"SELECT media_json FROM community_messages WHERE channel_id=?",x[1]));
   await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE channel_id=?",x[1]));
   await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_channels WHERE id=?",x[1]));
+  await deleteCloudinaryMediaAfterContentRemoval(env,channelMessages.map(row=>row.media_json),"channel-delete");
   return json({ok:true});
  }
  x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)$/);
@@ -4306,6 +4405,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   if(!member.member_user_id&&!isSuperAdmin(u))return bad("チャンネルに参加していません",403);
   if(String(message.author_id)!==String(u.id)&&!isSuperAdmin(u)&&!communityRoleAllows(member,"moderateMessages"))return bad("削除権限がありません",403);
   await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_messages WHERE id=?",x[2]));
+  await deleteCloudinaryMediaAfterContentRemoval(env,message.media_json,"community-message-delete");
   return json({ok:true});
  }
  x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/reactions$/);

@@ -2039,12 +2039,12 @@ function isBotReviewer(user,env){
  const handles=new Set(String(env?.BOT_REVIEWER_HANDLES||"").split(/[;,\r\n]+/).map(value=>value.trim().replace(/^@/,"").toLowerCase()).filter(Boolean));
  return ids.has(String(user?.id||"").toLowerCase())||handles.has(String(user?.handle||"").replace(/^@/,"").toLowerCase());
 }
-async function enforceBotRateLimit(env,botId,limit=120){
+async function enforceBotRateLimit(env,botId,limit=120,bucket="default"){
  if(!env.DB_SOCIAL)throw Object.assign(new Error("Bot database is unavailable"),{status:503});
  const windowStart=Math.floor(now()/60000)*60000;
  const row=await first(stmt(env.DB_SOCIAL,
-  "INSERT INTO bot_api_rate_limits(bot_id,window_start,request_count) VALUES(?,?,1) ON CONFLICT(bot_id) DO UPDATE SET request_count=CASE WHEN bot_api_rate_limits.window_start=excluded.window_start THEN bot_api_rate_limits.request_count+1 ELSE 1 END,window_start=excluded.window_start RETURNING request_count",
-  String(botId),windowStart
+  "INSERT INTO bot_api_rate_limits(bot_id,bucket,window_start,request_count) VALUES(?,?,?,1) ON CONFLICT(bot_id,bucket) DO UPDATE SET request_count=CASE WHEN bot_api_rate_limits.window_start=excluded.window_start THEN bot_api_rate_limits.request_count+1 ELSE 1 END,window_start=excluded.window_start RETURNING request_count",
+  String(botId),String(bucket),windowStart
  ));
  if(Number(row?.request_count||0)>limit)throw Object.assign(new Error("Bot API rate limit exceeded"),{status:429});
 }
@@ -2112,7 +2112,7 @@ async function handleExternalBotApi(request,env,bot,ctx){
  const messageMatch=path.match(/^\/communities\/([^/]+)\/channels\/([^/]+)\/messages$/);
  if(messageMatch&&method==="POST"){
   if(!env.DB_COMMUNITY)return bad("コミュニティデータベースに接続できません",503);
-  await enforceBotRateLimit(env,bot.id,20);
+  await enforceBotRateLimit(env,bot.id,20,"messages");
   const communityId=messageMatch[1],channelId=messageMatch[2];
   const installation=await first(stmt(env.DB_SOCIAL,"SELECT permissions_json FROM bot_installations WHERE bot_id=? AND community_id=? AND status='active'",bot.id,communityId));
   if(!installation)return bad("Botがこのコミュニティに追加されていません",403);

@@ -739,7 +739,8 @@ test("GET /conversations returns the latest direct message preview and unread co
  assert.equal(conversation.id,"conversation-1");
  assert.equal(conversation.last,"最新のDM");
  assert.equal(conversation.unread,2);
- assert.match(directListSql,/direct_read_receipts/);
+ assert.match(directListSql,/last_read_at/);
+ assert.doesNotMatch(directListSql,/direct_read_receipts/);
  assert.match(directListSql,/last_message_body/);
 });
 

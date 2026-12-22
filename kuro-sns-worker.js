@@ -2069,7 +2069,7 @@ async function botWebhookDeliver(env,botId,event){
  const hook=await first(stmt(env.DB_SOCIAL,"SELECT url,events_json,secret_ciphertext,secret_iv FROM bot_webhooks WHERE bot_id=? AND active=1",botId));
  if(!hook)return false;
  let events=[];try{events=JSON.parse(hook.events_json||"[]")}catch{}
- if(!events.includes(event.type))return false;
+ if(event.type!=="bot.test"&&!events.includes(event.type))return false;
  try{
   const secret=await botDecryptSecret(env,hook.secret_ciphertext,hook.secret_iv);
   const bodyText=JSON.stringify(event),signature=await botHmacHex(secret,bodyText);
@@ -2305,8 +2305,14 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
   return json({ok:true,id:installationId,botId,communityId,permissions},201);
  }
  if(subpath==="installations"&&method==="GET"){
-  const rows=await all(stmt(env.DB_SOCIAL,"SELECT bi.community_id,bi.permissions_json,bi.status,bi.installed_at,c.name AS community_name FROM bot_installations bi LEFT JOIN communities c ON c.id=bi.community_id WHERE bi.bot_id=? ORDER BY bi.installed_at DESC",botId));
-  return json({items:rows.map(row=>({...row,permissions:botPermissionSet(JSON.parse(row.permissions_json||"{}"))}))});
+  const rows=await all(stmt(env.DB_SOCIAL,"SELECT community_id,permissions_json,status,installed_at FROM bot_installations WHERE bot_id=? ORDER BY installed_at DESC",botId));
+  const communityIds=[...new Set(rows.map(row=>String(row.community_id||"")).filter(value=>PROFILE_UUID.test(value)))];
+  const marks=communityIds.map(()=>"?").join(",");
+  const communityRows=communityIds.length&&env.DB_COMMUNITY
+   ?await all(stmt(env.DB_COMMUNITY,"SELECT id,name FROM communities WHERE id IN ("+marks+")",...communityIds))
+   :[];
+  const names=new Map(communityRows.map(row=>[String(row.id),String(row.name||"コミュニティ")]));
+  return json({items:rows.map(row=>({...row,community_name:names.get(String(row.community_id))||"コミュニティ",permissions:botPermissionSet(JSON.parse(row.permissions_json||"{}"))}))});
  }
  return bad("Bot route not found",404);
 }

@@ -108,6 +108,30 @@ export function kuroPushDecodeKey(value){
   return Uint8Array.from(binary,char=>char.charCodeAt(0));
 }
 
+async function waitForKuroPushServiceWorker(registration){
+  if(registration&&registration.active&&registration.active.state==='activated')return registration;
+  const worker=registration&&(registration.installing||registration.waiting);
+  if(!worker)throw new Error('プッシュ通知用のService Workerを起動できませんでした。ページを再読み込みしてください。');
+  await new Promise((resolve,reject)=>{
+    let settled=false;
+    const finish=error=>{
+      if(settled)return;
+      settled=true;
+      clearTimeout(timeout);
+      worker.removeEventListener('statechange',check);
+      if(error)reject(error);else resolve();
+    };
+    const check=()=>{
+      if(registration.active&&registration.active.state==='activated')finish();
+      else if(worker.state==='redundant')finish(new Error('プッシュ通知用のService Workerを起動できませんでした。ページを再読み込みしてください。'));
+    };
+    const timeout=setTimeout(()=>finish(new Error('プッシュ通知用のService Workerの起動がタイムアウトしました。再読み込みしてお試しください。')),15000);
+    worker.addEventListener('statechange',check);
+    check();
+  });
+  return registration;
+}
+
 export async function enableKuroPush(){
   const button=$('#kuro-push-enable'),settingsButton=$('#settings-push-enable'),status=$('#kuro-push-status');
   if(button)button.disabled=true;
@@ -115,14 +139,16 @@ export async function enableKuroPush(){
   try{
     if(!REMOTE||!supabaseAuth)throw new Error('ログイン後に設定してください。');
     if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window))throw new Error('このブラウザはプッシュ通知に対応していません。');
-    const permission=await Notification.requestPermission();
+    let permission=Notification.permission;
+    if(permission==='default')permission=await Notification.requestPermission();
+    if(permission==='denied')throw new Error('通知がブロックされています。ブラウザのサイト設定から許可してください。');
     if(permission!=='granted')throw new Error('ブラウザの通知を許可してください。');
     const accessToken=await kuroPushAccessToken();
     const authResult=await supabaseAuth.auth.getUser(accessToken);
     const userId=authResult&&authResult.data&&authResult.data.user&&authResult.data.user.id;
     if(authResult.error||!userId)throw new Error('ログイン状態を確認できません。再ログインしてからお試しください。');
     const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'});
-    await navigator.serviceWorker.ready;
+    await waitForKuroPushServiceWorker(registration);
     const publicKey=await kuroPushPublicKey();
     let subscription=await registration.pushManager.getSubscription();
     if(subscription&&!kuroPushSubscriptionUsesPublicKey(subscription,publicKey)){

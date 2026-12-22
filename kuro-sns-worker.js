@@ -4048,6 +4048,7 @@ async function route(request,env,u,ctx){
   if(!viewer&&!isSuperAdmin(u))return bad("コミュニティに参加していません",403);
   const rows=await all(stmt(env.DB_COMMUNITY,"SELECT m.user_id,m.role_id AS role_id,r.name AS role FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=?",x[1]));
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.user_id));
+  const botRows=env.DB_SOCIAL?await all(stmt(env.DB_SOCIAL,"SELECT b.id,b.bot_user_id,b.handle,b.name,b.description,b.icon_url,b.status FROM bot_installations bi JOIN bots b ON b.id=bi.bot_id WHERE bi.community_id=? AND bi.status='active' AND b.status IN ('draft','approved') ORDER BY bi.installed_at DESC",x[1])):[];
   const onlineIds=new Set([String(u.id)]);
   if(env.REALTIME){
    try{
@@ -4059,7 +4060,9 @@ async function route(request,env,u,ctx){
     }
    }catch(error){console.warn("[community-presence] snapshot unavailable",{communityId:x[1],error:String(error?.message||error)});}
   }
-  return json(rows.map(row=>{const person=profiles.get(String(row.user_id));const data=person?profileFromRow(person):null;return{id:row.user_id,name:data?.name||(row.user_id===u.id?u.name:"ユーザー"),handle:data?.handle||"",avatar:data?.avatar||"",bio:data?.bio||"",role:row.role||"member",roleId:row.role_id||null,online:onlineIds.has(String(row.user_id))};}));
+  const humanMembers=rows.map(row=>{const person=profiles.get(String(row.user_id));const data=person?profileFromRow(person):null;return{id:row.user_id,name:data?.name||(row.user_id===u.id?u.name:"ユーザー"),handle:data?.handle||"",avatar:data?.avatar||"",bio:data?.bio||"",role:row.role||"member",roleId:row.role_id||null,online:onlineIds.has(String(row.user_id)),isBot:false};});
+  const installedBots=botRows.map(row=>({id:String(row.bot_user_id),botId:String(row.id),name:String(row.name||"Bot"),handle:String(row.handle||""),avatar:String(row.icon_url||""),bio:String(row.description||""),role:"bot",roleId:null,online:false,isBot:true,status:String(row.status||"")}));
+  return json([...humanMembers,...installedBots]);
  }
   x=p.match(/^\/communities\/([^/]+)\/messages$/);
  if(x&&m==="GET"){
@@ -4155,7 +4158,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    messageIds.length&&env.DB_LIKES?all(stmt(env.DB_LIKES,"SELECT message_id,user_id,reaction FROM community_message_reactions WHERE message_id IN ("+marks+")",...messageIds)):[]
   ]);
   const memberCount=Number(memberCountRow?.count||0),readCounts=new Map(readCountRows.map(row=>[String(row.message_id),Number(row.count||0)]));
-  const profiles=await getSupabaseProfiles(env,u._accessToken,authorIds);
+  const [profiles,botProfiles]=await Promise.all([getSupabaseProfiles(env,u._accessToken,authorIds),getBotProfilesByUserIds(env,authorIds)]);
   const reactions=new Map();
   for(const reaction of reactionRows){const key=String(reaction.message_id),emoji=String(reaction.reaction||"❤️");if(!reactions.has(key))reactions.set(key,{});if(!Array.isArray(reactions.get(key)[emoji]))reactions.get(key)[emoji]=[];reactions.get(key)[emoji].push(String(reaction.user_id));}
   const items=page.map(row=>{
@@ -4163,7 +4166,8 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    try{extras=JSON.parse(row.payload||"{}")}catch{}try{media=JSON.parse(row.media_json||"[]")}catch{}
    if(extras.sticker)extras.sticker=normalizeStoredSticker(extras.sticker);
    const mine=String(row.author_id)===String(u.id),readCount=mine?Number(readCounts.get(String(row.id))||0):0;
-   return{...extras,id:row.id,uid:row.author_id,name:extras.bot?.name||person?.name||(mine?u.name:"ユーザー"),handle:person?.handle||"",avatar:extras.bot?.icon||person?.avatar||"",bio:person?.bio||"",text:row.body,img:media[0]?.url||media[0]||"",media,ts:row.created_at,mine,isBot:!!extras.bot,botId:extras.bot?.id||"",edited:!!row.edited_at,replyTo:extras.replyTo||row.reply_to||null,pinned:!!row.pinned,reactions:reactions.get(String(row.id))||{},readBy:[],readCount,readTotal:mine?Math.max(0,memberCount-1):0};
+   const bot=botProfiles.get(String(row.author_id));
+   return{...extras,id:row.id,uid:row.author_id,name:bot?.name||extras.bot?.name||person?.name||(mine?u.name:"ユーザー"),handle:bot?.handle||extras.bot?.handle||person?.handle||"",avatar:bot?.avatar||extras.bot?.icon||person?.avatar||"",bio:bot?.bio||extras.bot?.description||person?.bio||"",banner:bot?.banner||"",link:bot?.link||"",socials:bot?.socials||{},text:row.body,img:media[0]?.url||media[0]||"",media,ts:row.created_at,mine,isBot:!!bot||!!extras.bot,botId:bot?.botId||extras.bot?.id||"",edited:!!row.edited_at,replyTo:extras.replyTo||row.reply_to||null,pinned:!!row.pinned,reactions:reactions.get(String(row.id))||{},readBy:[],readCount,readTotal:mine?Math.max(0,memberCount-1):0};
   });
   // 投票・イベントIDをページ単位で集約し、N+1クエリを固定数のバッチ取得へ置き換える。
   const pollIds=[...new Set(items.map(item=>String(item.pollId||"").trim()).filter(Boolean))];
@@ -4521,6 +4525,17 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
  }
  x=p.match(/^\/users\/([^/]+)$/);
  if(x&&m==="GET"){
+  const requestedHandle=String(x[1]||"").trim().toLowerCase();
+  if(env.DB_SOCIAL&&/^[a-z0-9_]{3,32}$/.test(requestedHandle)){
+   const botRow=await first(stmt(env.DB_SOCIAL,
+    "SELECT b.id,b.bot_user_id,b.owner_user_id,b.handle,b.name,b.description,b.icon_url,b.banner_url,b.website_url,b.social_links_json,b.status,b.visibility FROM bots b WHERE lower(b.handle)=? AND b.status<>'deleted' AND ((b.visibility='public' AND b.status='approved') OR b.owner_user_id=? OR EXISTS (SELECT 1 FROM bot_installations bi JOIN community_members cm ON cm.community_id=bi.community_id WHERE bi.bot_id=b.id AND bi.status='active' AND cm.user_id=?)) LIMIT 1",
+    requestedHandle,u.id,u.id
+   ));
+   if(botRow){
+    const postCount=env.DB_POSTS?await first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS posts FROM posts WHERE author_id=? AND parent_id IS NULL",botRow.bot_user_id)):null;
+    return json({...botProfileFromRow(botRow),posts:Number(postCount?.posts||0),followers:0,following:0,isMe:String(botRow.owner_user_id)===String(u.id),isFollowing:false});
+   }
+  }
   const target=await resolveUserId(env,x[1],u._accessToken);
   if(!target)return bad("ユーザーが見つかりません",404);
   if(await blocked(env,u.id,target))return bad("ブロック中のユーザーです",403);
@@ -4610,8 +4625,10 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
     const params=new URLSearchParams({select:PROFILE_COLUMNS,order:"updated_at.desc",limit:"50"});
     if(safeQuery)params.set("or","(username.ilike.*"+safeQuery+"*,display_name.ilike.*"+safeQuery+"*)");
     const rows=await supabaseRest(env,u._accessToken,"profiles?"+params.toString()),items=[];
+    const botRows=env.DB_SOCIAL?await all(stmt(env.DB_SOCIAL,"SELECT id,bot_user_id,handle,name,description,icon_url,banner_url,website_url,social_links_json,status FROM bots WHERE visibility='public' AND status='approved' AND (handle LIKE ? OR name LIKE ? OR description LIKE ?) ORDER BY updated_at DESC LIMIT 20","%"+safeQuery+"%","%"+safeQuery+"%","%"+safeQuery+"%")):[];
+    for(const botRow of botRows)items.push({...botProfileFromRow(botRow),kind:"bot",isFollowing:false,followers:0,following:0,posts:0});
     for(const row of Array.isArray(rows)?rows:[]){if(String(row.id)===String(u.id)||await blocked(env,u.id,String(row.id)))continue;items.push({...profileFromRow(row),kind:"user"});if(items.length>=40)break}
-    return json({items,next:null});
+    return json({items:items.slice(0,40),next:null});
    }
    if(type==="communities"){
     const rows=await all(stmt(env.DB_COMMUNITY,"SELECT c.id,c.name,c.description,c.settings_json,COUNT(cm2.user_id) AS member_count,EXISTS(SELECT 1 FROM community_members mine WHERE mine.community_id=c.id AND mine.user_id=?) AS is_member FROM communities c LEFT JOIN community_members cm2 ON cm2.community_id=c.id WHERE c.name LIKE ? OR c.description LIKE ? GROUP BY c.id ORDER BY c.updated_at DESC LIMIT 60",u.id,pattern,pattern));

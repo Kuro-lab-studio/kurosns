@@ -121,12 +121,12 @@ test("desktop and mobile Service Worker precache URLs match their lazy module ve
   const loader=fs.readFileSync(new URL("./"+target.loader,import.meta.url),"utf8");
   const worker=fs.readFileSync(new URL("./"+target.worker,import.meta.url),"utf8");
   const expected=versionsFromLoader(loader),dependencies=versionsFromFeatureDependencies(target.root,expected),actual=versionsFromServiceWorker(worker);
+  assert.equal(expected.size,9,target.loader+" must define all primary feature modules");
   for(const [feature,version] of dependencies){
    const existing=expected.get(feature);
    assert.ok(!existing||existing===version,target.loader+" must not request conflicting versions for "+feature);
    expected.set(feature,version);
   }
-  assert.equal(expected.size,9+dependencies.size,target.loader+" must define all primary modules and include their local dependencies");
   assert.equal(actual.size,expected.size,target.worker+" must precache every module dependency");
   for(const [feature,version] of expected){
    assert.equal(actual.get(feature),version,target.worker+" must use the same version for "+feature);

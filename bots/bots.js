@@ -3,7 +3,7 @@
  const config=window.KURO_SNS_CONFIG||{};
  const API_BASE=String(config.apiBase||"/api").replace(/\/$/,"");
  const SUPABASE_PROXY_BASE=String(config.supabaseProxyBase||(API_BASE+"/supabase-proxy")).replace(/\/$/,"");
- let accessToken="",currentTab="mine",myBots=[],selectedBotId="",selectedBot=null,toastTimer=null,searchTimer=null;
+ let accessToken="",supabaseClient=null,currentTab="mine",myBots=[],selectedBotId="",selectedBot=null,toastTimer=null,searchTimer=null;
  const $=id=>document.getElementById(id);
  const esc=value=>String(value??"");
  const statusNames={draft:"非公開・下書き",pending:"審査待ち",approved:"公開中",rejected:"差し戻し",suspended:"停止中",deleted:"削除済み"};
@@ -11,6 +11,65 @@
  function toast(message){const target=$("toast");target.textContent=String(message||"");target.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>target.hidden=true,3600)}
  function button(label,handler,kind="secondary"){const el=node("button","btn "+kind,label);el.type="button";el.addEventListener("click",handler);return el}
  function avatar(name,url){const box=node("div","avatar");if(url){const img=document.createElement("img");img.src=url;img.alt="";img.loading="lazy";img.onerror=()=>{box.textContent=(String(name||"B")[0]||"B").toUpperCase()};box.appendChild(img)}else box.textContent=(String(name||"B")[0]||"B").toUpperCase();return box}
+
+ const pendingImageUploads=new Set();
+ const PROFILE_IMAGE_EXTENSIONS={"image/jpeg":"jpg","image/png":"png","image/webp":"webp"};
+ async function uploadBotProfileImage(file){
+  if(!supabaseClient)throw new Error("画像アップロード用のSupabase接続を確認できません");
+  const mime=String(file&&file.type||"").toLowerCase();
+  const extension=PROFILE_IMAGE_EXTENSIONS[mime];
+  if(!extension)throw new Error("画像はJPEG・PNG・WebPに対応しています");
+  if(!file.size||file.size>5*1024*1024)throw new Error("画像は5MB以下にしてください");
+  const {data:authData,error:authError}=await supabaseClient.auth.getUser();
+  if(authError)throw authError;
+  const user=authData&&authData.user;
+  if(!user||!user.id)throw new Error("ログインセッションを確認できません");
+  const path=String(user.id)+"/avatar-"+crypto.randomUUID()+"."+extension;
+  const {data:uploaded,error}=await supabaseClient.storage.from("avatars").upload(path,file,{
+   cacheControl:"3600",contentType:mime,upsert:false
+  });
+  if(error)throw error;
+  const {data:publicAsset}=supabaseClient.storage.from("avatars").getPublicUrl(uploaded.path);
+  if(!publicAsset||!publicAsset.publicUrl)throw new Error("Supabaseの画像URLを取得できません");
+  return publicAsset.publicUrl;
+ }
+ function addImageUploader(host,urlInput){
+  const uploadLabel=node("label","hint","画像ファイルからアップロード（JPEG・PNG・WebP／5MB以下）");
+  const picker=document.createElement("input");
+  picker.type="file";picker.accept="image/jpeg,image/png,image/webp";
+  const preview=node("div","image-preview");
+  const drawPreview=()=>{
+   preview.replaceChildren();
+   const url=String(urlInput.value||"").trim();
+   if(!url)return;
+   const image=document.createElement("img");
+   image.src=url;image.alt="アップロード画像のプレビュー";image.loading="lazy";
+   image.style.cssText="display:block;max-width:100%;max-height:140px;object-fit:cover;border-radius:10px;margin-top:8px";
+   image.onerror=()=>{image.remove()};
+   preview.appendChild(image);
+  };
+  urlInput.addEventListener("input",drawPreview);
+  picker.addEventListener("change",()=>{
+   const file=picker.files&&picker.files[0];
+   if(!file)return;
+   const task=(async()=>{
+    picker.disabled=true;
+    try{
+     const url=await uploadBotProfileImage(file);
+     urlInput.value=url;urlInput.dispatchEvent(new Event("input"));
+     toast("画像をアップロードしました。保存するとBotプロフィールに反映されます");
+    }catch(error){toast(error.message||"画像をアップロードできませんでした")}
+    finally{picker.value="";picker.disabled=false}
+   })();
+   pendingImageUploads.add(task);
+   task.then(()=>pendingImageUploads.delete(task));
+  });
+  host.append(uploadLabel,picker,preview);
+  drawPreview();
+ }
+ async function waitForImageUploads(){
+  while(pendingImageUploads.size)await Promise.all([...pendingImageUploads]);
+ }
  async function api(path,options={}){
   const headers=new Headers(options.headers||{});
   if(accessToken)headers.set("Authorization","Bearer "+accessToken);
@@ -40,7 +99,7 @@
     return fetch(target,{method:source.method,headers,body,redirect:"manual",credentials:"omit"});
    };
    try{
-    const client=window.supabase.createClient(config.supabaseUrl,config.supabaseAnonKey,{global:{fetch:proxyFetch},auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+    const client=supabaseClient=window.supabase.createClient(config.supabaseUrl,config.supabaseAnonKey,{global:{fetch:proxyFetch},auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
     const {data,error}=await client.auth.getSession();
     if(error)console.warn("Bot Portal session restore:",error.message);
     if(data?.session?.access_token)return data.session.access_token;
@@ -85,8 +144,11 @@
   }catch(error){host.replaceChildren(node("div","empty","Bot一覧を読み込めませんでした: "+error.message))}
  }
  $("refreshMine").addEventListener("click",loadMyBots);
+ addImageUploader($("newIcon").parentElement,$("newIcon"));
+ addImageUploader($("newBanner").parentElement,$("newBanner"));
  $("createForm").addEventListener("submit",async event=>{
   event.preventDefault();
+  await waitForImageUploads();
   const payload={name:$("newName").value.trim(),description:$("newDescription").value.trim(),iconUrl:$("newIcon").value.trim(),bannerUrl:$("newBanner").value.trim(),websiteUrl:$("newWebsite").value.trim(),socials:{x:$("newX").value.trim(),instagram:$("newInstagram").value.trim(),github:$("newGithub").value.trim()},category:$("newCategory").value,visibility:$("newVisibility").value};
   try{
    const created=await api("/bots",{method:"POST",body:payload});
@@ -117,6 +179,8 @@
   handle.querySelector("input").readOnly=true;
   const name=field("表示名","botName","text",selectedBot.name),description=field("自己紹介・説明","botDescription","textarea",selectedBot.description),icon=field("プロフィール画像URL","botIcon","url",selectedBot.iconUrl||selectedBot.icon_url||"","https://...");
   const banner=field("ヘッダー画像URL","botBanner","url",selectedBot.bannerUrl||"","https://...");
+  const iconInput=icon.querySelector("input"),bannerInput=banner.querySelector("input");
+  addImageUploader(icon,iconInput);addImageUploader(banner,bannerInput);
   const website=field("Webサイト","botWebsite","url",selectedBot.websiteUrl||"","https://...");
   const socials=selectedBot.socialLinks||{};
   const socialX=field("X","botSocialX","url",socials.x||"","https://x.com/...");
@@ -128,7 +192,7 @@
   [["private","非公開"],["public","公開（審査が必要）"]].forEach(([value,label])=>{const option=node("option","",label);option.value=value;visibility.append(option)});
   visibility.value=selectedBot.visibility;visibilityWrap.append(visibilityLabel,visibility);
   const save=button("基本情報を保存",async()=>{
-   try{await api("/bots/"+encodeURIComponent(selectedBotId),{method:"PATCH",body:{name:$("botName").value.trim(),description:$("botDescription").value.trim(),iconUrl:$("botIcon").value.trim(),bannerUrl:$("botBanner").value.trim(),websiteUrl:$("botWebsite").value.trim(),socials:{x:$("botSocialX").value.trim(),instagram:$("botSocialInstagram").value.trim(),github:$("botSocialGithub").value.trim()},category:$("botCategory").value.trim(),visibility:$("botVisibility").value}});toast("Botプロフィールを保存しました");await selectBot(selectedBotId)}
+   try{await waitForImageUploads();await api("/bots/"+encodeURIComponent(selectedBotId),{method:"PATCH",body:{name:$("botName").value.trim(),description:$("botDescription").value.trim(),iconUrl:$("botIcon").value.trim(),bannerUrl:$("botBanner").value.trim(),websiteUrl:$("botWebsite").value.trim(),socials:{x:$("botSocialX").value.trim(),instagram:$("botSocialInstagram").value.trim(),github:$("botSocialGithub").value.trim()},category:$("botCategory").value.trim(),visibility:$("botVisibility").value}});toast("Botプロフィールを保存しました");await selectBot(selectedBotId)}
    catch(error){toast(error.message)}
   },"");
   basic.append(handle,name,description,icon,banner,website,socialX,socialInstagram,socialGithub,category,visibilityWrap,save);

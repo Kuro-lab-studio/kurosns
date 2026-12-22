@@ -526,7 +526,7 @@ export async function loadProfile(options={}){
   if(requestId!==profileLoadId||!$('#view-profile').classList.contains('active'))return;
   const st=$('#pstats');st.innerHTML='';
   [['投稿',u.posts,'posts'],['フォロワー',relationshipCounts?.followers??u.followers??0,'followers'],['フォロー中',relationshipCounts?.following??u.following??0,'following']].forEach(([l,n,key])=>{
-    const clickable=key!=='posts'&&typeof API.relationships==='function';
+    const clickable=!u.isBot&&key!=='posts'&&typeof API.relationships==='function';
     const item=h(clickable?'button':'span',clickable?'pstat-action':'');
     if(clickable){item.type='button';item.setAttribute('aria-label',l+'一覧を表示');item.onclick=()=>showRelationships(u.handle,key)}
     item.append(h('b',null,Number(n)||0),document.createTextNode(' '+l));

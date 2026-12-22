@@ -475,7 +475,18 @@ export async function loadProfile(options={}){
   const u=await API.user(requestedHandle||ME.handle);
   if(requestId!==profileLoadId||!$('#view-profile').classList.contains('active')||!u)return;
   const pv=av(u.name,120,u.avatar);pv.style.width='100%';pv.style.height='100%';pv.style.boxSizing='border-box';pv.style.margin='0';pv.style.flex='none';pv.style.fontWeight='900';pv.style.border='3px solid var(--accent)';$('#pavatar').replaceChildren(pv);
-  $('#pname').textContent=u.name;$('#pid').textContent='@'+u.handle;$('#pbio').textContent=u.bio||'';
+  const profileName=$('#pname');profileName.textContent=u.name;
+  if(u.isBot){const botBadge=h('span','profile-bot-badge','BOT');botBadge.style.cssText='display:inline-flex;align-items:center;margin-left:8px;padding:3px 7px;border-radius:6px;background:#5865f2;color:#fff;font-size:10px;line-height:1.2;vertical-align:middle';profileName.appendChild(botBadge)}
+  $('#pid').textContent='@'+u.handle;$('#pbio').textContent=u.bio||'';
+  const profileBanner=$('#view-profile .banner');
+  if(profileBanner){
+    let cover=profileBanner.querySelector('.bot-profile-banner');
+    if(u.banner){
+      if(!cover){cover=document.createElement('img');cover.className='bot-profile-banner';cover.alt='';cover.loading='lazy';cover.decoding='async';cover.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0';profileBanner.prepend(cover)}
+      cover.src=u.banner;
+    }else if(cover)cover.remove();
+    profileBanner.querySelectorAll(':scope > i').forEach(shape=>{shape.hidden=!!u.banner});
+  }
   const relation=$('#prelation');relation.innerHTML='';
   if(u.isMutual)relation.appendChild(h('span','discover-badge mutual','相互フォロー'));
   if(u.commonFollowing&&u.commonFollowing.length){
@@ -486,19 +497,25 @@ export async function loadProfile(options={}){
     if(u.commonFollowing.length>4)relation.appendChild(h('span','', 'ほか'+(u.commonFollowing.length-4)+'人'));
   }
   const pl=$('#plink');pl.innerHTML='';
-  if(u.link){const a=h('a','lnk',u.link);a.href=u.link;a.target='_blank';a.rel='noopener noreferrer';pl.appendChild(a)}
-  // Only linked-account rows explicitly marked public are displayed. RLS also enforces this at the database layer.
-  loadPublicExternalAccounts(u.id,requestId,pl);
-  $('#editbtn').style.display=$('#logoutbtn').style.display=u.isMe?'':'none';
-  const profileSettingsButton=$('#profile-settings-btn');if(profileSettingsButton)profileSettingsButton.hidden=!u.isMe;
-  const fb=$('#followbtn');fb.style.display=$('#dmbtn').style.display=u.isMe?'none':'';fb.textContent=u.isFollowing?'フォロー中':'フォローする';fb.className='btn'+(u.isFollowing?' ghost':'');
+  if(u.link){const a=h('a','lnk','Webサイト');a.href=u.link;a.target='_blank';a.rel='noopener noreferrer';pl.appendChild(a)}
+  const socialLabels={x:'X',instagram:'Instagram',github:'GitHub',youtube:'YouTube',discord:'Discord',tiktok:'TikTok'};
+  for(const [key,value] of Object.entries(u.socials||{})){
+    if(!socialLabels[key]||!/^https:\/\//i.test(String(value||'')))continue;
+    const a=h('a','lnk',socialLabels[key]);a.href=value;a.target='_blank';a.rel='noopener noreferrer';a.style.marginLeft='10px';pl.appendChild(a);
+  }
+  // Linked-account rows belong only to human Supabase accounts; Bot links are saved in the Bot profile itself.
+  if(!u.isBot)loadPublicExternalAccounts(u.id,requestId,pl);
+  const canEditHumanProfile=!!u.isMe&&!u.isBot;
+  $('#editbtn').style.display=$('#logoutbtn').style.display=canEditHumanProfile?'':'none';
+  const profileSettingsButton=$('#profile-settings-btn');if(profileSettingsButton)profileSettingsButton.hidden=!u.isMe||u.isBot;
+  const fb=$('#followbtn'),canInteractWithProfile=!u.isMe&&!u.isBot;fb.style.display=$('#dmbtn').style.display=canInteractWithProfile?'':'none';fb.textContent=u.isFollowing?'フォロー中':'フォローする';fb.className='btn'+(u.isFollowing?' ghost':'');
   fb.setAttribute('aria-pressed',String(!!u.isFollowing));
   fb.onclick=async()=>{fb.disabled=true;try{await followAndPush(u.handle,!u.isFollowing,u.id);await loadProfile();await loadDiscover();await loadUsers();await badges()}catch(error){toast(error.message||'フォローを更新できませんでした')}finally{fb.disabled=false}};
   $('#dmbtn').onclick=async()=>{const c=await API.createConv(u.handle);go('chat');selectConv(c)};
-  const r=await API.feed({author:u.id});
+  const r=u.isBot?{items:[]}:await API.feed({author:u.id});
   if(requestId!==profileLoadId||!$('#view-profile').classList.contains('active'))return;
   let relationshipCounts=null;
-  if(typeof API.relationships==='function'){
+  if(!u.isBot&&typeof API.relationships==='function'){
     try{
       const relationData=await API.relationships(u.handle);
       relationshipCounts={

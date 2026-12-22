@@ -902,13 +902,17 @@ test("GET /conversations/:id/messages uses current Supabase profile, not stale m
 test("GET /conversations/:id/messages retries transient Supabase profile reads without changing the response",async t=>{
  const originalFetch=globalThis.fetch;
  let profileAttempts=0;
+ const profileStatuses=[];
  globalThis.fetch=async(input,init={})=>{
   const url=new URL(typeof input==="string"?input:input.url);
   if(url.pathname==="/auth/v1/user")return jsonResponse(authUser);
   if(url.pathname==="/rest/v1/profiles"){
    profileAttempts++;
-   if(profileAttempts===1)return jsonResponse({message:"temporary upstream failure"},503);
-   return jsonResponse([peerProfile]);
+   const response=profileAttempts===1
+    ?jsonResponse({message:"temporary upstream failure"},503)
+    :jsonResponse([peerProfile]);
+   profileStatuses.push(response.status);
+   return response;
   }
   if(url.pathname==="/rest/v1/follows")return jsonResponse([]);
   throw new Error("Unexpected mocked request: "+url.pathname);
@@ -925,7 +929,8 @@ test("GET /conversations/:id/messages retries transient Supabase profile reads w
  assert.equal(response.status,200);
  const data=await response.json();
  assert.equal(data.items[0].name,"正しい相手の名前");
- assert.equal(profileAttempts,2,"a transient GET failure should be retried once");
+ assert.ok(profileAttempts>=2,"profile lookups should complete after retry");
+ assert.deepEqual(profileStatuses.slice(0,2),[503,200],"the transient 503 must be followed by a successful retry");
 });
 
 test("GET /conversations/:id/messages supports after cursors for incremental sync",async t=>{

@@ -2362,6 +2362,7 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
   return json({id:bot.id,botUserId:bot.bot_user_id,handle:bot.handle||"",name:bot.name,description:bot.description,iconUrl:bot.icon_url||"",bannerUrl:bot.banner_url||"",websiteUrl:bot.website_url||"",socialLinks:botSocialLinksFromRow(bot),category:bot.category,visibility:bot.visibility,status:bot.status,reviewNote:bot.review_note||"",createdAt:bot.created_at,updatedAt:bot.updated_at});
  }
  if(!subpath&&method==="PATCH"){
+  if(!isOwner)return bad("Botプロフィールを編集できるのは作成者のみです",403);
   const b=await body(request),name=String(b.name===undefined?bot.name:b.name).trim().slice(0,32),description=String(b.description===undefined?bot.description:b.description).trim().slice(0,500);
   if(name.length<2||!description)return bad("Bot名と説明を確認してください",400);
   const iconUrl=b.iconUrl===undefined?bot.icon_url:cleanPublicUrl(b.iconUrl).slice(0,2048);

@@ -348,9 +348,9 @@ test("GET /communities/:id/channels refreshes the connected user's presence afte
  const presenceCalls=[];
  const REALTIME={
   idFromName:name=>name,
-  get:name=>({fetch:async request=>{
-   const url=new URL(request.url);
-   presenceCalls.push({name,url,body:await request.json()});
+  get:name=>({fetch:async(input,init={})=>{
+   const url=new URL(typeof input==="string"?input:input.url);
+   presenceCalls.push({name,url,body:JSON.parse(init.body||"{}")});
    return jsonResponse({ok:true,sessions:1,failed:0});
   }})
  };

@@ -1018,7 +1018,30 @@ async function prepareKuroUploadFile(file){
     throw new Error('写真を10MB以下に圧縮できませんでした。小さい画像を選択してください');
   }finally{if(typeof bitmap.close==='function')bitmap.close()}
 }
+const PROTOTYPE_DATA_DEFAULTS=Object.freeze({drafts:[],scheduled:[],polls:[],lists:[],events:[],mutedWords:[],notificationPrefs:{},savedCollections:[],postCollectionMap:{}});
+function prototypeDataStorageKey(){
+  const account=String(ME&& (ME.id||ME.userId||ME.user_id||ME.handle)||'guest').trim()||'guest';
+  return 'kuro-sns-prototype-data-v1:'+encodeURIComponent(account);
+}
+function readBrowserPrototypeData(){
+  let stored={};
+  try{stored=JSON.parse(localStorage.getItem(prototypeDataStorageKey())||'{}')}catch(_){}
+  if(!stored||typeof stored!=='object'||Array.isArray(stored))stored={};
+  return {...JSON.parse(JSON.stringify(PROTOTYPE_DATA_DEFAULTS)),...stored};
+}
+function saveBrowserPrototypeData(patch){
+  const data=readBrowserPrototypeData();
+  Object.entries(patch&&typeof patch==='object'&&!Array.isArray(patch)?patch:{}).forEach(([key,value])=>{
+    data[key]=Array.isArray(value)?value.slice():value&&typeof value==='object'?{...value}:value;
+  });
+  try{localStorage.setItem(prototypeDataStorageKey(),JSON.stringify(data))}
+  catch(_){throw new Error('この端末の保存容量が不足しているため保存できませんでした')}
+  return readBrowserPrototypeData();
+}
+
 const RemoteAPI={
+  prototypeData:async()=>readBrowserPrototypeData(),
+  savePrototypeData:async patch=>saveBrowserPrototypeData(patch),
   me:async()=>R('GET','/me'),login:async b=>{
     if(!REMOTE_API_ENABLED)throw new Error('Supabase接続設定がありません');
     const identifier=String(b.identifier||b.email||b.handle||'').trim();
@@ -1114,6 +1137,7 @@ const RemoteAPI={
   reviewCommunityJoinRequest:(communityId,requestId,action)=>R('POST','/communities/'+communityId+'/join-requests/'+requestId,{action}),
   updateChannel:(id,b)=>R('PATCH','/channels/'+id,b),deleteChannel:id=>R('DELETE','/channels/'+id),
   markChannelRead:id=>R('POST','/channels/'+id+'/read'),
+  markChannelNotificationsRead:id=>R('POST','/channels/'+encodeURIComponent(id)+'/notifications/read'),
   setChannelMuted:(id,muted)=>R('PATCH','/channels/'+id+'/settings',{muted:!!muted}),
   communityPins:id=>R('GET','/channels/'+id+'/pins'),
   pinCommunityMessage:(channelId,messageId)=>R('POST','/channels/'+channelId+'/pins',{messageId}),
@@ -1159,7 +1183,7 @@ const RemoteAPI={
   search:(query,type)=>R('GET','/search?'+new URLSearchParams({q:String(query||''),type:String(type||'posts')}).toString()),
   searchConversationMessages:(id,q,isGroup=false)=>R('GET',(isGroup?'/groups/':'/conversations/')+encodeURIComponent(id)+'/search?q='+encodeURIComponent(q)),
   leaveGroupConv:id=>R('DELETE','/groups/'+id),
-  messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),messagesAfter:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),messageChanges:(i,cursor)=>R('GET','/conversations/'+encodeURIComponent(i)+'/changes?'+new URLSearchParams({limit:100,...(cursor||{})}).toString()),
+  messages:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:20,...(cursor||{})}).toString()),messagesAfter:(i,cursor)=>R('GET','/conversations/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendMessage:(i,b)=>R('POST','/conversations/'+i+'/messages',b),markRead:i=>R('POST','/conversations/'+i+'/read'),markConversationNotificationsRead:id=>R('POST','/conversations/'+encodeURIComponent(id)+'/notifications/read'),messageChanges:(i,cursor)=>R('GET','/conversations/'+encodeURIComponent(i)+'/changes?'+new URLSearchParams({limit:100,...(cursor||{})}).toString()),
   groupReadUsers:(conversationId,messageId)=>R('GET','/conversations/'+encodeURIComponent(conversationId)+'/messages/'+encodeURIComponent(messageId)+'/readers'),
   setConvMuted:(id,muted,isGroup=false)=>isGroup?R('PATCH','/groups/'+id+'/settings',{muted:!!muted}):Promise.resolve((()=>{const prefs=readChatPrefs();prefs[id]={...(prefs[id]||{}),muted:!!muted};writeChatPrefs(prefs);return true})()),
   notificationSettings:()=>R('GET','/notification-settings'),
@@ -2208,7 +2232,19 @@ function normalizeCommunityMessage(message){
 }
 function appendRealtimeCommunityMessage(event){
   const message=event.message,channelId=String(event.channelId||'');
-  if(!message||!message.id||!channelId||!$('#view-community').classList.contains('active')||String(C.chid)!==channelId||$('#cq').value.trim())return;
+  if(!message||!message.id||!channelId)return;
+  if(message.deleted===true||message.deletedAt||event.deletedAt){
+    if(String(C.chid)===channelId){
+      const box=$('#cmsgs'),selector='[data-community-message-id="'+CSS.escape(String(message.id))+'"]';
+      const node=box.querySelector(selector);if(node)node.remove();
+      communityMessagesCache=communityMessagesCache.filter(item=>String(item.id)!==String(message.id));
+      if(typeof communityMessageSeenIds!=='undefined')communityMessageSeenIds.delete(String(message.id));
+      communityLastMessageSignature='';
+      if(typeof writeMobileChatCache==='function')void writeMobileChatCache('community',String(C.cid)+':'+channelId,communityMessagesCache,communityMessageNext);
+    }
+    return;
+  }
+  if(!$('#view-community').classList.contains('active')||String(C.chid)!==channelId||$('#cq').value.trim())return;
   const ch=C.chs.find(item=>String(item.id)===channelId);if(!ch)return;
   const box=$('#cmsgs');
   if(box.querySelector('[data-community-message-id="'+CSS.escape(String(message.id))+'"]'))return;
@@ -3935,9 +3971,11 @@ async function refreshKuroPushStatus(){
     test.disabled=true;disable.disabled=true;return;
   }
   try{
-    const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'});
-    await navigator.serviceWorker.ready;
-    const subscription=registration&&registration.pushManager?await registration.pushManager.getSubscription():null;
+    // /mobile/ may have its own offline worker; inspect only the root Push worker.
+    const registration=await navigator.serviceWorker.getRegistration('/');
+    const subscription=registration&&registration.active&&registration.pushManager
+      ?await registration.pushManager.getSubscription()
+      :null;
     let keyMatches=true;
     if(subscription){
       try{keyMatches=kuroPushSubscriptionUsesPublicKey(subscription,await kuroPushPublicKey())}
@@ -3945,16 +3983,16 @@ async function refreshKuroPushStatus(){
     }
     const needsReregistration=!!subscription&&!keyMatches;
     const isPushEnabled=!!subscription&&keyMatches;
-    status.textContent=needsReregistration?'通知キーが更新されています。再登録してください。':(subscription?'この端末のプッシュ通知は有効です':'この端末のプッシュ通知は無効です');
+    status.textContent=needsReregistration?'通知キーが更新されています。再登録してください。':(subscription?'この端末のプッシュ通知は有効です':(permission==='granted'?'ブラウザ通知は許可済みですが、端末登録がありません。通知登録を復旧してください。':'この端末のプッシュ通知は無効です'));
     enable.style.setProperty('display',isPushEnabled?'none':'','important');
-    enable.textContent=needsReregistration?'通知を再登録':'プッシュ通知を有効にする';
+    enable.textContent=needsReregistration?'通知を再登録':(permission==='granted'?'通知登録を復旧':'プッシュ通知を有効にする');
     test.style.setProperty('display',subscription?'':'none','important');
     disable.style.setProperty('display',subscription?'':'none','important');
-    if(settingsStatus)settingsStatus.textContent=needsReregistration?'通知キーが更新されています。再登録が必要です。':(subscription?'この端末ではプッシュ通知がオンです':(permission==='granted'?'通知は許可済みです。端末登録を確認してください':'この端末では通知がオフです'));
+    if(settingsStatus)settingsStatus.textContent=needsReregistration?'通知キーが更新されています。再登録が必要です。':(subscription?'この端末ではプッシュ通知がオンです':(permission==='granted'?'ブラウザ通知は許可済みですが、端末登録がありません。通知登録を復旧してください。':'この端末では通知がオフです'));
     if(settingsEnable){
       settingsEnable.style.setProperty('display',isPushEnabled?'none':'','important');
       settingsEnable.disabled=false;
-      settingsEnable.textContent=needsReregistration?'通知を再登録':'プッシュ通知をオンにする';
+      settingsEnable.textContent=needsReregistration?'通知を再登録':(permission==='granted'?'通知登録を復旧':'プッシュ通知をオンにする');
     }
     test.disabled=!isPushEnabled;
     disable.disabled=!subscription;

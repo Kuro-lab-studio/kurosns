@@ -108,6 +108,30 @@ export function kuroPushDecodeKey(value){
   return Uint8Array.from(binary,char=>char.charCodeAt(0));
 }
 
+async function waitForKuroPushServiceWorker(registration){
+  if(registration&&registration.active&&registration.active.state==='activated')return registration;
+  const worker=registration&&(registration.active||registration.installing||registration.waiting);
+  if(!worker)throw new Error('プッシュ通知用のService Workerを起動できませんでした。ページを再読み込みしてください。');
+  await new Promise((resolve,reject)=>{
+    let settled=false;
+    const finish=error=>{
+      if(settled)return;
+      settled=true;
+      clearTimeout(timeout);
+      worker.removeEventListener('statechange',check);
+      if(error)reject(error);else resolve();
+    };
+    const check=()=>{
+      if(registration.active&&registration.active.state==='activated')finish();
+      else if(worker.state==='redundant')finish(new Error('プッシュ通知用のService Workerを起動できませんでした。ページを再読み込みしてください。'));
+    };
+    const timeout=setTimeout(()=>finish(new Error('プッシュ通知用のService Workerの起動がタイムアウトしました。再読み込みしてお試しください。')),15000);
+    worker.addEventListener('statechange',check);
+    check();
+  });
+  return registration;
+}
+
 export async function enableKuroPush(){
   const button=$('#kuro-push-enable'),settingsButton=$('#settings-push-enable'),status=$('#kuro-push-status');
   if(button)button.disabled=true;
@@ -115,14 +139,16 @@ export async function enableKuroPush(){
   try{
     if(!REMOTE||!supabaseAuth)throw new Error('ログイン後に設定してください。');
     if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window))throw new Error('このブラウザはプッシュ通知に対応していません。');
-    const permission=await Notification.requestPermission();
+    let permission=Notification.permission;
+    if(permission==='default')permission=await Notification.requestPermission();
+    if(permission==='denied')throw new Error('通知がブロックされています。ブラウザのサイト設定から許可してください。');
     if(permission!=='granted')throw new Error('ブラウザの通知を許可してください。');
     const accessToken=await kuroPushAccessToken();
     const authResult=await supabaseAuth.auth.getUser(accessToken);
     const userId=authResult&&authResult.data&&authResult.data.user&&authResult.data.user.id;
     if(authResult.error||!userId)throw new Error('ログイン状態を確認できません。再ログインしてからお試しください。');
     const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'});
-    await navigator.serviceWorker.ready;
+    await waitForKuroPushServiceWorker(registration);
     const publicKey=await kuroPushPublicKey();
     let subscription=await registration.pushManager.getSubscription();
     if(subscription&&!kuroPushSubscriptionUsesPublicKey(subscription,publicKey)){
@@ -224,6 +250,22 @@ export async function markNotificationRead(notification,readButton=null){
     if(groupedIds.length>1&&typeof API.readNotifs==='function'){
       for(let offset=0;offset<groupedIds.length;offset+=200)await API.readNotifs(groupedIds.slice(offset,offset+200));
     }else await API.readNotif(notificationId);
+    const readAt=new Date().toISOString(),readIds=new Set(groupedIds);
+    const applyReadState=items=>(Array.isArray(items)?items:[]).forEach(item=>{
+      if(item&&readIds.has(String(item.id))){
+        item.read=true;
+        item.read_at=item.read_at||readAt;
+        item.readPending=false;
+      }
+    });
+    // Update the raw page cache as well as the aggregate row. Otherwise
+    // loadNotifs can rebuild an unread aggregate from stale source objects.
+    const notificationBox=$('#nlist');
+    applyReadState(notificationBox&&notificationBox._items);
+    applyReadState(badgeNotificationCache);
+    if(typeof notificationItemsById!=='undefined'&&notificationItemsById instanceof Map){
+      applyReadState(Array.from(notificationItemsById.values()));
+    }
     notification.read=true;
     await Promise.all([loadNotifs({preserveScroll:true}),badges(true)]);
     return true;
@@ -276,60 +318,47 @@ export function notificationBelongsToChat(item,scope){
 
 export async function markChatNotificationsRead(scope,forceRefresh=false){
   const kind=String(scope&&scope.kind||''),id=String(scope&&scope.id||'');
-  if(!id||!['direct','group','community'].includes(kind)||typeof API.notifs!=='function'||typeof API.readNotifs!=='function')return 0;
+  if(!id||!['direct','group','community'].includes(kind))return 0;
+  const markRead=kind==='community'?API.markChannelNotificationsRead:API.markConversationNotificationsRead;
+  if(typeof markRead!=='function')return 0;
   if(kind==='community'){
     if(!$('#view-community').classList.contains('active')||String(C.chid||'')!==id)return 0;
   }else if(!$('#view-chat').classList.contains('active')||!$('#view-chat').classList.contains('convopen')||!conv||String(conv.id)!==id)return 0;
   const key=kind+':'+id;
   if(chatNotificationReadJobs.has(key))return chatNotificationReadJobs.get(key);
   const job=(async()=>{
-    const currentTime=Date.now(),cacheTime=Math.max(Number(badgeUpdatedAt)||0,chatNotificationSnapshotAt);
-    let list;
-    if(!forceRefresh&&badgeDataReady&&currentTime-cacheTime<8000)list=badgeNotificationCache;
-    else{
-      const response=typeof API.notifsSummary==='function'?await API.notifsSummary():await API.notifs();
-      list=Array.isArray(response)?response:(Array.isArray(response&&response.items)?response.items:[]);
-      const unreadCount=Number(response&&response.unreadCount);
-      if(Number.isFinite(unreadCount))badgeNotificationUnreadCount=Math.max(0,unreadCount);
-      chatNotificationSnapshotAt=Date.now();
-      if(Array.isArray(list)){
-        badgeNotificationCache=list;
-        badgeDataReady=true;
-        badgeUpdatedAt=chatNotificationSnapshotAt;
-        updateLocalBadges();
-      }
-    }
-    const notifications=Array.isArray(list)?list:[];
-    const pending=notifications.filter(item=>item&&item.id&&!item.read&&!item.read_at&&!item.readAt&&!item.readPending&&notificationBelongsToChat(item,{...scope,kind,id}));
-    if(!pending.length)return 0;
-    const ids=[...new Set(pending.map(item=>String(item.id)).filter(Boolean))];
-    const timestamp=new Date().toISOString();
-    pending.forEach(item=>{item.readPending=true});
     try{
-      // One batch request avoids a burst of concurrent D1 writes when a chat has many unread notices.
-      const readResult=await API.readNotifs(ids);
-      const updatedCount=Math.max(0,Number(readResult&&readResult.updated)||0);
-      if(Number.isFinite(badgeNotificationUnreadCount))badgeNotificationUnreadCount=Math.max(0,badgeNotificationUnreadCount-updatedCount);
-      const readIds=new Set(ids);
+      // Read by the server-side conversation/channel scope, not only the first
+      // page of the user's notification list.
+      const result=await markRead(id);
+      const updatedCount=Math.max(0,Number(result&&result.updated)||0);
+      const readAt=new Date().toISOString();
       const apply=items=>(Array.isArray(items)?items:[]).forEach(item=>{
-        if(item&&readIds.has(String(item.id))){item.read=true;item.read_at=item.read_at||timestamp;item.readPending=false}
+        if(item&&!item.read&&notificationBelongsToChat(item,{...scope,kind,id})){
+          item.read=true;
+          item.read_at=item.read_at||readAt;
+          item.readPending=false;
+        }
       });
-      apply(pending);
       apply(badgeNotificationCache);
-      if(typeof notificationItemsById!=='undefined'&&notificationItemsById instanceof Map)apply(Array.from(notificationItemsById.values()));
+      const notificationBox=$('#nlist');
+      apply(notificationBox&&notificationBox._items);
+      if(typeof notificationItemsById!=='undefined'&&notificationItemsById instanceof Map){
+        apply(Array.from(notificationItemsById.values()));
+      }
+      chatNotificationSnapshotAt=Date.now();
       updateLocalBadges();
-      return readIds.size;
+      // Reconcile the badge with the server's authoritative unread count.
+      await badges(true);
+      return updatedCount;
     }catch(error){
-      console.warn('チャット閲覧時の通知既読更新に失敗しました',{kind,id,failed:ids.length,error});
+      console.warn('チャット閲覧時の通知既読更新に失敗しました',{kind,id,error});
       return 0;
-    }finally{
-      pending.forEach(item=>{item.readPending=false});
     }
   })().catch(error=>{console.warn('チャット通知の既読確認に失敗しました',{kind,id,error});return 0});
   chatNotificationReadJobs.set(key,job);
   try{return await job}finally{if(chatNotificationReadJobs.get(key)===job)chatNotificationReadJobs.delete(key)}
 }
-
 export function scheduleChatNotificationAutoRead(scope){
   const kind=String(scope&&scope.kind||''),id=String(scope&&scope.id||'');
   if(!id)return;

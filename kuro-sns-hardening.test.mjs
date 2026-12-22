@@ -104,8 +104,8 @@ function versionsFromServiceWorker(source){
 
 test("desktop and mobile Service Worker precache URLs match their lazy module versions",()=>{
  const targets=[
-  {loader:"assets/js/kuro-sns-feature-loader.js",worker:"sw.js",generation:"20261222-notifyfix1"},
-  {loader:"mobile/assets/js/kuro-sns-feature-loader.js",worker:"mobile/mobile-sw.js",generation:"20261222-notifyfix1"}
+  {loader:"assets/js/kuro-sns-feature-loader.js",worker:"sw.js",generation:"20261222-pushpermission1"},
+  {loader:"mobile/assets/js/kuro-sns-feature-loader.js",worker:"mobile/mobile-sw.js",generation:"20261222-pushpermission1"}
  ];
  for(const target of targets){
   const loader=fs.readFileSync(new URL("./"+target.loader,import.meta.url),"utf8");

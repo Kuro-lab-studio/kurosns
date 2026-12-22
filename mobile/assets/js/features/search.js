@@ -102,6 +102,7 @@ function renderKuroSearchResult(item,index){
     if(url){const image=kuroSearchNode('img','kuro-search-result-image');image.src=url;image.alt='投稿画像';image.loading='lazy';card.appendChild(image)}
   }
   main.append(kuroSearchNode('strong','kuro-search-result-title',title),kuroSearchNode('small','kuro-search-result-sub',sub));
+  if(kuroSearchType==='users'&&item.isBot){const badge=kuroSearchNode('span','community-bot-badge','BOT');badge.style.cssText='display:inline-flex;width:max-content;margin-top:3px;padding:2px 6px;border-radius:5px;background:#5865f2;color:#fff;font-size:10px;font-weight:800';main.appendChild(badge)}
   if(body)main.appendChild(kuroSearchNode('span','kuro-search-result-text',body));
   card.appendChild(main);
   return card;

@@ -97,7 +97,7 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    assert.match(html,/core\.js\?v=20261222-notifyfix1/,htmlPath+" must request the notification-recovery core bundle");
+    assert.match(html,/core\.js\?v=20261222-pushpermission1/,htmlPath+" must request the notification-recovery core bundle");
   }
   for(const path of ["sw.js","mobile/mobile-sw.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
@@ -258,13 +258,53 @@ test("PATCH /me broadcasts profile_updated to followers",async t=>{
 
 
 class FakeD1 {
- constructor({allRows,firstValue}={}){this.calls=[];this.reads=[];this.allRows=allRows;this.firstValue=firstValue;}
+ constructor({allRows,firstValue}={}){this.calls=[];this.reads=[];this.allRows=allRows;this.firstValue=firstValue;this.directPairs=new Map();this.directConversations=new Set();}
  prepare(sql){
   const owner=this;
   return {bind(...args){return{
-   run:async()=>{owner.calls.push({sql,args});return{success:true};},
+   run:async()=>{
+    owner.calls.push({sql,args});
+    if(sql.includes("INSERT OR IGNORE INTO direct_conversation_pairs(pair_key,conversation_id,created_at) VALUES(?,?,?)")&&!owner.directPairs.has(String(args[0])))owner.directPairs.set(String(args[0]),String(args[1]));
+    if(sql.includes("INSERT OR IGNORE INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload)"))owner.directConversations.add(String(args[0]));
+    return{success:true};
+   },
    all:async()=>{owner.reads.push({sql,args});return{results:typeof owner.allRows==="function"?(owner.allRows(sql,args)||[]):(owner.allRows||[])};},
-   first:async()=>typeof owner.firstValue==="function"?owner.firstValue(sql,args):(owner.firstValue??null)
+   first:async()=>{
+    owner.reads.push({sql,args});
+    if(sql.includes("SELECT conversation_id FROM direct_conversation_pairs")){const value=owner.directPairs.get(String(args[0]));if(value)return{conversation_id:value};}
+    if(sql.includes("SELECT id FROM direct_conversations WHERE id=?")){const value=String(args[0]);if(owner.directConversations.has(value))return{id:value};}
+    return typeof owner.firstValue==="function"?owner.firstValue(sql,args):(owner.firstValue??null);
+   }
+  }}};
+ }
+}
+class DirectPairFakeD1 {
+ constructor(){this.calls=[];this.reads=[];this.pairs=new Map();this.conversations=new Set();this.participants=new Set();}
+ prepare(sql){
+  const owner=this;
+  return {bind(...args){return{
+   run:async()=>{
+    owner.calls.push({sql,args});
+    if(sql.includes("INSERT OR IGNORE INTO direct_conversation_pairs(pair_key,conversation_id,created_at) VALUES(?,?,?)")){
+     if(!owner.pairs.has(String(args[0])))owner.pairs.set(String(args[0]),String(args[1]));
+    }
+    if(sql.includes("INSERT OR IGNORE INTO direct_conversations"))owner.conversations.add(String(args[0]));
+    if(sql.includes("INSERT OR IGNORE INTO direct_participants")){
+     for(let i=0;i+2<args.length;i+=3)owner.participants.add(String(args[i])+":"+String(args[i+1]));
+    }
+    return{success:true};
+   },
+   all:async()=>{owner.reads.push({sql,args});return{results:[]};},
+   first:async()=>{
+    owner.reads.push({sql,args});
+    if(sql.includes("SELECT conversation_id FROM direct_conversation_pairs")){
+     const value=owner.pairs.get(String(args[0]));return value?{conversation_id:value}:null;
+    }
+    if(sql.includes("SELECT id FROM direct_conversations WHERE id=?")){
+     const value=String(args[0]);return owner.conversations.has(value)?{id:value}:null;
+    }
+    return null;
+   }
   }}};
  }
 }
@@ -413,43 +453,179 @@ test("POST /uploads fails closed when Cloudinary API secret is stale instead of 
 });
 
 
-test("POST /conversations resolves peer username using Supabase token and stores no profile",async t=>{
+test("POST /conversations resolves peer username, checks block state, and stores no profile",async t=>{
  const calls=mockSupabaseProfiles(t);
- const db=new FakeD1();
+ const db=new DirectPairFakeD1();
+ const socialDb=new FakeD1();
  const response=await worker.fetch(new Request("https://example.test/api/conversations",{
   method:"POST",
   headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
   body:JSON.stringify({handle:"peer_user",name:"偽の古い表示名"})
- }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:db});
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:db,DB_SOCIAL:socialDb});
  assert.equal(response.status,201);
  const data=await response.json();
  assert.equal(data.name,"正しい相手の名前");
  assert.equal(data.handle,"peer_user");
- const insert=db.calls.find(call=>call.sql.includes("INSERT INTO direct_conversations("));
+ const insert=db.calls.find(call=>call.sql.includes("INTO direct_conversations("));
  assert.ok(insert);
  assert.equal(insert.args[2],null);
  assert.equal(insert.args[6],"{}");
+ assert.ok(socialDb.reads.some(call=>call.sql.includes("FROM blocks")));
  const peerLookup=calls.find(call=>call.url.searchParams.has("username"));
  assert.ok(peerLookup);
  assert.equal(peerLookup.init.headers.authorization,"Bearer verified-access-token");
 });
 
 
-test("POST /conversations reuses the existing direct conversation for the same two users",async t=>{
+test("POST /conversations reuses the canonical direct conversation pair",async t=>{
  mockSupabaseProfiles(t);
- const db=new FakeD1({firstValue:(sql)=>sql.includes("JOIN direct_participants peer")?{id:"existing-conversation"}:null});
+ const db=new FakeD1({firstValue:(sql,args)=>{
+  if(sql.includes("SELECT conversation_id FROM direct_conversation_pairs"))return{conversation_id:"existing-conversation"};
+  if(sql.includes("SELECT id FROM direct_conversations WHERE id=?"))return{id:"existing-conversation"};
+  return null;
+ }});
  const response=await worker.fetch(new Request("https://example.test/api/conversations",{
   method:"POST",
   headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
   body:JSON.stringify({handle:"peer_user"})
- }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:db});
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:db,DB_SOCIAL:new FakeD1()});
  assert.equal(response.status,200);
  const data=await response.json();
  assert.equal(data.id,"existing-conversation");
  assert.equal(data.existing,true);
  assert.equal(data.name,"正しい相手の名前");
- assert.equal(db.calls.some(call=>call.sql.includes("INSERT INTO direct_conversations(")),false);
- assert.equal(db.calls.some(call=>call.sql.includes("INSERT INTO direct_conversations(")),false);
+ assert.equal(db.calls.some(call=>call.sql.includes("INTO direct_conversations(")),false);
+});
+
+test("concurrent POST /conversations requests reuse one unique direct conversation pair",async t=>{
+ mockSupabaseProfiles(t);
+ const dmDb=new DirectPairFakeD1(),socialDb=new FakeD1();
+ const request=()=>worker.fetch(new Request("https://example.test/api/conversations",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({handle:"peer_user"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb,DB_SOCIAL:socialDb});
+ const responses=await Promise.all([request(),request()]);
+ const payloads=await Promise.all(responses.map(response=>response.json()));
+ assert.equal(new Set(payloads.map(item=>item.id)).size,1);
+ assert.equal(dmDb.pairs.size,1);
+ assert.equal(dmDb.conversations.size,1);
+ assert.deepEqual(responses.map(response=>response.status).sort(),[200,201]);
+});
+
+test("PUT and DELETE /users/:id/block create and remove only the current user's block",async t=>{
+ mockSupabaseProfiles(t);
+ const socialDb=new FakeD1();
+ const blocked=await worker.fetch(new Request("https://example.test/api/users/"+PEER_ID+"/block",{
+  method:"PUT",headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:socialDb});
+ assert.equal(blocked.status,200);
+ assert.deepEqual(await blocked.json(),{ok:true,blocked:true});
+ assert.ok(socialDb.calls.some(call=>call.sql.includes("INSERT INTO blocks")&&call.args[0]===USER_ID&&call.args[1]===PEER_ID));
+ const unblocked=await worker.fetch(new Request("https://example.test/api/users/"+PEER_ID+"/block",{
+  method:"DELETE",headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:socialDb});
+ assert.equal(unblocked.status,200);
+ assert.deepEqual(await unblocked.json(),{ok:true,blocked:false,updated:0});
+ assert.ok(socialDb.calls.some(call=>call.sql.includes("DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?")&&call.args[0]===USER_ID&&call.args[1]===PEER_ID));
+});
+
+test("a blocked relationship prevents direct conversation creation",async t=>{
+ mockSupabaseProfiles(t);
+ const dmDb=new FakeD1(),socialDb=new FakeD1({firstValue:sql=>sql.includes("FROM blocks")?{blocked:1}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({handle:"peer_user"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb,DB_SOCIAL:socialDb});
+ assert.equal(response.status,403);
+ assert.equal(dmDb.calls.some(call=>call.sql.includes("INTO direct_conversation_pairs")),false);
+ assert.equal(dmDb.calls.some(call=>call.sql.includes("INTO direct_conversations(")),false);
+});
+
+test("a blocked relationship prevents sending or replaying direct messages",async t=>{
+ mockSupabaseProfiles(t);
+ const dmDb=new FakeD1({
+  firstValue:sql=>sql.includes("SELECT 1 FROM direct_participants")?{allowed:1}:null,
+  allRows:sql=>sql.includes("SELECT user_id FROM direct_participants")?[{user_id:PEER_ID}]:[]
+ });
+ const socialDb=new FakeD1({firstValue:sql=>sql.includes("FROM blocks")?{blocked:1}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({text:"ブロック中は送れない"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb,DB_SOCIAL:socialDb});
+ assert.equal(response.status,403);
+ assert.equal(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_messages(")),false);
+ assert.equal(socialDb.calls.some(call=>call.sql.includes("INSERT INTO notifications")),false);
+});
+
+test("PATCH /conversations/:id/messages allows only the original DM sender",async t=>{
+ mockSupabase(t);
+ const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:USER_ID}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1",{
+  method:"PATCH",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({text:"編集後の本文"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,200);
+ assert.equal((await response.json()).ok,true);
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("UPDATE direct_messages SET body=?,edited_at=?")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO kuro_chat_message_changes")&&call.args[4]==="edit"));
+});
+
+test("PATCH /conversations/:id/messages rejects edits by another DM participant",async t=>{
+ mockSupabase(t);
+ const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:PEER_ID}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1",{
+  method:"PATCH",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({text:"他人の本文を書き換える"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,403);
+ assert.equal(dmDb.calls.some(call=>call.sql.includes("UPDATE direct_messages SET body=?")),false);
+});
+
+test("DELETE /conversations/:id/messages allows only the original DM sender",async t=>{
+ mockSupabase(t);
+ const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:USER_ID}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1",{
+  method:"DELETE",headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,200);
+ assert.equal((await response.json()).ok,true);
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("UPDATE direct_messages SET deleted_at=?")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO kuro_chat_message_changes")&&call.args[4]==="delete"));
+});
+
+test("DELETE /conversations/:id/messages rejects deletion by another DM participant",async t=>{
+ mockSupabase(t);
+ const dmDb=new FakeD1({firstValue:sql=>sql.includes("SELECT sender_id FROM direct_messages")?{sender_id:PEER_ID}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1",{
+  method:"DELETE",headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,403);
+ assert.equal(dmDb.calls.some(call=>call.sql.includes("UPDATE direct_messages SET deleted_at=?")),false);
+});
+
+test("PUT /conversations/:id/messages/:messageId/reactions adds a direct message reaction idempotently",async t=>{
+ mockSupabase(t);
+ const dmDb=new FakeD1({
+  firstValue:sql=>{
+   if(sql.includes("SELECT sender_id FROM direct_messages"))return{sender_id:USER_ID};
+   if(sql.includes("SELECT 1 FROM direct_participants"))return{allowed:1};
+   return null;
+  },
+  allRows:sql=>sql.includes("SELECT user_id,reaction FROM direct_reactions")?[{user_id:USER_ID,reaction:"🔥"}]:[]
+ });
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/conversation-1/messages/message-1/reactions",{
+  method:"PUT",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({emoji:"🔥",active:true})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM:dmDb});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.active,true);
+ assert.deepEqual(data.reactions,{"🔥":[USER_ID]});
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_reactions")&&call.sql.includes("ON CONFLICT(message_id,user_id,reaction) DO NOTHING")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO kuro_chat_message_changes")&&call.args[4]==="reaction"));
 });
 
 test("realtime DM, group, and community messages include sender names and avatar URLs",()=>{
@@ -1118,7 +1294,7 @@ test("POST /groups/:id/invites repairs an orphan pending invite instead of treat
  assert.deepEqual(data.alreadyInvited,[]);
  assert.equal(groupsDb.calls.some(call=>call.sql.includes("INSERT INTO group_invites")),false);
  assert.equal(dmDb.calls.filter(call=>call.sql.includes("INSERT INTO direct_messages")).length,1);
- assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_conversations(")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO direct_conversations(")));
  assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT OR IGNORE INTO direct_participants")));
  assert.ok(groupsDb.calls.some(call=>call.sql.includes("UPDATE group_invites SET conversation_id=?,message_id=?")));
 });
@@ -1841,6 +2017,36 @@ test("a user cannot mark another user's notification as read",async t=>{
  assert.equal(socialDb.calls.some(call=>call.sql.includes("UPDATE notifications SET read_at")),false);
 });
 
+test("opening a community channel marks all notifications scoped to that channel as read",async t=>{
+  mockSupabase(t);
+  let update=null;
+  const communityDb=new FakeD1({firstValue:sql=>sql.includes("FROM community_channels c JOIN community_members")?{ok:1}:null});
+  const socialDb=new FakeD1({allRows:(sql,args)=>{
+   if(sql.includes("UPDATE notifications SET read_at")&&sql.includes("$.channelId")){update={sql,args};return[{id:"33333333-3333-4333-8333-333333333333"}]}
+   return[];
+  }});
+  const response=await worker.fetch(new Request("https://example.test/api/channels/channel-1/notifications/read",{
+   method:"POST",headers:{authorization:"Bearer verified-access-token"}
+  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb,DB_SOCIAL:socialDb});
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{ok:true,updated:1});
+  assert.ok(update);
+  assert.match(update.sql,/user_id=\? AND read_at IS NULL/);
+  assert.match(update.sql,/json_extract\(payload,'\$\.channelId'\)=\?/);
+  assert.deepEqual(update.args.slice(1),[USER_ID,"channel-1"]);
+});
+
+test("a non-member cannot mark community channel notifications as read",async t=>{
+  mockSupabase(t);
+  const communityDb=new FakeD1();
+  const socialDb=new FakeD1();
+  const response=await worker.fetch(new Request("https://example.test/api/channels/channel-1/notifications/read",{
+   method:"POST",headers:{authorization:"Bearer verified-access-token"}
+  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb,DB_SOCIAL:socialDb});
+  assert.equal(response.status,403);
+  assert.equal(socialDb.calls.some(call=>call.sql.includes("UPDATE notifications SET read_at")),false);
+});
+
 test("opening a conversation marks only that conversation's DM notifications as read",async t=>{
  mockSupabase(t);
  const dmDb=new FakeD1({firstValue:sql=>sql.includes("FROM direct_participants")?{allowed:1}:null});
@@ -1903,9 +2109,36 @@ test("chat auto-read marks only notifications belonging to the active conversati
  const html=readFrontendSource("./kuro-sns.html");
  assert.match(html,/async function markChatNotificationsRead\(scope,forceRefresh=false\)/);
  assert.match(html,/notificationBelongsToChat\(item,\{\.\.\.scope,kind,id\}\)/);
- assert.match(html,/await API\.readNotifs\(ids\)/);
+ assert.match(html,/API\.markConversationNotificationsRead/);
  assert.match(html,/await markChatNotificationsRead\(\{kind:conv&&conv\.group\?'group':'direct',id:String\(selectedConversationId\)\},!silent\)/);
  assert.match(html,/scheduleChatNotificationAutoRead\(readScope\)/);
+});
+
+test("desktop and mobile chat auto-read use server-side conversation and channel scopes",()=>{
+ for(const root of ["assets/js","mobile/assets/js"]){
+  const feature=fs.readFileSync(new URL("./"+root+"/features/notifications.js",import.meta.url),"utf8");
+  const core=fs.readFileSync(new URL("./"+root+"/core.js",import.meta.url),"utf8");
+  const start=feature.indexOf("export async function markChatNotificationsRead(");
+  const end=feature.indexOf("export function scheduleChatNotificationAutoRead(",start);
+  assert.ok(start>=0&&end>start,root+" scoped auto-read function");
+  const block=feature.slice(start,end);
+  assert.match(block,/API\.markChannelNotificationsRead/);
+  assert.match(block,/API\.markConversationNotificationsRead/);
+  assert.doesNotMatch(block,/API\.notifsSummary\(|API\.notifs\(/);
+  assert.match(core,/markChannelNotificationsRead:id=>R\('POST','\/channels\//);
+  assert.match(core,/markConversationNotificationsRead:id=>R\('POST','\/conversations\//);
+  assert.match(feature,/apply\(notificationBox&&notificationBox\._items\)/);
+  assert.match(feature,/loadNotifs\(\{preserveScroll:true\}\)/);
+ }
+});
+
+test("desktop and mobile mark-read operations update the raw cached notification rows",()=>{
+ for(const root of ["assets/js","mobile/assets/js"]){
+  const feature=fs.readFileSync(new URL("./"+root+"/features/notifications.js",import.meta.url),"utf8");
+  assert.match(feature,/const readAt=new Date\(\)\.toISOString\(\),readIds=new Set\(groupedIds\)/);
+  assert.match(feature,/applyReadState\(notificationBox&&notificationBox\._items\)/);
+  assert.match(feature,/loadNotifs\(\{preserveScroll:true\}\)/);
+ }
 });
 
 test("RealtimeHub response selects the offered KURO SNS WebSocket subprotocol",()=>{
@@ -2679,8 +2912,8 @@ test("Market News sends personal DMs from the canonical Supabase follows table",
  assert.equal(followsCall.url.searchParams.get("select"),"follower_id");
  assert.equal(followsCall.url.searchParams.get("following_id"),"eq."+USER_ID);
  assert.equal(followsCall.init.headers.authorization,"Bearer "+SUPABASE_ANON_KEY);
- assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_conversations(")));
- assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_participants(")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO direct_conversations(")));
+ assert.ok(dmDb.calls.some(call=>call.sql.includes("INTO direct_participants(")));
  assert.ok(dmDb.calls.some(call=>call.sql.includes("INSERT INTO direct_messages(")));
 });
 
@@ -3345,8 +3578,8 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261222-notifyfix1"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261222-notifyfix1"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261222-pushpermission1"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261222-pushpermission1"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");
@@ -3539,7 +3772,37 @@ test("desktop and mobile recover notifications on every reconnect and continue b
   const end=feature.indexOf("export function scheduleChatNotificationAutoRead(",start);
   assert.ok(start>=0&&end>start);
   const block=feature.slice(start,end);
-  assert.match(block,/await API\.readNotifs\(ids\)/);
-  assert.doesNotMatch(block,/Promise\.allSettled\(pending\.map/);
+  assert.match(block,/API\.markChannelNotificationsRead/);
+  assert.match(block,/API\.markConversationNotificationsRead/);
+  assert.doesNotMatch(block,/API\.notifsSummary\(|API\.notifs\(/);
+ }
+});
+
+test("KURO SNS Bot platform uses dedicated identities, hashed tokens, signed webhooks and review-gated public listing",()=>{
+ const workerSource=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
+ const migration=fs.readFileSync(new URL("./cloudflare/migrations/social/0015_bot_platform.sql",import.meta.url),"utf8");
+ const portal=fs.readFileSync(new URL("./bots/bots.js",import.meta.url),"utf8");
+ const portalHtml=fs.readFileSync(new URL("./bots/index.html",import.meta.url),"utf8");
+ for(const table of ["bots","bot_tokens","bot_installations","bot_commands","bot_webhooks","bot_api_rate_limits"]){
+  assert.match(migration,new RegExp("CREATE TABLE IF NOT EXISTS "+table+"\\b"),table+" migration");
+ }
+ assert.match(migration,/token_hash TEXT NOT NULL UNIQUE/,"Bot tokens must only be stored as hashes");
+ assert.match(workerSource,/Authorization: Bot|kurobot_/,"external Bot token authentication exists");
+ assert.match(workerSource,/botSha256Hex\(token\)/,"Bot token lookup hashes the supplied token");
+ assert.match(workerSource,/BOT_WEBHOOK_ENCRYPTION_KEY/,"Webhook secrets require an encryption key");
+ assert.match(workerSource,/x-kuro-bot-signature/,"webhooks carry HMAC signatures");
+ assert.match(workerSource,/visibility='public' AND status='approved'/,"only approved public Bots enter the directory");
+ assert.match(workerSource,/command\.invoked/,"registered slash commands generate invocation events");
+ assert.match(workerSource,/publicInstallRequest/,"approved public Bots can be installed by other community admins");
+ assert.match(portal,/createForm/,"Bot creation form is wired");
+ assert.match(portalHtml,/Bot Developer Portal/);
+ assert.match(portalHtml,/公開審査/);
+ for(const path of ["index.html","mobile/index.html"]){
+  const html=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
+  assert.match(html,/href="\/bots\/"/,path+" links to the Bot Portal");
+ }
+ for(const path of ["assets/js/features/community.js","mobile/assets/js/features/community.js"]){
+  const feature=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
+  assert.match(feature,/community-bot-badge/,path+" renders the Bot marker");
  }
 });

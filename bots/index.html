@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#4f46e5">
+<title>Bot Developer Portal | KURO SNS</title>
+<link rel="icon" href="/logo/kurolab_icon_maru_48.png">
+<style>
+:root{color-scheme:light dark;--bg:#f4f5fb;--card:#fff;--ink:#17172d;--muted:#707087;--line:#e3e4ef;--accent:#4f46e5;--soft:#eeeefe;--danger:#dc3545;--ok:#138a51;--warn:#a56600}
+html.dark{color-scheme:dark;--bg:#11121b;--card:#1b1c29;--ink:#f2f2fb;--muted:#a0a1b5;--line:#343546;--soft:#272746}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,-apple-system,"Segoe UI","Noto Sans JP",sans-serif}
+a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}button{cursor:pointer}
+.top{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:16px;padding:12px max(16px,calc((100vw - 1180px)/2));}
+.brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:850;white-space:nowrap}.brand img{width:34px;height:34px;border-radius:9px}
+.top .sub{color:var(--muted);font-size:12px}.top .right{margin-left:auto;display:flex;align-items:center;gap:12px;min-width:0}
+.userline{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
+.wrap{max-width:1180px;margin:26px auto;padding:0 18px 70px}
+.hero{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin-bottom:20px}.hero h1{font-size:27px;line-height:1.2;margin:0 0 6px}.hero p{color:var(--muted);margin:0;max-width:700px}
+.navtabs{display:flex;gap:7px;overflow:auto;margin-bottom:18px;padding-bottom:3px}
+.tab{border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:999px;padding:9px 16px;white-space:nowrap;font-weight:650}
+.tab[aria-selected=true]{background:var(--soft);color:var(--accent);border-color:#aaa8f0}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:20px;box-shadow:0 4px 20px #14142b08}
+.grid{display:grid;grid-template-columns:minmax(250px,.78fr) minmax(0,1.5fr);gap:18px;align-items:start}
+.stack{display:grid;gap:14px}.row{display:flex;align-items:center;gap:10px}.row.wraprow{flex-wrap:wrap}.between{justify-content:space-between}
+h2{font-size:17px;margin:0 0 12px}h3{font-size:14px;margin:0 0 8px}.muted{color:var(--muted)}.small{font-size:12px}.hint{font-size:12px;color:var(--muted);line-height:1.6}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--accent);background:var(--accent);color:white;border-radius:10px;padding:9px 14px;font-weight:700;min-height:38px}
+.btn.secondary{background:var(--card);color:var(--ink);border-color:var(--line)}.btn.danger{background:var(--danger);border-color:var(--danger)}.btn:disabled{opacity:.55;cursor:not-allowed}
+.field{display:grid;gap:6px;margin:0 0 12px}.field label{font-size:12px;font-weight:700;color:var(--muted)}
+input,textarea,select{width:100%;min-width:0;border:1px solid var(--line);border-radius:10px;padding:10px 11px;background:var(--bg);color:var(--ink);outline:none}
+textarea{min-height:110px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
+input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px #4f46e51a}
+.botlist{display:grid;gap:8px;max-height:640px;overflow:auto}.botitem{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:11px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
+.botitem[aria-current=true]{background:var(--soft);border-color:#aaa8f0}.avatar{width:42px;height:42px;flex:none;border-radius:12px;background:var(--soft);display:grid;place-items:center;font-size:18px;font-weight:800;overflow:hidden}.avatar img{width:100%;height:100%;object-fit:cover}.botcopy{min-width:0;flex:1}.botcopy b,.botcopy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.botcopy small{color:var(--muted);font-size:11px;margin-top:2px}
+.status{font-size:11px;font-weight:750;border-radius:999px;padding:4px 8px;background:var(--soft);color:var(--muted);white-space:nowrap}.status.approved{color:var(--ok);background:#138a5118}.status.pending{color:var(--warn);background:#d99a0018}.status.suspended,.status.rejected{color:var(--danger);background:#dc354518}
+.sep{height:1px;background:var(--line);margin:15px 0}.empty{padding:24px 12px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.cardgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}.directory-card{border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:9px;background:var(--card);min-width:0}.directory-card p{margin:0;color:var(--muted);font-size:12px;min-height:38px}.directory-card .topline{display:flex;align-items:center;gap:10px;min-width:0}.directory-card .topline b{overflow-wrap:anywhere}
+.tokenbox{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px;background:var(--bg)}.token{font-family:ui-monospace,monospace;word-break:break-all;font-size:12px}
+.checkboxline{display:flex;align-items:center;gap:8px;margin:8px 0;color:var(--ink)}.checkboxline input{width:auto}
+.code{background:#111322;color:#e7e9ff;padding:13px;border-radius:12px;overflow:auto;font:12px/1.6 ui-monospace,monospace;white-space:pre}
+.note{border-left:3px solid var(--accent);background:var(--soft);padding:10px 12px;border-radius:0 9px 9px 0;color:var(--muted);font-size:12px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:20;max-width:min(92vw,560px);padding:11px 16px;border-radius:12px;background:#1e1e2c;color:white;box-shadow:0 8px 30px #0003}
+[hidden]{display:none!important}
+@media(max-width:760px){.top{padding:10px 13px}.top .sub{display:none}.wrap{margin:18px auto;padding:0 12px 45px}.hero{align-items:flex-start;flex-direction:column}.hero h1{font-size:23px}.grid{grid-template-columns:1fr}.botlist{max-height:none}.panel{padding:15px}.userline{max-width:100px}}
+</style>
+</head>
+<body>
+<header class="top">
+ <a class="brand" href="/"><img src="/logo/kurolab_icon_maru_48.png" alt="">KURO SNS <span class="sub">Bot Developer Portal</span></a>
+ <div class="right"><span class="userline" id="who">ログイン状態を確認中…</span><a class="btn secondary" href="/">KURO SNSへ戻る</a></div>
+</header>
+<main class="wrap">
+ <section class="hero"><div><h1>Bot Developer Portal</h1><p>Botを作成し、外部サーバーからKURO SNSのコミュニティに接続できます。Botの作成は全ユーザーに開放され、公開Botは審査通過後に一覧へ掲載されます。</p></div><span class="status approved">External Bot API</span></section>
+ <section id="authgate" class="panel" hidden>
+  <h2>ログインが必要です</h2><p class="muted">KURO SNSのアカウントでログインしてから、Botの作成・管理を利用してください。</p>
+  <div class="actions"><a class="btn" href="/?login=1">KURO SNSでログイン</a><a class="btn secondary" href="/">トップへ戻る</a></div>
+ </section>
+ <section id="app" hidden>
+  <nav class="navtabs" aria-label="Bot管理">
+   <button class="tab" data-tab="mine" aria-selected="true">マイBot</button>
+   <button class="tab" data-tab="directory" aria-selected="false">Bot一覧</button>
+   <button class="tab" data-tab="review" aria-selected="false">公開審査</button>
+   <button class="tab" data-tab="docs" aria-selected="false">開発者ドキュメント</button>
+  </nav>
+  <section id="view-mine">
+   <div class="grid">
+    <div class="stack">
+     <div class="panel">
+      <div class="row between"><h2>マイBot</h2><button class="btn" id="refreshMine" type="button">更新</button></div>
+      <div id="myBots" class="botlist"><div class="empty">Botを読み込んでいます…</div></div>
+     </div>
+     <div class="panel">
+      <h2>新しいBotを作成</h2>
+      <form id="createForm">
+       <div class="field"><label for="newName">Bot名（2〜32文字）</label><input id="newName" maxlength="32" minlength="2" required placeholder="例：Welcome Bot"></div>
+       <div class="field"><label for="newDescription">説明</label><textarea id="newDescription" maxlength="500" required placeholder="Botの用途・機能を説明"></textarea></div>
+       <div class="field"><label for="newIcon">プロフィール画像URL（任意）</label><input id="newIcon" type="url" placeholder="https://example.com/bot.png"></div>
+       <div class="field"><label for="newBanner">ヘッダー画像URL（任意）</label><input id="newBanner" type="url" placeholder="https://example.com/banner.png"></div>
+       <div class="field"><label for="newWebsite">Webサイト（任意）</label><input id="newWebsite" type="url" placeholder="https://example.com"></div>
+       <div class="field"><label for="newX">X（任意）</label><input id="newX" type="url" placeholder="https://x.com/example"></div>
+       <div class="field"><label for="newInstagram">Instagram（任意）</label><input id="newInstagram" type="url" placeholder="https://instagram.com/example"></div>
+       <div class="field"><label for="newGithub">GitHub（任意）</label><input id="newGithub" type="url" placeholder="https://github.com/example"></div>
+       <div class="field"><label for="newCategory">カテゴリー</label><select id="newCategory"><option value="utility">ユーティリティ</option><option value="moderation">管理・モデレーション</option><option value="games">ゲーム</option><option value="ai">AI</option><option value="notifications">通知</option><option value="other">その他</option></select></div>
+       <div class="field"><label for="newVisibility">公開設定</label><select id="newVisibility"><option value="private">非公開（自分のみ）</option><option value="public">公開申請する予定</option></select></div>
+       <button class="btn" type="submit">Botを作成</button>
+      </form>
+      <p class="hint">非公開Botは作成者のみが追加できます。公開Botは審査に合格してから、他のコミュニティへ追加できます。</p>
+     </div>
+    </div>
+    <div class="panel" id="detail"><div class="empty">左側からBotを選択するか、新しいBotを作成してください。</div></div>
+   </div>
+  </section>
+  <section id="view-directory" hidden>
+   <div class="panel">
+    <div class="row between wraprow"><div><h2>公開Bot一覧</h2><div class="hint">審査に通過した公開Botのみ表示されます。</div></div><button class="btn secondary" id="refreshDirectory" type="button">更新</button></div>
+    <div class="field" style="margin-top:14px"><label for="directoryQuery">Botを検索</label><input id="directoryQuery" type="search" maxlength="60" placeholder="名前・説明・カテゴリー"></div>
+    <div id="directory" class="cardgrid"><div class="empty">Botを読み込んでいます…</div></div>
+   </div>
+  </section>
+  <section id="view-review" hidden>
+   <div class="panel"><div class="row between"><div><h2>公開審査</h2><div class="hint">公開申請されたBotを確認します。審査権限がない場合は利用できません。</div></div><button class="btn secondary" id="refreshReview" type="button">更新</button></div><div id="reviewQueue" class="stack" style="margin-top:14px"><div class="empty">審査キューを読み込んでいます…</div></div></div>
+  </section>
+  <section id="view-docs" hidden>
+   <div class="stack">
+    <div class="panel"><h2>接続の基本</h2><p class="muted">Botプログラムは外部サーバーで実行し、KURO SNS APIへHTTPSで接続します。トークンはサーバーの環境変数に保存し、ブラウザーや公開リポジトリに置かないでください。</p>
+     <div class="note">APIベースURL：<b>https://api.kurosns.cc.cd/api/bot/v1</b><br>認証ヘッダー：<code>Authorization: Bot kuro­bot_...</code></div>
+     <h3 style="margin-top:16px">Botの認証確認</h3>
+     <pre class="code">const response = await fetch(
+  "https://api.kurosns.cc.cd/api/bot/v1/me",
+  { headers: { Authorization: "Bot " + process.env.KURO_BOT_TOKEN } }
+);
+const bot = await response.json();</pre>
+     <h3 style="margin-top:16px">コミュニティへメッセージを送る</h3>
+     <pre class="code">await fetch(
+  `https://api.kurosns.cc.cd/api/bot/v1/communities/${communityId}/channels/${channelId}/messages`,
+  {
+    method: "POST",
+    headers: {
+      Authorization: "Bot " + process.env.KURO_BOT_TOKEN,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ text: "Hello from KURO SNS Bot!" })
+  }
+);</pre>
+    </div>
+    <div class="panel"><h2>Webhookイベント</h2><p class="muted">WebhookはHTTPS公開URLへ送信します。<code>x-kuro-bot-signature</code> のHMAC-SHA256署名を、Portalで一度だけ表示されるシークレットで検証してください。</p>
+     <ul><li><code>message.created</code>：コミュニティの新規メッセージ</li><li><code>command.invoked</code>：登録済みスラッシュコマンド</li></ul>
+     <p class="hint">コマンドはPortalから最大25件登録できます。外部サーバーはWebhookを受け取った後、Bot APIを使って返信します。</p>
+    </div>
+    <div class="panel"><h2>公開・権限・安全性</h2><ul><li>全ユーザーがBotを作成できます。</li><li>公開Botは審査に合格するまで一覧に表示されません。</li><li>追加時に、メッセージ閲覧・送信・コマンド実行の権限をコミュニティ管理者が選択します。</li><li>Botトークンはハッシュ化して保存し、発行時に一度だけ表示します。</li><li>APIにはレート制限があり、Webhookは署名・タイムアウト・リダイレクト拒否を適用します。</li></ul></div>
+   </div>
+  </section>
+ </section>
+</main>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="/kuro-sns-config.js?v=20261222-bots1"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
+<script src="/bots/bots.js?v=20261222-profile1"></script>
+</body>
+</html>

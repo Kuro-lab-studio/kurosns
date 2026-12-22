@@ -359,7 +359,8 @@ async function getSupabaseProfiles(env,token,userIds){
 async function getSupabaseProfileByUsername(env,token,username){
  const value=String(username||"").trim();
  if(!/^[A-Za-z0-9_]{3,24}$/.test(value))return null;
- const query=new URLSearchParams({select:PROFILE_COLUMNS,username:"ilike."+value,limit:"1"});
+ const escaped=value.replace(/[\\%_]/g,character=>"\\"+character);
+ const query=new URLSearchParams({select:PROFILE_COLUMNS,username:"ilike."+escaped,limit:"1"});
  const rows=await supabaseRest(env,token,"profiles?"+query.toString());
  return Array.isArray(rows)?rows[0]||null:null;
 }
@@ -620,6 +621,52 @@ async function selectRetentionIds(db,table,filterColumn,values){
  }
  return [...new Set(found)];
 }
+async function deleteReportedCommentThread(env,commentId){
+ const rows=await all(stmt(env.DB_COMMENTS,
+  "WITH RECURSIVE comment_tree(id,depth) AS ("+
+  "SELECT id,0 FROM comments WHERE id=? UNION ALL "+
+  "SELECT child.id,comment_tree.depth+1 FROM comments child JOIN comment_tree ON child.parent_id=comment_tree.id"+
+  ") SELECT id,depth FROM comment_tree ORDER BY depth DESC,id ASC",
+  commentId
+ ));
+ const commentIds=[...new Set(rows.map(row=>String(row.id||"")).filter(Boolean))];
+ if(!commentIds.includes(String(commentId)))return false;
+ await deleteRetentionRows(env.DB_LIKES,"comment_reactions","comment_id",commentIds);
+ await deleteRetentionRows(env.DB_COMMENTS,"comment_edits","comment_id",commentIds);
+ await deleteRetentionRows(env.DB_COMMENTS,"comment_reports","comment_id",commentIds);
+ await deleteRetentionRows(env.DB_COMMENTS,"comments","id",commentIds);
+ return true;
+}
+async function deleteReportedPostThread(env,rootId){
+ const threadRows=await all(stmt(env.DB_POSTS,
+  "WITH RECURSIVE post_tree(id,depth,created_at) AS ("+
+  "SELECT id,0,created_at FROM posts WHERE id=? UNION ALL "+
+  "SELECT p.id,post_tree.depth+1,p.created_at FROM posts p JOIN post_tree ON p.parent_id=post_tree.id"+
+  ") SELECT id,depth,created_at,media_json FROM post_tree JOIN posts USING(id) ORDER BY depth DESC,id ASC",
+  rootId
+ ));
+ const postIds=[...new Set(threadRows.map(row=>String(row.id||"")).filter(Boolean))];
+ if(!postIds.includes(String(rootId)))return false;
+ for(const row of threadRows)await enqueueCloudinaryMediaValue(env,row.media_json,Number(row.created_at||0)+CLOUDINARY_MEDIA_RETENTION_MS,"post");
+ const commentIds=await selectRetentionIds(env.DB_COMMENTS,"comments","post_id",postIds);
+ const pollIds=await selectRetentionIds(env.DB_SOCIAL,"polls","post_id",postIds);
+ await deleteRetentionRows(env.DB_LIKES,"post_reactions","post_id",postIds);
+ await deleteRetentionRows(env.DB_LIKES,"comment_reactions","comment_id",commentIds);
+ await deleteRetentionRows(env.DB_SOCIAL,"poll_votes","poll_id",pollIds);
+ await deleteRetentionRows(env.DB_SOCIAL,"polls","id",pollIds);
+ await deleteRetentionRows(env.DB_COMMENTS,"comment_edits","comment_id",commentIds);
+ await deleteRetentionRows(env.DB_COMMENTS,"comment_reports","comment_id",commentIds);
+ await deleteRetentionRows(env.DB_COMMENTS,"comments","id",commentIds);
+ await deleteRetentionRows(env.DB_POSTS,"post_edits","post_id",postIds);
+ await deleteRetentionRows(env.DB_POSTS,"post_reposts","post_id",postIds);
+ await deleteRetentionRows(env.DB_POSTS,"post_bookmarks","post_id",postIds);
+ const childIds=threadRows.filter(row=>String(row.id)!==String(rootId))
+  .sort((a,b)=>Number(b.depth||0)-Number(a.depth||0)).map(row=>String(row.id));
+ await deleteRetentionRows(env.DB_POSTS,"posts","id",childIds);
+ await deleteRetentionRows(env.DB_POSTS,"posts","id",[rootId]);
+ return true;
+}
+
 async function cleanupExpiredPostRoots(env,cutoff,currentTime){
  if(!env.DB_POSTS)return 0;
  const candidates=await all(stmt(env.DB_POSTS,
@@ -741,6 +788,16 @@ async function cleanupRetentionData(env,currentTime){
    [env.DB_LIKES,"community_message_reactions","message_id"]
   ])
  };
+ const pendingMessages=async(db,table)=>{
+  if(!db)return 0;
+  const row=await first(stmt(db,"SELECT COUNT(*) AS total FROM "+table+" WHERE (deleted_at IS NOT NULL AND deleted_at<?) OR (deleted_at IS NULL AND created_at<?)",deletedChatCutoff,chatCutoff));
+  return Number(row?.total)||0;
+ };
+ const pendingPostRow=env.DB_POSTS?await first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS total FROM posts WHERE parent_id IS NULL AND created_at<?",postCutoff)):null;
+ counts.pendingPosts=Number(pendingPostRow?.total)||0;
+ counts.pendingDirectMessages=await pendingMessages(env.DB_DM,"direct_messages");
+ counts.pendingGroupMessages=await pendingMessages(env.DB_GROUP,"group_messages");
+ counts.pendingCommunityMessages=await pendingMessages(env.DB_COMMUNITY,"community_messages");
  return counts;
 }
 
@@ -1112,6 +1169,38 @@ async function broadcastChatMutation(env,conversationId,group,actorId,event){
 async function blocked(env,a,b){
  if(!a||!b||a===b)return false;
  return !!await first(stmt(env.DB_SOCIAL,"SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?) LIMIT 1",a,b,b,a));
+}
+const directConversationPairSchemaReadyDbs=new WeakSet();
+async function ensureDirectConversationPairSchema(db){
+ if(!db||typeof db.prepare!=="function")throw new Error("DM database is unavailable");
+ if(directConversationPairSchemaReadyDbs.has(db))return;
+ await run(stmt(db,"CREATE TABLE IF NOT EXISTS direct_conversation_pairs(pair_key TEXT PRIMARY KEY,conversation_id TEXT NOT NULL UNIQUE,created_at INTEGER NOT NULL)"));
+ await run(stmt(db,"INSERT OR IGNORE INTO direct_conversation_pairs(pair_key,conversation_id,created_at) SELECT p1.user_id||':'||p2.user_id,c.id,c.created_at FROM direct_conversations c JOIN direct_participants p1 ON p1.conversation_id=c.id JOIN direct_participants p2 ON p2.conversation_id=c.id AND p1.user_id<p2.user_id WHERE c.kind='direct' AND (SELECT COUNT(*) FROM direct_participants pc WHERE pc.conversation_id=c.id)=2 ORDER BY c.updated_at DESC,c.created_at DESC,c.id DESC"));
+ directConversationPairSchemaReadyDbs.add(db);
+}
+async function ensureDirectConversation(env,userA,userB,createdAt=now()){
+ const a=String(userA||""),b=String(userB||"");
+ if(!a||!b||a===b)throw Object.assign(new Error("DMの参加者を確認できません"),{status:400});
+ const db=env.DB_DM;
+ await ensureDirectConversationPairSchema(db);
+ const pairKey=[a,b].sort().join(":");
+ let pair=await first(stmt(db,"SELECT conversation_id FROM direct_conversation_pairs WHERE pair_key=?",pairKey));
+ let created=false;
+ if(!pair){
+  const candidateId=id();
+  await run(stmt(db,"INSERT OR IGNORE INTO direct_conversation_pairs(pair_key,conversation_id,created_at) VALUES(?,?,?)",pairKey,candidateId,createdAt));
+  pair=await first(stmt(db,"SELECT conversation_id FROM direct_conversation_pairs WHERE pair_key=?",pairKey));
+  if(!pair)throw new Error("DMの会話IDを確保できませんでした");
+  created=String(pair.conversation_id||"")===candidateId;
+ }
+ const conversationId=String(pair?.conversation_id||"");
+ if(!conversationId)throw new Error("DMの会話IDを確保できませんでした");
+ const existing=await first(stmt(db,"SELECT id FROM direct_conversations WHERE id=?",conversationId));
+ if(!existing){
+  await run(stmt(db,"INSERT OR IGNORE INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",conversationId,"direct",null,a,createdAt,createdAt,"{}"));
+ }
+ await run(stmt(db,"INSERT OR IGNORE INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?),(?,?,?)",conversationId,a,createdAt,conversationId,b,createdAt));
+ return{id:conversationId,created};
 }
 const DEFAULT_NOTIFICATION_PREFS=Object.freeze({follow:true,mention:true,reply:true,like:true,quote:true,dm:true,community:true});
 const DEFAULT_COMMUNITY_NOTIFICATION_SETTINGS=Object.freeze({notificationMode:"mentions",channelNotifications:{},desktopNotifications:false});
@@ -1776,13 +1865,24 @@ async function getReportTarget(env,user,type,targetId,enforceMembership=true){
 }
 async function removeReportedContent(env,user,report){
  const targetId=String(report.target_id||""),type=String(report.target_type||""),at=now();
- if(type==="post"){const row=await first(stmt(env.DB_POSTS,"SELECT id FROM posts WHERE id=?",targetId));if(!row)return false;await run(stmt(env.DB_POSTS,"DELETE FROM posts WHERE id=?",targetId));await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE post_id=?",targetId))}
- else if(type==="comment"){const row=await first(stmt(env.DB_COMMENTS,"SELECT id FROM comments WHERE id=?",targetId));if(!row)return false;await run(stmt(env.DB_COMMENTS,"DELETE FROM comments WHERE id=?",targetId));await run(stmt(env.DB_COMMENTS,"DELETE FROM comment_reports WHERE comment_id=?",targetId))}
- else if(type==="story"){const row=await first(stmt(env.DB_SOCIAL,"SELECT id FROM stories WHERE id=?",targetId));if(!row)return false;if(env.DB_LIKES)await run(stmt(env.DB_LIKES,"DELETE FROM story_reactions WHERE story_id=?",targetId));await run(stmt(env.DB_SOCIAL,"DELETE FROM stories WHERE id=?",targetId))}
+ if(type==="post")return await deleteReportedPostThread(env,targetId);
+ if(type==="comment")return await deleteReportedCommentThread(env,targetId);
+ if(type==="story"){const row=await first(stmt(env.DB_SOCIAL,"SELECT id FROM stories WHERE id=?",targetId));if(!row)return false;if(env.DB_LIKES)await run(stmt(env.DB_LIKES,"DELETE FROM story_reactions WHERE story_id=?",targetId));await run(stmt(env.DB_SOCIAL,"DELETE FROM stories WHERE id=?",targetId))}
  else if(type==="dm"){const row=await first(stmt(env.DB_DM,"SELECT conversation_id FROM direct_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_DM,"UPDATE direct_messages SET deleted_at=? WHERE id=?",at,targetId));await broadcastChatMutation(env,row.conversation_id,false,user.id,{action:"delete",eventId:"chat-report-delete:"+row.conversation_id+":"+targetId+":"+at,messageId:targetId,deletedAt:at})}
  else if(type==="group_message"){const row=await first(stmt(env.DB_GROUP,"SELECT group_id FROM group_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_GROUP,"UPDATE group_messages SET deleted_at=? WHERE id=?",at,targetId));await broadcastChatMutation(env,row.group_id,true,user.id,{action:"delete",eventId:"chat-report-delete:"+row.group_id+":"+targetId+":"+at,messageId:targetId,deletedAt:at})}
- else if(type==="community_message"){const row=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_messages WHERE id=? AND deleted_at IS NULL",targetId));if(!row)return false;await run(stmt(env.DB_COMMUNITY,"UPDATE community_messages SET deleted_at=? WHERE id=?",at,targetId))}
- else return false;return true;
+ else if(type==="community_message"){
+  const row=await first(stmt(env.DB_COMMUNITY,"SELECT m.id,m.channel_id,c.community_id FROM community_messages m JOIN community_channels c ON c.id=m.channel_id WHERE m.id=? AND m.deleted_at IS NULL",targetId));
+  if(!row)return false;
+  await run(stmt(env.DB_COMMUNITY,"UPDATE community_messages SET deleted_at=? WHERE id=?",at,targetId));
+  const recipients=await all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=?",row.community_id));
+  await broadcastToRecipients(env,recipients.map(item=>String(item.user_id||"")).filter(Boolean),{
+   type:"community_message",eventId:"community-report-delete:"+row.channel_id+":"+targetId+":"+at,
+   communityId:row.community_id,channelId:row.channel_id,
+   message:{id:targetId,deleted:true,deletedAt:at}
+  });
+ }
+ else return false;
+ return true;
 }
 
 const MODERATION_DELETE_REASON_LABELS=Object.freeze({
@@ -1872,11 +1972,597 @@ async function flushModerationNotificationOutbox(env){
  return{checked:pending.length+ready.length,sent};
 }
 
+
+function cleanBotProfileUrl(value){
+ const cleaned=cleanPublicUrl(value);if(!cleaned)return "";
+ try{return new URL(cleaned).protocol==="https:"?cleaned.slice(0,2048):""}catch{return ""}
+}
+function cleanBotSocialLinks(value){
+ const source=value&&typeof value==="object"&&!Array.isArray(value)?value:{},result={};
+ for(const key of ["x","instagram","github","youtube","discord","tiktok"]){const raw=String(source[key]||"").trim();if(!raw)continue;const cleaned=cleanBotProfileUrl(raw);if(cleaned)result[key]=cleaned.slice(0,500)}
+ return result;
+}
+function botSocialLinksFromRow(row){try{return cleanBotSocialLinks(JSON.parse(row?.social_links_json||"{}"))}catch{return{}}}
+function botProfileFromRow(row){
+ return{id:String(row.bot_user_id||""),botId:String(row.id||""),name:String(row.name||"Bot"),handle:String(row.handle||""),avatar:String(row.icon_url||""),bio:String(row.description||""),banner:String(row.banner_url||""),link:String(row.website_url||""),socials:botSocialLinksFromRow(row),isBot:true,botStatus:String(row.status||"")};
+}
+async function getBotProfilesByUserIds(env,userIds){
+ const ids=[...new Set((Array.isArray(userIds)?userIds:[]).map(value=>String(value||"")).filter(value=>PROFILE_UUID.test(value)))],profiles=new Map();
+ if(!env.DB_SOCIAL||!ids.length)return profiles;
+ for(let offset=0;offset<ids.length;offset+=80){const chunk=ids.slice(offset,offset+80),marks=chunk.map(()=>"?").join(","),rows=await all(stmt(env.DB_SOCIAL,"SELECT id,bot_user_id,owner_user_id,handle,name,description,icon_url,banner_url,website_url,social_links_json,status,visibility FROM bots WHERE bot_user_id IN ("+marks+") AND status<>'deleted'",...chunk));for(const row of rows)profiles.set(String(row.bot_user_id),botProfileFromRow(row))}
+ return profiles;
+}
+const BOT_PERMISSION_KEYS=["readMessages","sendMessages","useCommands"];
+function botPermissionSet(value){
+ const input=value&&typeof value==="object"&&!Array.isArray(value)?value:{};
+ return Object.fromEntries(BOT_PERMISSION_KEYS.map(key=>[key,input[key]===true]));
+}
+function botBase64Url(bytes){
+ return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
+}
+function botBase64UrlDecode(value){
+ const normalized=String(value||"").replace(/-/g,"+").replace(/_/g,"/");
+ const padded=normalized+"=".repeat((4-normalized.length%4)%4);
+ const raw=atob(padded);
+ return Uint8Array.from(raw,char=>char.charCodeAt(0));
+}
+async function botSha256Hex(value){
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(value)));
+ return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+async function botHmacHex(secret,value){
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(String(secret)),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const signature=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(String(value)));
+ return Array.from(new Uint8Array(signature),byte=>byte.toString(16).padStart(2,"0")).join("");
+}
+async function botEncryptionKey(env){
+ // Prefer a dedicated Bot key. The existing, already-provisioned notification secret
+ // is a secure fallback so first production rollout does not require exposing or
+ // replacing any existing Worker secret. Domain separation prevents key reuse.
+ const secret=String(env.BOT_WEBHOOK_ENCRYPTION_KEY||env.KURO_SNS_NOTIFICATION_SECRET||"");
+ if(secret.length<32)throw Object.assign(new Error("Bot Webhook暗号化用の32文字以上のWorker Secretが必要です"),{status:503});
+ const raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("kuro-sns-bot-webhook:v1:"+secret));
+ return crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt","decrypt"]);
+}
+async function botEncryptSecret(env,secret){
+ const key=await botEncryptionKey(env),iv=crypto.getRandomValues(new Uint8Array(12));
+ const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(String(secret)));
+ return{ciphertext:botBase64Url(encrypted),iv:botBase64Url(iv)};
+}
+async function botDecryptSecret(env,ciphertext,iv){
+ const key=await botEncryptionKey(env);
+ const decrypted=await crypto.subtle.decrypt({name:"AES-GCM",iv:botBase64UrlDecode(iv)},key,botBase64UrlDecode(ciphertext));
+ return new TextDecoder().decode(decrypted);
+}
+function botRandomSecret(prefix){
+ const bytes=crypto.getRandomValues(new Uint8Array(32));
+ return String(prefix||"")+botBase64Url(bytes);
+}
+function botCleanWebhookUrl(value){
+ const raw=String(value||"").trim().slice(0,2048);
+ let parsed;
+ try{parsed=new URL(raw)}catch{return ""}
+ if(parsed.protocol!=="https:"||parsed.username||parsed.password||parsed.hash)return "";
+ const host=String(parsed.hostname||"").toLowerCase();
+ if(parsed.port&&parsed.port!=="443")return "";
+ if(host.includes(":"))return ""; // IPv6 literal targets are not accepted for user-configured callbacks.
+ if(!host||host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal")||host==="metadata.google.internal")return "";
+ if(host==="169.254.169.254"||host==="metadata.google.internal"||host==="127.0.0.1"||host==="::1")return "";
+ const ipv4=host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+ if(ipv4){
+  const octets=ipv4.slice(1).map(Number);
+  if(octets.some(value=>value>255))return "";
+  const [a,b]=octets;
+  if(a===0||a===10||a===127||a>=224||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===100&&b>=64&&b<=127))return "";
+ }
+ return parsed.href;
+}
+
+const BOT_GITHUB_EVENTS=new Set(["issues","pull_request","pull_request_review","issue_comment"]);
+const BOT_GITHUB_ACTIONS={
+ issues:new Set(["opened","edited","assigned","unassigned","closed","reopened","labeled","unlabeled","milestoned","demilestoned"]),
+ pull_request:new Set(["opened","edited","assigned","unassigned","review_requested","review_request_removed","ready_for_review","converted_to_draft","closed","reopened","synchronize"]),
+ pull_request_review:new Set(["submitted","edited","dismissed"]),
+ issue_comment:new Set(["created"])
+};
+function botGithubRepository(value){
+ const repository=String(value||"").trim();
+ return /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(repository)?repository:"";
+}
+function botGithubEventText(eventName,payload,repository){
+ const item=payload.issue||payload.pull_request||{};
+ const number=Number(item.number||0);
+ const title=String(item.title||"（タイトルなし）").replace(/[\u0000-\u001f]/g," ").slice(0,180);
+ const action=String(payload.action||"");
+ const sender=String(payload.sender?.login||"GitHub").replace(/[^A-Za-z0-9_.-]/g,"").slice(0,39)||"GitHub";
+ const assignees=Array.isArray(item.assignees)?item.assignees.map(user=>String(user?.login||"").trim()).filter(Boolean):[];
+ if(payload.assignee?.login&&!assignees.includes(String(payload.assignee.login)))assignees.push(String(payload.assignee.login));
+ const link=String(item.html_url||payload.comment?.html_url||"");
+ let safeLink="";
+ try{const parsed=new URL(link);if(parsed.protocol==="https:"&&parsed.hostname==="github.com"&&parsed.pathname.toLowerCase().startsWith("/"+repository.toLowerCase()+"/"))safeLink=parsed.href}catch{}
+ const actionNames={opened:"作成",edited:"更新",assigned:"担当者を追加",unassigned:"担当者を解除",closed:"クローズ",reopened:"再オープン",labeled:"ラベル追加",unlabeled:"ラベル解除",milestoned:"マイルストーン設定",demilestoned:"マイルストーン解除",review_requested:"レビュー依頼",review_request_removed:"レビュー依頼解除",ready_for_review:"レビュー可能",converted_to_draft:"下書きへ変更",synchronize:"ブランチ更新",submitted:"レビュー投稿",dismissed:"レビュー却下",created:"コメント投稿"};
+ let kind=eventName==="issues"?"Issue":eventName==="pull_request"?"Pull Request":eventName==="pull_request_review"?"レビュー":"コメント";
+ let actionLabel=actionNames[action]||"更新";
+ if(eventName==="pull_request_review"){
+  const state=String(payload.review?.state||"").toLowerCase();
+  actionLabel="レビュー"+({approved:"承認",changes_requested:"変更要求",commented:"コメント",dismissed:"却下"}[state]||"投稿");
+ }
+ if(eventName==="issue_comment")actionLabel="コメント投稿";
+ const lines=["【GitHub】"+repository,kind+" #"+(number||"—")+" "+actionLabel,title];
+ if(assignees.length)lines.push("担当者: "+assignees.map(name=>"@"+name).join(", "));
+ if(eventName==="pull_request"&&action==="review_requested"){
+  const reviewer=payload.requested_reviewer?.login||payload.requested_team?.name||payload.requested_team?.slug;
+  if(reviewer)lines.push("レビュー担当: "+String(reviewer).slice(0,100));
+ }
+ if(eventName==="pull_request_review"){
+  const state=String(payload.review?.state||"").toLowerCase();
+  if(state)lines.push("レビュー結果: "+state);
+ }
+ if(eventName==="issue_comment"){
+  const comment=String(payload.comment?.body||"").replace(/[\u0000-\u001f]/g," ").trim().slice(0,180);
+  if(comment)lines.push("コメント: "+comment);
+ }
+ lines.push("実行者: @"+sender);
+ if(safeLink)lines.push(safeLink);
+ return lines.join("\n").slice(0,4000);
+}
+async function sendGithubBotCommunityMessage(env,integration,bot,text){
+ if(!env.DB_COMMUNITY)throw Object.assign(new Error("コミュニティデータベースに接続できません"),{status:503});
+ const installation=await first(stmt(env.DB_SOCIAL,"SELECT permissions_json FROM bot_installations WHERE bot_id=? AND community_id=? AND status='active'",bot.id,integration.community_id));
+ if(!installation||!botPermissionSet(JSON.parse(installation.permissions_json||"{}")).sendMessages)throw Object.assign(new Error("Botの送信権限またはコミュニティ追加が無効です"),{status:409});
+ const channel=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_channels WHERE id=? AND community_id=?",integration.channel_id,integration.community_id));
+ if(!channel)throw Object.assign(new Error("通知先チャンネルが存在しません"),{status:404});
+ const messageId=id(),ts=now(),botMeta={id:bot.id,name:bot.name,handle:bot.handle||"",description:bot.description||"",icon:bot.icon_url||""};
+ const payload={bot:botMeta,source:{provider:"github",repository:integration.repository_full_name}};
+ await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_messages(id,channel_id,author_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,integration.channel_id,bot.bot_user_id,text,"[]",null,JSON.stringify(payload),ts));
+ const recipients=await all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=? AND user_id<>?",integration.community_id,bot.bot_user_id));
+ const message={id:messageId,uid:bot.bot_user_id,name:bot.name,handle:bot.handle||"",avatar:bot.icon_url||"",bio:bot.description||"",text,ts,mine:false,isBot:true,botId:bot.id};
+ await broadcastToRecipients(env,recipients.map(row=>row.user_id),{type:"community_message",eventId:"bot:github:"+messageId,communityId:integration.community_id,channelId:integration.channel_id,message});
+ return messageId;
+}
+async function handleGithubBotIntegrationWebhook(request,env,integrationId){
+ if(request.method!=="POST")return bad("POST required",405);
+ if(!env.DB_SOCIAL||!env.DB_COMMUNITY)return bad("Bot database is unavailable",503);
+ const integration=await first(stmt(env.DB_SOCIAL,"SELECT * FROM bot_integrations WHERE id=? AND provider='github' AND active=1",integrationId));
+ if(!integration)return bad("GitHub integration not found or disabled",404);
+ const raw=await request.text();
+ if(new TextEncoder().encode(raw).byteLength>1024*1024)return bad("Payload too large",413);
+ const signature=String(request.headers.get("x-hub-signature-256")||"").toLowerCase();
+ if(!/^sha256=[a-f0-9]{64}$/.test(signature))return bad("Invalid GitHub webhook signature",401);
+ let secret;
+ try{secret=await botDecryptSecret(env,integration.secret_ciphertext,integration.secret_iv)}catch(error){console.error("[kuro-bot-github] secret decrypt failed",String(error?.message||error));return bad("Webhook secret unavailable",503)}
+ const expected=await botHmacHex(secret,raw),actual=signature.slice(7);
+ let diff=0;for(let index=0;index<64;index++)diff|=expected.charCodeAt(index)^actual.charCodeAt(index);
+ if(diff!==0)return bad("Invalid GitHub webhook signature",401);
+ const eventName=String(request.headers.get("x-github-event")||"").toLowerCase();
+ if(eventName==="ping")return json({ok:true,pong:true});
+ const deliveryId=String(request.headers.get("x-github-delivery")||"").slice(0,200);
+ if(!/^[A-Za-z0-9-]{8,200}$/.test(deliveryId))return bad("Invalid GitHub delivery ID",400);
+ let payload;try{payload=raw?JSON.parse(raw):{}}catch{return bad("Invalid JSON payload",400)}
+ const repository=botGithubRepository(payload.repository?.full_name);
+ if(!repository||repository.toLowerCase()!==String(integration.repository_full_name||"").toLowerCase())return bad("Repository does not match this integration",403);
+ const receivedAt=now();
+ // Atomically claim each GitHub delivery so concurrent retries cannot post duplicates.
+ const inserted=await first(stmt(env.DB_SOCIAL,"INSERT INTO bot_integration_deliveries(id,integration_id,delivery_id,event_type,status,received_at) VALUES(?,?,?,?,?,?) ON CONFLICT(integration_id,delivery_id) DO NOTHING RETURNING id",id(),integrationId,deliveryId,eventName,"processing",receivedAt));
+ let claimed=!!inserted;
+ if(!claimed){
+  const retry=await first(stmt(env.DB_SOCIAL,"UPDATE bot_integration_deliveries SET status='processing',event_type=?,received_at=?,error='' WHERE integration_id=? AND delivery_id=? AND status='failed' RETURNING id",eventName,receivedAt,integrationId,deliveryId));
+  claimed=!!retry;
+ }
+ if(!claimed){
+  const existing=await first(stmt(env.DB_SOCIAL,"SELECT status FROM bot_integration_deliveries WHERE integration_id=? AND delivery_id=?",integrationId,deliveryId));
+  return json({ok:true,duplicate:true,status:String(existing?.status||"processing")});
+ }
+ let events=[];try{events=JSON.parse(integration.events_json||"[]")}catch{}
+ const action=String(payload.action||"");
+ if(!BOT_GITHUB_EVENTS.has(eventName)||!events.includes(eventName)||!BOT_GITHUB_ACTIONS[eventName]?.has(action)){
+  await run(stmt(env.DB_SOCIAL,"UPDATE bot_integration_deliveries SET status='ignored',delivered_at=?,error='' WHERE integration_id=? AND delivery_id=?",now(),integrationId,deliveryId));
+  return json({ok:true,ignored:true});
+ }
+ const bot=await first(stmt(env.DB_SOCIAL,"SELECT id,bot_user_id,handle,name,description,icon_url,status FROM bots WHERE id=? AND status IN ('draft','approved')",integration.bot_id));
+ if(!bot){
+  await run(stmt(env.DB_SOCIAL,"UPDATE bot_integration_deliveries SET status='failed',delivered_at=?,error=? WHERE integration_id=? AND delivery_id=?",now(),"Bot is unavailable",integrationId,deliveryId));
+  return bad("Bot is unavailable",503);
+ }
+ try{
+  const text=botGithubEventText(eventName,payload,repository);
+  await sendGithubBotCommunityMessage(env,integration,bot,text);
+  await run(stmt(env.DB_SOCIAL,"UPDATE bot_integration_deliveries SET status='delivered',delivered_at=?,error='' WHERE integration_id=? AND delivery_id=?",now(),integrationId,deliveryId));
+  await run(stmt(env.DB_SOCIAL,"UPDATE bot_integrations SET last_event_at=?,last_error='' WHERE id=?",now(),integrationId));
+  return json({ok:true,delivered:true});
+ }catch(error){
+  const message=String(error?.message||error).slice(0,200);
+  await run(stmt(env.DB_SOCIAL,"UPDATE bot_integration_deliveries SET status='failed',delivered_at=?,error=? WHERE integration_id=? AND delivery_id=?",now(),message,integrationId,deliveryId)).catch(()=>{});
+  await run(stmt(env.DB_SOCIAL,"UPDATE bot_integrations SET last_error=? WHERE id=?",message,integrationId)).catch(()=>{});
+  console.warn("[kuro-bot-github] notification delivery failed",{integrationId,error:message});
+  return bad("GitHub notification delivery failed",503);
+ }
+}
+
+async function isBotReviewer(user,env){
+ if(isSuperAdmin(user))return true;
+ const ids=new Set(String(env?.BOT_REVIEWER_USER_IDS||"").split(/[;,\r\n]+/).map(value=>value.trim().toLowerCase()).filter(Boolean));
+ const handles=new Set(String(env?.BOT_REVIEWER_HANDLES||"").split(/[;,\r\n]+/).map(value=>value.trim().replace(/^@/,"").toLowerCase()).filter(Boolean));
+ if(ids.has(String(user?.id||"").toLowerCase())||handles.has(String(user?.handle||"").replace(/^@/,"").toLowerCase()))return true;
+ try{return await hasReportModerationAccess(user,env)}catch(error){console.warn("[kuro-bot] reviewer permission lookup failed",String(error?.message||error));return false}
+}
+async function enforceBotRateLimit(env,botId,limit=120,bucket="default"){
+ if(!env.DB_SOCIAL)throw Object.assign(new Error("Bot database is unavailable"),{status:503});
+ const windowStart=Math.floor(now()/60000)*60000;
+ const row=await first(stmt(env.DB_SOCIAL,
+  "INSERT INTO bot_api_rate_limits(bot_id,bucket,window_start,request_count) VALUES(?,?,?,1) ON CONFLICT(bot_id,bucket) DO UPDATE SET request_count=CASE WHEN bot_api_rate_limits.window_start=excluded.window_start THEN bot_api_rate_limits.request_count+1 ELSE 1 END,window_start=excluded.window_start RETURNING request_count",
+  String(botId),String(bucket),windowStart
+ ));
+ if(Number(row?.request_count||0)>limit)throw Object.assign(new Error("Bot API rate limit exceeded"),{status:429});
+}
+async function authenticateBotRequest(request,env){
+ const authorization=String(request.headers.get("authorization")||"");
+ const match=authorization.match(/^Bot\s+(kurobot_[A-Za-z0-9_-]{32,})$/i);
+ if(!match)throw Object.assign(new Error("有効なBotトークンが必要です"),{status:401});
+ const token=match[1],hash=await botSha256Hex(token);
+ const row=await first(stmt(env.DB_SOCIAL,
+  "SELECT b.id,b.bot_user_id,b.owner_user_id,b.handle,b.name,b.description,b.icon_url,b.banner_url,b.website_url,b.social_links_json,b.visibility,b.status,t.id AS token_id FROM bot_tokens t JOIN bots b ON b.id=t.bot_id WHERE t.token_hash=? AND t.revoked_at IS NULL LIMIT 1",
+  hash
+ ));
+ if(!row||row.status==="suspended"||row.status==="deleted")throw Object.assign(new Error("Botトークンが無効か、Botが停止されています"),{status:401});
+ await run(stmt(env.DB_SOCIAL,"UPDATE bot_tokens SET last_used_at=? WHERE id=?",now(),row.token_id));
+ await enforceBotRateLimit(env,row.id,120);
+ return row;
+}
+async function botWebhookDeliver(env,botId,event){
+ const hook=await first(stmt(env.DB_SOCIAL,"SELECT url,events_json,secret_ciphertext,secret_iv FROM bot_webhooks WHERE bot_id=? AND active=1",botId));
+ if(!hook)return false;
+ let events=[];try{events=JSON.parse(hook.events_json||"[]")}catch{}
+ if(event.type!=="bot.test"&&!events.includes(event.type))return false;
+ try{
+  const secret=await botDecryptSecret(env,hook.secret_ciphertext,hook.secret_iv);
+  const bodyText=JSON.stringify(event),signature=await botHmacHex(secret,bodyText);
+  const response=await fetch(hook.url,{
+   method:"POST",
+   headers:{"content-type":"application/json","user-agent":"KURO-SNS-Bot-Webhook/1.0","x-kuro-bot-event":event.type,"x-kuro-bot-delivery":event.id,"x-kuro-bot-signature":"sha256="+signature},
+   body:bodyText,
+   signal:AbortSignal.timeout(5000),
+   redirect:"error"
+  });
+  await run(stmt(env.DB_SOCIAL,"UPDATE bot_webhooks SET last_delivery_at=?,last_status_code=?,last_error=? WHERE bot_id=?",now(),response.status,response.ok?"":("HTTP "+response.status),botId));
+  if(!response.ok)console.warn("[kuro-bot] webhook delivery failed",{botId,status:response.status});
+  return response.ok;
+ }catch(error){
+  await run(stmt(env.DB_SOCIAL,"UPDATE bot_webhooks SET last_delivery_at=?,last_status_code=NULL,last_error=? WHERE bot_id=?",now(),String(error?.message||error).slice(0,200),botId)).catch(()=>{});
+  console.warn("[kuro-bot] webhook delivery error",{botId,error:String(error?.message||error).slice(0,160)});
+  return false;
+ }
+}
+async function dispatchCommunityBotEvent(env,communityId,event){
+ if(!env.DB_SOCIAL)return;
+ const rows=await all(stmt(env.DB_SOCIAL,
+  "SELECT b.id AS bot_id,bi.permissions_json FROM bot_installations bi JOIN bots b ON b.id=bi.bot_id WHERE bi.community_id=? AND bi.status='active' AND b.status IN ('approved','draft') AND b.visibility IN ('public','private') LIMIT 100",
+  communityId
+ ));
+ await Promise.allSettled(rows.map(async row=>{
+  const permissions=botPermissionSet(JSON.parse(row.permissions_json||"{}"));
+  if(!permissions.readMessages)return;
+  await botWebhookDeliver(env,row.bot_id,event);
+ }));
+}
+async function handleExternalBotApi(request,env,bot,ctx){
+ const url=new URL(request.url),path=url.pathname.replace(/^\/api\/bot\/v1/,"").replace(/\/$/,"")||"/",method=request.method;
+ if(path==="/me"&&method==="GET")return json({id:bot.id,botUserId:bot.bot_user_id,handle:bot.handle||"",name:bot.name,description:bot.description,iconUrl:bot.icon_url||"",bannerUrl:bot.banner_url||"",websiteUrl:bot.website_url||"",socialLinks:botSocialLinksFromRow(bot),status:bot.status,visibility:bot.visibility});
+ if(path==="/commands"&&method==="GET"){
+  const communityId=String(url.searchParams.get("communityId")||"");
+  if(!PROFILE_UUID.test(communityId))return bad("communityIdが正しくありません",400);
+  const installation=await first(stmt(env.DB_SOCIAL,"SELECT permissions_json FROM bot_installations WHERE bot_id=? AND community_id=? AND status='active'",bot.id,communityId));
+  if(!installation)return bad("Botがこのコミュニティに追加されていません",403);
+  if(!botPermissionSet(JSON.parse(installation.permissions_json||"{}")).useCommands)return bad("このBotにはコマンド実行権限がありません",403);
+  const rows=await all(stmt(env.DB_SOCIAL,"SELECT name,description,options_json FROM bot_commands WHERE bot_id=? AND enabled=1 ORDER BY name ASC",bot.id));
+  return json(rows.map(row=>{let options=[];try{options=JSON.parse(row.options_json||"[]")}catch{}return{name:row.name,description:row.description,options}}));
+ }
+ const messageMatch=path.match(/^\/communities\/([^/]+)\/channels\/([^/]+)\/messages$/);
+ if(messageMatch&&method==="POST"){
+  if(!env.DB_COMMUNITY)return bad("コミュニティデータベースに接続できません",503);
+  await enforceBotRateLimit(env,bot.id,20,"messages");
+  const communityId=messageMatch[1],channelId=messageMatch[2];
+  const installation=await first(stmt(env.DB_SOCIAL,"SELECT permissions_json FROM bot_installations WHERE bot_id=? AND community_id=? AND status='active'",bot.id,communityId));
+  if(!installation)return bad("Botがこのコミュニティに追加されていません",403);
+  const permissions=botPermissionSet(JSON.parse(installation.permissions_json||"{}"));
+  if(!permissions.sendMessages)return bad("このBotにはメッセージ送信権限がありません",403);
+  const channel=await first(stmt(env.DB_COMMUNITY,"SELECT id,community_id,name FROM community_channels WHERE id=? AND community_id=?",channelId,communityId));
+  if(!channel)return bad("チャンネルが見つかりません",404);
+  const b=await body(request),messageText=String(b.text||"").trim().slice(0,5000);
+  if(!messageText)return bad("メッセージを入力してください",400);
+  const moderationFailure=await checkCommunityPostModeration(env,communityId,channelId,bot.bot_user_id,messageText,now());
+  if(moderationFailure)return bad(moderationFailure.message,moderationFailure.status);
+  const messageId=id(),ts=now(),botMeta={id:bot.id,name:bot.name,icon:bot.icon_url||""};
+  const payload={bot:botMeta};
+  await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_messages(id,channel_id,author_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,channelId,bot.bot_user_id,messageText,"[]",null,JSON.stringify(payload),ts));
+  const recipients=await all(stmt(env.DB_COMMUNITY,"SELECT user_id FROM community_members WHERE community_id=? AND user_id<>?",communityId,bot.bot_user_id));
+  const message={id:messageId,uid:bot.bot_user_id,name:bot.name,handle:bot.handle||"",avatar:bot.icon_url||"",bio:bot.description||"",text:messageText,ts,mine:false,isBot:true,botId:bot.id};
+  const event={type:"community_message",eventId:"bot:"+messageId,communityId,channelId,message};
+  await broadcastToRecipients(env,recipients.map(row=>row.user_id),event);
+  return json(message,201);
+ }
+ if(path==="/webhook/test"&&method==="POST"){
+  const hook=await first(stmt(env.DB_SOCIAL,"SELECT url FROM bot_webhooks WHERE bot_id=? AND active=1",bot.id));
+  if(!hook)return bad("Webhookが設定されていません",404);
+  const ok=await botWebhookDeliver(env,bot.id,{id:id(),type:"bot.test",createdAt:now(),data:{botId:bot.id}});
+  return ok?json({ok:true}):bad("Webhookへ送信できませんでした",502);
+ }
+ return bad("Bot API endpoint not found",404);
+}
+async function handleUserBotRoute(request,env,user,ctx,path,method,url){
+ if(!env.DB_SOCIAL)return bad("Bot database is unavailable",503);
+ if(path==="/bots"&&method==="GET"){
+  const rows=await all(stmt(env.DB_SOCIAL,"SELECT id,bot_user_id,handle,name,description,icon_url,banner_url,website_url,social_links_json,category,visibility,status,created_at,updated_at,submitted_at,review_note FROM bots WHERE owner_user_id=? AND status<>'deleted' ORDER BY updated_at DESC LIMIT 100",user.id));
+  return json({items:rows});
+ }
+ if(path==="/bots"&&method==="POST"){
+  const b=await body(request),name=String(b.name||"").trim().slice(0,32),description=String(b.description||"").trim().slice(0,500);
+  if(name.length<2)return bad("Bot名は2〜32文字で入力してください",400);
+  if(!description)return bad("Botの説明を入力してください",400);
+  const visibility=b.visibility==="public"?"public":"private";
+  const category=String(b.category||"utility").slice(0,32);
+  const iconUrl=cleanPublicUrl(b.iconUrl).slice(0,2048),bannerUrl=cleanBotProfileUrl(b.bannerUrl),websiteUrl=cleanBotProfileUrl(b.websiteUrl),socials=cleanBotSocialLinks(b.socials);
+  const botId=id(),botUserId=id(),handle="bot_"+botId.replace(/-/g,"").slice(0,16).toLowerCase(),ts=now();
+  await run(stmt(env.DB_SOCIAL,"INSERT INTO bots(id,bot_user_id,owner_user_id,handle,name,description,icon_url,banner_url,website_url,social_links_json,category,visibility,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",botId,botUserId,user.id,handle,name,description,iconUrl,bannerUrl,websiteUrl,JSON.stringify(socials),category,visibility,"draft",ts,ts));
+  return json({id:botId,botUserId,handle,name,description,iconUrl,bannerUrl,websiteUrl,socialLinks:socials,category,visibility,status:"draft",createdAt:ts},201);
+ }
+ if(path==="/bots/directory"&&method==="GET"){
+  const q=String(url.searchParams.get("q")||"").trim().slice(0,60);
+  const rows=q
+   ?await all(stmt(env.DB_SOCIAL,"SELECT id,bot_user_id,handle,name,description,icon_url,banner_url,website_url,social_links_json,category,created_at FROM bots WHERE visibility='public' AND status='approved' AND (handle LIKE ? OR name LIKE ? OR description LIKE ? OR category LIKE ?) ORDER BY created_at DESC LIMIT 60","%"+q+"%","%"+q+"%","%"+q+"%","%"+q+"%"))
+   :await all(stmt(env.DB_SOCIAL,"SELECT id,bot_user_id,handle,name,description,icon_url,banner_url,website_url,social_links_json,category,created_at FROM bots WHERE visibility='public' AND status='approved' ORDER BY created_at DESC LIMIT 60"));
+  return json({items:rows});
+ }
+ if(path==="/bots/review/queue"&&method==="GET"){
+  if(!await isBotReviewer(user,env))return bad("Bot審査権限がありません",403);
+  const rows=await all(stmt(env.DB_SOCIAL,"SELECT id,name,description,icon_url,category,owner_user_id,submitted_at FROM bots WHERE visibility='public' AND status='pending' ORDER BY submitted_at ASC LIMIT 100"));
+  return json({items:rows});
+ }
+ const reviewMatch=path.match(/^\/bots\/([^/]+)\/review$/);
+ if(reviewMatch&&method==="POST"){
+  if(!await isBotReviewer(user,env))return bad("Bot審査権限がありません",403);
+  const actionBody=await body(request),action=String(actionBody.action||"");
+  if(!["approve","reject","suspend","restore"].includes(action))return bad("審査操作が正しくありません",400);
+  const current=await first(stmt(env.DB_SOCIAL,"SELECT id,status,visibility FROM bots WHERE id=? AND status<>'deleted'",reviewMatch[1]));
+  if(!current)return bad("Botが見つかりません",404);
+  if(action==="restore"&&current.status!=="suspended")return bad("停止中のBotのみ再開できます",409);
+  const status=action==="approve"?"approved":action==="reject"?"rejected":action==="suspend"?"suspended":"approved";
+  const note=String(actionBody.note||"").trim().slice(0,500);
+  const ts=now();
+  await run(stmt(env.DB_SOCIAL,"UPDATE bots SET status=?,reviewed_by=?,reviewed_at=?,review_note=?,updated_at=? WHERE id=?",status,user.id,ts,note,ts,current.id));
+  return json({ok:true,id:current.id,status,reviewNote:note});
+ }
+ const communityBotsMatch=path.match(/^\/communities\/([^/]+)\/bots$/);
+ if(communityBotsMatch&&method==="GET"){
+  const communityId=communityBotsMatch[1];
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",communityId,user.id));
+  if(!member&&!isSuperAdmin(user))return bad("コミュニティに参加していません",403);
+  const rows=await all(stmt(env.DB_SOCIAL,"SELECT b.id,b.bot_user_id,b.handle,b.name,b.description,b.icon_url,b.banner_url,b.website_url,b.social_links_json,b.category,b.status,bi.permissions_json,bi.installed_at FROM bot_installations bi JOIN bots b ON b.id=bi.bot_id WHERE bi.community_id=? AND bi.status='active' ORDER BY bi.installed_at DESC",communityId));
+  return json({items:rows.map(row=>({...row,permissions:botPermissionSet(JSON.parse(row.permissions_json||"{}"))}))});
+ }
+ const uninstallMatch=path.match(/^\/communities\/([^/]+)\/bots\/([^/]+)$/);
+ if(uninstallMatch&&method==="DELETE"){
+  const [communityId,botId]=uninstallMatch.slice(1);
+  const community=await first(stmt(env.DB_COMMUNITY,"SELECT owner_id FROM communities WHERE id=?",communityId));
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT cr.permissions_json FROM community_members cm LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cm.community_id=? AND cm.user_id=?",communityId,user.id));
+  if(!community||(!member&&!isSuperAdmin(user)))return bad("権限がありません",403);
+  if(String(community.owner_id)!==String(user.id)&&!communityRoleAllows(member,"manageMembers"))return bad("Botの管理権限がありません",403);
+  await run(stmt(env.DB_SOCIAL,"UPDATE bot_installations SET status='removed',revoked_at=? WHERE bot_id=? AND community_id=? AND status='active'",now(),botId,communityId));
+  return json({ok:true});
+ }
+ const botIdMatch=path.match(/^\/bots\/([^/]+)(?:\/(.*))?$/);
+ if(!botIdMatch)return bad("Bot API route not found",404);
+ const botId=botIdMatch[1],subpath=botIdMatch[2]||"";
+ const bot=await first(stmt(env.DB_SOCIAL,"SELECT * FROM bots WHERE id=? AND status<>'deleted'",botId));
+ if(!bot)return bad("Botが見つかりません",404);
+ const isOwner=String(bot.owner_user_id)===String(user.id);
+ const publicInstallRequest=subpath==="installations"&&method==="POST"&&bot.visibility==="public"&&bot.status==="approved";
+ if(!isOwner&&!isSuperAdmin(user)&&!publicInstallRequest)return bad("このBotを管理する権限がありません",403);
+ if(!subpath&&method==="GET"){
+  return json({id:bot.id,botUserId:bot.bot_user_id,handle:bot.handle||"",name:bot.name,description:bot.description,iconUrl:bot.icon_url||"",bannerUrl:bot.banner_url||"",websiteUrl:bot.website_url||"",socialLinks:botSocialLinksFromRow(bot),category:bot.category,visibility:bot.visibility,status:bot.status,reviewNote:bot.review_note||"",createdAt:bot.created_at,updatedAt:bot.updated_at});
+ }
+ if(!subpath&&method==="PATCH"){
+  const b=await body(request),name=String(b.name===undefined?bot.name:b.name).trim().slice(0,32),description=String(b.description===undefined?bot.description:b.description).trim().slice(0,500);
+  if(name.length<2||!description)return bad("Bot名と説明を確認してください",400);
+  const iconUrl=b.iconUrl===undefined?bot.icon_url:cleanPublicUrl(b.iconUrl).slice(0,2048);
+  const bannerUrl=b.bannerUrl===undefined?bot.banner_url:cleanBotProfileUrl(b.bannerUrl);
+  const websiteUrl=b.websiteUrl===undefined?bot.website_url:cleanBotProfileUrl(b.websiteUrl);
+  const existingSocials=botSocialLinksFromRow(bot),socials=b.socials===undefined?existingSocials:cleanBotSocialLinks(b.socials);
+  const category=String(b.category===undefined?bot.category:b.category).slice(0,32);
+  const visibility=b.visibility===undefined?bot.visibility:String(b.visibility);
+  if(!["private","public"].includes(visibility))return bad("公開設定が正しくありません",400);
+  const visibilityChanged=visibility!==String(bot.visibility);
+  const status=visibilityChanged?"draft":String(bot.status);
+  const submittedAt=visibilityChanged?null:bot.submitted_at;
+  const reviewNote=visibilityChanged?"":String(bot.review_note||"");
+  await run(stmt(env.DB_SOCIAL,"UPDATE bots SET name=?,description=?,icon_url=?,banner_url=?,website_url=?,social_links_json=?,category=?,visibility=?,status=?,submitted_at=?,review_note=?,updated_at=? WHERE id=?",name,description,iconUrl,bannerUrl,websiteUrl,JSON.stringify(socials),category,visibility,status,submittedAt,reviewNote,now(),botId));
+  return json({ok:true,visibility,status});
+ }
+ if(subpath==="publish"&&method==="POST"){
+  if(bot.visibility==="public"&&bot.status==="pending")return bad("すでに公開審査中です",409);
+  const ts=now();
+  await run(stmt(env.DB_SOCIAL,"UPDATE bots SET visibility='public',status='pending',submitted_at=?,review_note='',updated_at=? WHERE id=?",ts,ts,botId));
+  return json({ok:true,status:"pending",visibility:"public"});
+ }
+ if(subpath==="tokens"&&method==="GET"){
+  const rows=await all(stmt(env.DB_SOCIAL,"SELECT id,token_prefix,created_at,last_used_at,revoked_at FROM bot_tokens WHERE bot_id=? ORDER BY created_at DESC LIMIT 50",botId));
+  return json({items:rows});
+ }
+ if(subpath==="tokens"&&method==="POST"){
+  const token=botRandomSecret("kurobot_"),tokenId=id(),ts=now();
+  await run(stmt(env.DB_SOCIAL,"INSERT INTO bot_tokens(id,bot_id,token_hash,token_prefix,created_at) VALUES(?,?,?,?,?)",tokenId,botId,await botSha256Hex(token),token.slice(0,18),ts));
+  return json({id:tokenId,token,tokenPrefix:token.slice(0,18),createdAt:ts},201);
+ }
+ const tokenRevokeMatch=subpath.match(/^tokens\/([^/]+)$/);
+ if(tokenRevokeMatch&&method==="DELETE"){
+  await run(stmt(env.DB_SOCIAL,"UPDATE bot_tokens SET revoked_at=? WHERE id=? AND bot_id=? AND revoked_at IS NULL",now(),tokenRevokeMatch[1],botId));
+  return json({ok:true});
+ }
+ if(subpath==="commands"&&method==="GET"){
+  const rows=await all(stmt(env.DB_SOCIAL,"SELECT name,description,options_json,enabled FROM bot_commands WHERE bot_id=? ORDER BY name",botId));
+  return json({items:rows.map(row=>{let options=[];try{options=JSON.parse(row.options_json||"[]")}catch{}return{name:row.name,description:row.description,options,enabled:!!row.enabled}})});
+ }
+ if(subpath==="commands"&&method==="PUT"){
+  const b=await body(request),commands=Array.isArray(b.commands)?b.commands:[];
+  if(commands.length>25)return bad("コマンドは25個まで登録できます",400);
+  const normalized=[],seen=new Set();
+  for(const item of commands){
+   const name=String(item?.name||"").trim().toLowerCase(),description=String(item?.description||"").trim().slice(0,100);
+   if(!/^[a-z0-9_-]{1,32}$/.test(name)||!description||seen.has(name))return bad("コマンド名または説明が正しくありません",400);
+   seen.add(name);
+   const options=Array.isArray(item.options)?item.options.slice(0,10).map(option=>({name:String(option?.name||"").trim().toLowerCase().slice(0,32),description:String(option?.description||"").trim().slice(0,100),type:["string","number","boolean"].includes(option?.type)?option.type:"string",required:option?.required===true})): [];
+   if(options.some(option=>!/^[a-z0-9_-]{1,32}$/.test(option.name)||!option.description))return bad("コマンド引数が正しくありません",400);
+   normalized.push({name,description,options});
+  }
+  const statements=[stmt(env.DB_SOCIAL,"DELETE FROM bot_commands WHERE bot_id=?",botId),...normalized.map(item=>stmt(env.DB_SOCIAL,"INSERT INTO bot_commands(bot_id,name,description,options_json,enabled,updated_at) VALUES(?,?,?,?,1,?)",botId,item.name,item.description,JSON.stringify(item.options),now()))];
+  await env.DB_SOCIAL.batch(statements);
+  return json({ok:true,commands:normalized});
+ }
+ if(subpath==="webhook"&&method==="GET"){
+  const hook=await first(stmt(env.DB_SOCIAL,"SELECT url,events_json,active,last_delivery_at,last_status_code,last_error FROM bot_webhooks WHERE bot_id=?",botId));
+  if(!hook)return json({configured:false});
+  let events=[];try{events=JSON.parse(hook.events_json||"[]")}catch{}
+  return json({configured:true,url:hook.url,events,active:!!hook.active,lastDeliveryAt:hook.last_delivery_at,lastStatusCode:hook.last_status_code,lastError:hook.last_error||""});
+ }
+ if(subpath==="webhook"&&method==="POST"){
+  const b=await body(request),target=botCleanWebhookUrl(b.url);
+  if(!target)return bad("Webhook URLには安全なHTTPS公開URLを指定してください",400);
+  const allowedEvents=["message.created","command.invoked"],events=[...new Set((Array.isArray(b.events)?b.events:[]).map(value=>String(value)).filter(value=>allowedEvents.includes(value)))];
+  if(!events.length)return bad("少なくとも1つの対応イベントを選択してください",400);
+  const secret=botRandomSecret(""),encrypted=await botEncryptSecret(env,secret),ts=now();
+  await run(stmt(env.DB_SOCIAL,"INSERT INTO bot_webhooks(bot_id,url,events_json,secret_ciphertext,secret_iv,active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?) ON CONFLICT(bot_id) DO UPDATE SET url=excluded.url,events_json=excluded.events_json,secret_ciphertext=excluded.secret_ciphertext,secret_iv=excluded.secret_iv,active=1,updated_at=excluded.updated_at,last_error='',last_status_code=NULL",botId,target,JSON.stringify(events),encrypted.ciphertext,encrypted.iv,ts,ts));
+  return json({ok:true,url:target,events,secret,warning:"署名シークレットは今回のみ表示されます。安全に保存してください。"},201);
+ }
+ if(subpath==="webhook"&&method==="DELETE"){
+  await run(stmt(env.DB_SOCIAL,"UPDATE bot_webhooks SET active=0,updated_at=? WHERE bot_id=?",now(),botId));
+  return json({ok:true});
+ }
+ 
+ if(subpath==="integration-options"&&method==="GET"){
+  if(!env.DB_COMMUNITY)return bad("コミュニティデータベースに接続できません",503);
+  const installations=await all(stmt(env.DB_SOCIAL,"SELECT community_id,permissions_json FROM bot_installations WHERE bot_id=? AND status='active' ORDER BY installed_at DESC LIMIT 500",botId));
+  const communityIds=[];
+  for(const row of installations){
+   let permissionData={};try{permissionData=JSON.parse(row.permissions_json||"{}")}catch{}
+   if(botPermissionSet(permissionData).sendMessages&&PROFILE_UUID.test(String(row.community_id||"")))communityIds.push(String(row.community_id));
+  }
+  const uniqueCommunityIds=[...new Set(communityIds)];
+  if(!uniqueCommunityIds.length)return json({items:[],reason:installations.length?"send_messages_permission_required":"bot_not_installed"});
+  const items=[];
+  // Active installation + sendMessages grant is the community-side consent.
+  // The Bot owner need not remain a member to configure their own Bot.
+  for(let offset=0;offset<uniqueCommunityIds.length;offset+=80){
+   const chunk=uniqueCommunityIds.slice(offset,offset+80),marks=chunk.map(()=>"?").join(",");
+   const rows=await all(stmt(env.DB_COMMUNITY,"SELECT c.id AS community_id,c.name AS community_name,ch.id AS channel_id,ch.name AS channel_name,ch.position FROM communities c JOIN community_channels ch ON ch.community_id=c.id WHERE c.id IN ("+marks+") ORDER BY c.name,ch.position,ch.created_at LIMIT 1000",...chunk));
+   items.push(...rows);
+  }
+  return json({items,reason:items.length?"":"no_channels"});
+ }
+if(subpath==="integrations"&&method==="GET"){
+  const rows=await all(stmt(env.DB_SOCIAL,"SELECT id,provider,name,repository_full_name,community_id,channel_id,events_json,active,created_at,last_event_at,last_error FROM bot_integrations WHERE bot_id=? ORDER BY created_at DESC LIMIT 100",botId));
+  const items=await Promise.all(rows.map(async row=>{
+   const community=env.DB_COMMUNITY?await first(stmt(env.DB_COMMUNITY,"SELECT c.name AS community_name,ch.name AS channel_name FROM communities c LEFT JOIN community_channels ch ON ch.id=? AND ch.community_id=c.id WHERE c.id=?",row.channel_id,row.community_id)):null;
+   let events=[];try{events=JSON.parse(row.events_json||"[]")}catch{}
+   return{...row,events,active:!!row.active,community_name:community?.community_name||"",channel_name:community?.channel_name||""};
+  }));
+  return json({items});
+ }
+ if(subpath==="integrations"&&method==="POST"){
+  if(!env.DB_COMMUNITY)return bad("コミュニティデータベースに接続できません",503);
+  const b=await body(request),repository=botGithubRepository(b.repository),communityId=String(b.communityId||""),channelId=String(b.channelId||"");
+  if(!repository)return bad("GitHubリポジトリは owner/repository 形式で入力してください",400);
+  if(!PROFILE_UUID.test(communityId)||!PROFILE_UUID.test(channelId))return bad("通知先コミュニティまたはチャンネルが正しくありません",400);
+  const events=[...new Set((Array.isArray(b.events)?b.events:[]).map(value=>String(value)).filter(value=>BOT_GITHUB_EVENTS.has(value)))];
+  if(!events.length)return bad("少なくとも1つのGitHubイベントを選択してください",400);
+  // Ownership of this Bot is checked above. The active installation and
+  // sendMessages grant are the community-side authorization.
+  const channel=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_channels WHERE id=? AND community_id=?",channelId,communityId));
+  if(!channel)return bad("通知先チャンネルが見つかりません",404);
+  const installation=await first(stmt(env.DB_SOCIAL,"SELECT permissions_json FROM bot_installations WHERE bot_id=? AND community_id=? AND status='active'",botId,communityId));
+  if(!installation||!botPermissionSet(JSON.parse(installation.permissions_json||"{}")).sendMessages)return bad("このコミュニティにBotを追加し、メッセージ送信権限を許可してください",403);
+  const integrationId=id(),secret=botRandomSecret("kurogh_"),encrypted=await botEncryptSecret(env,secret),ts=now();
+  try{
+   await run(stmt(env.DB_SOCIAL,"INSERT INTO bot_integrations(id,bot_id,provider,name,repository_full_name,community_id,channel_id,events_json,secret_ciphertext,secret_iv,active,created_at,updated_at) VALUES(?,?,'github',?,?,?,?,?,?,?,1,?,?)",integrationId,botId,repository,repository,communityId,channelId,JSON.stringify(events),encrypted.ciphertext,encrypted.iv,ts,ts));
+  }catch(error){
+   if(/UNIQUE|constraint/i.test(String(error?.message||error)))return bad("このBotには同じGitHubリポジトリがすでに登録されています",409);
+   throw error;
+  }
+  const webhookUrl=new URL("/api/bot/integrations/github/"+integrationId+"/webhook",url.origin).href;
+  return json({ok:true,id:integrationId,repository,events,webhookUrl,secret,warning:"Webhookシークレットは今回のみ表示されます。GitHubリポジトリのWebhook設定へ安全に保存してください。"},201);
+ }
+ const githubIntegrationMatch=subpath.match(/^integrations\/([^/]+)(?:\/(rotate-secret))?$/);
+ if(githubIntegrationMatch&&githubIntegrationMatch[2]==="rotate-secret"&&method==="POST"){
+  const integration=await first(stmt(env.DB_SOCIAL,"SELECT id,repository_full_name FROM bot_integrations WHERE id=? AND bot_id=? AND provider='github'",githubIntegrationMatch[1],botId));
+  if(!integration)return bad("GitHub連携が見つかりません",404);
+  const secret=botRandomSecret("kurogh_"),encrypted=await botEncryptSecret(env,secret);
+  await run(stmt(env.DB_SOCIAL,"UPDATE bot_integrations SET secret_ciphertext=?,secret_iv=?,updated_at=?,active=1,last_error='' WHERE id=?",encrypted.ciphertext,encrypted.iv,now(),integration.id));
+  const webhookUrl=new URL("/api/bot/integrations/github/"+integration.id+"/webhook",url.origin).href;
+  return json({ok:true,id:integration.id,repository:integration.repository_full_name,webhookUrl,secret,warning:"GitHub側のWebhook secretも新しい値へ変更してください。"},200);
+ }
+ if(githubIntegrationMatch&&method==="DELETE"){
+  await run(stmt(env.DB_SOCIAL,"UPDATE bot_integrations SET active=0,updated_at=? WHERE id=? AND bot_id=? AND provider='github'",now(),githubIntegrationMatch[1],botId));
+  return json({ok:true});
+ }
+
+ const installMatch=subpath==="installations";
+ if(installMatch&&method==="POST"){
+  const b=await body(request),communityId=String(b.communityId||"");
+  if(!PROFILE_UUID.test(communityId))return bad("コミュニティIDが正しくありません",400);
+  if(bot.visibility==="public"&&bot.status!=="approved")return bad("公開審査が完了していないBotは追加できません",409);
+  if(bot.visibility==="private"&&!isOwner)return bad("非公開Botは作成者のみ追加できます",403);
+  const community=await first(stmt(env.DB_COMMUNITY,"SELECT owner_id FROM communities WHERE id=?",communityId));
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT cr.permissions_json FROM community_members cm LEFT JOIN community_roles cr ON cr.id=cm.role_id WHERE cm.community_id=? AND cm.user_id=?",communityId,user.id));
+  if(!community||(!member&&!isSuperAdmin(user)))return bad("コミュニティに参加していません",403);
+  if(String(community.owner_id)!==String(user.id)&&!communityRoleAllows(member,"manageMembers"))return bad("Botを追加する管理権限がありません",403);
+  const permissions=botPermissionSet(b.permissions),ts=now(),installationId=id();
+  await run(stmt(env.DB_SOCIAL,"INSERT INTO bot_installations(id,bot_id,community_id,installed_by,permissions_json,status,installed_at) VALUES(?,?,?,?,?,'active',?) ON CONFLICT(bot_id,community_id) DO UPDATE SET installed_by=excluded.installed_by,permissions_json=excluded.permissions_json,status='active',installed_at=excluded.installed_at,revoked_at=NULL",installationId,botId,communityId,user.id,JSON.stringify(permissions),ts));
+  return json({ok:true,id:installationId,botId,communityId,permissions},201);
+ }
+ if(subpath==="installations"&&method==="GET"){
+  const rows=await all(stmt(env.DB_SOCIAL,"SELECT community_id,permissions_json,status,installed_at FROM bot_installations WHERE bot_id=? ORDER BY installed_at DESC",botId));
+  const communityIds=[...new Set(rows.map(row=>String(row.community_id||"")).filter(value=>PROFILE_UUID.test(value)))];
+  const marks=communityIds.map(()=>"?").join(",");
+  const communityRows=communityIds.length&&env.DB_COMMUNITY
+   ?await all(stmt(env.DB_COMMUNITY,"SELECT id,name FROM communities WHERE id IN ("+marks+")",...communityIds))
+   :[];
+  const names=new Map(communityRows.map(row=>[String(row.id),String(row.name||"コミュニティ")]));
+  return json({items:rows.map(row=>({...row,community_name:names.get(String(row.community_id))||"コミュニティ",permissions:botPermissionSet(JSON.parse(row.permissions_json||"{}"))}))});
+ }
+ return bad("Bot route not found",404);
+}
+async function routeUserBotFeature(request,env,user,ctx,path,method,url){
+ if(path==="/bots"||path.startsWith("/bots/")||/^\/communities\/[^/]+\/bots(?:\/|$)/.test(path)){
+  return handleUserBotRoute(request,env,user,ctx,path,method,url);
+ }
+ return null;
+}
+async function dispatchBotCommunityMessage(env,ctx,communityId,channelId,message){
+ const messageData={id:message.id,authorId:message.uid,authorName:message.name,text:String(message.text||"").slice(0,1000),createdAt:message.ts};
+ const tasks=[dispatchCommunityBotEvent(env,communityId,{id:id(),type:"message.created",createdAt:now(),data:{communityId,channelId,message:messageData}})];
+ const command=String(message.text||"").trim().match(/^\/([a-z0-9_-]{1,32})(?:\s+([\s\S]*))?$/i);
+ if(command&&env.DB_SOCIAL){
+  const name=String(command[1]).toLowerCase(),rows=await all(stmt(env.DB_SOCIAL,
+   "SELECT b.id AS bot_id,bi.permissions_json FROM bot_commands c JOIN bots b ON b.id=c.bot_id JOIN bot_installations bi ON bi.bot_id=b.id WHERE c.name=? AND c.enabled=1 AND b.status IN ('approved','draft') AND bi.community_id=? AND bi.status='active' LIMIT 20",
+   name,communityId
+  ));
+  for(const row of rows){
+   let permissions={};try{permissions=botPermissionSet(JSON.parse(row.permissions_json||"{}"))}catch{}
+   if(!permissions.useCommands)continue;
+   tasks.push(botWebhookDeliver(env,row.bot_id,{id:id(),type:"command.invoked",createdAt:now(),data:{communityId,channelId,command:{name,arguments:String(command[2]||"").slice(0,1000)},message:messageData}}));
+  }
+ }
+ const task=Promise.allSettled(tasks);
+ if(ctx&&typeof ctx.waitUntil==="function")ctx.waitUntil(task);
+ else await task;
+}
+
 async function route(request,env,u,ctx){
  const url=new URL(request.url),p=url.pathname.replace(/^\/api/,"").replace(/\/$/,"")||"/",m=request.method;
  if(p==="/calls/token"&&m==="POST")return handleAgoraCallRoute(request,env,u,"token");
  if(p==="/calls/signal"&&m==="POST")return handleAgoraCallRoute(request,env,u,"signal",ctx);
  if(p==="/health")return json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"});
+ const botFeatureResponse=await routeUserBotFeature(request,env,u,ctx,p,m,url);
+ if(botFeatureResponse)return botFeatureResponse;
  if(p==="/push/subscriptions"&&(m==="POST"||m==="DELETE"))return await handlePushSubscriptionRoute(request,env,u,p,m);
  if(p==="/push/test"&&m==="POST")return await handlePushSubscriptionRoute(request,env,u,p,m);
  if(p==="/push/events"&&m==="POST")return await handlePushEventRoute(request,env,u);
@@ -2452,8 +3138,8 @@ async function route(request,env,u,ctx){
      conversationId=String(existing?.id||"");
     }
     if(!conversationId){
-     conversationId=id();
-     await run(stmt(env.DB_DM,"INSERT INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",conversationId,"direct",null,u.id,now(),now(),"{}"));
+     const ensured=await ensureDirectConversation(env,u.id,target,now());
+     conversationId=ensured.id;
     }
 
     stage="participants";
@@ -2593,17 +3279,15 @@ async function route(request,env,u,ctx){
  }
  if(p==="/conversations"&&m==="POST"){
   const b=await body(request),other=await resolveUserId(env,b.userId||b.handle||"",u._accessToken);
-  if(!other)return bad("相手ユーザーが見つかりません");
-  if(other===u.id)return bad("自分自身とのDMは作成できません");
+  if(!other)return bad("相手ユーザーが見つかりません",404);
+  if(other===u.id)return bad("自分自身とのDMは作成できません",400);
+  if(!env.DB_SOCIAL)return bad("ブロック情報データベースに接続できません",503);
+  if(await blocked(env,u.id,other))return bad("ブロック関係があるためDMを開始できません",403);
   const otherProfileRow=await getSupabaseProfile(env,u._accessToken,other);
   if(!otherProfileRow)return bad("相手ユーザーのプロフィールが見つかりません",404);
-  const otherProfile=profileFromRow(otherProfileRow);
-  const existing=await first(stmt(env.DB_DM,"SELECT c.id FROM direct_conversations c JOIN direct_participants me ON me.conversation_id=c.id JOIN direct_participants peer ON peer.conversation_id=c.id WHERE me.user_id=? AND peer.user_id=? AND c.kind='direct' ORDER BY c.updated_at DESC,c.created_at DESC LIMIT 1",u.id,other));
-  if(existing)return json({id:existing.id,name:otherProfile.name,handle:otherProfile.handle,avatar:otherProfile.avatar,group:false,existing:true},200);
-  const cid=id(),ts=now();
-  await run(stmt(env.DB_DM,"INSERT INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",cid,"direct",null,u.id,ts,ts,"{}"));
-  await run(stmt(env.DB_DM,"INSERT INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?),(?,?,?)",cid,u.id,ts,cid,other,ts));
-  return json({id:cid,name:otherProfile.name,handle:otherProfile.handle,avatar:otherProfile.avatar,group:false},201);
+  const otherProfile=profileFromRow(otherProfileRow),ts=now();
+  const conversation=await ensureDirectConversation(env,u.id,other,ts);
+  return json({id:conversation.id,name:otherProfile.name,handle:otherProfile.handle,avatar:otherProfile.avatar,group:false,...(conversation.created?{}:{existing:true})},conversation.created?201:200);
  }
   x=p.match(/^\/conversations\/([^/]+)\/search$/);
   if(x&&m==="GET"){
@@ -2767,20 +3451,26 @@ async function route(request,env,u,ctx){
   if(!messageText&&!media.length&&!sticker&&!profileShare)return bad("文章、メディア、スタンプ、またはプロフィールを追加してください",400);
   const direct=await first(stmt(env.DB_DM,"SELECT 1 FROM direct_participants WHERE conversation_id=? AND user_id=?",x[1],u.id));
   if(direct){
+   if(!env.DB_SOCIAL)return bad("ブロック情報データベースに接続できません",503);
+   
+   const recipients=await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",x[1],u.id));
+   for(const recipient of recipients){
+    if(await blocked(env,u.id,String(recipient.user_id||"")))return bad("ブロック関係があるためメッセージを送信できません",403);
+   }
    const existing=await first(stmt(env.DB_DM,"SELECT id,sender_id,body,media_json,payload,created_at FROM direct_messages WHERE id=? AND conversation_id=?",mid,x[1]));
    if(existing){
     if(String(existing.sender_id)!==String(u.id))return bad("メッセージIDが既に使用されています",409);
     let prior={},priorMedia=[];
     try{prior=JSON.parse(existing.payload||"{}")}catch{}
     try{priorMedia=JSON.parse(existing.media_json||"[]")}catch{}
-    const recipients=await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",x[1],u.id));
+    
     const message={id:existing.id,text:existing.body||"",img:mediaUrl(priorMedia[0])||"",media:priorMedia,ts:existing.created_at,...realtimeSenderFields(u),replyTo:prior.replyTo||null,storyReply:prior.storyReply||null,forwardedFrom:prior.forwardedFrom||null,sticker:normalizeStoredSticker(prior.sticker),profileShare:prior.profileShare||null};
     await broadcastToRecipients(env,recipients.map(row=>String(row.user_id)),{type:"message",eventId:"chat:"+x[1]+":"+mid+":message",conversationId:x[1],group:false,message});
     return json({id:existing.id,mine:true,name:u.name,text:existing.body||"",img:mediaUrl(priorMedia[0])||"",media:priorMedia,ts:existing.created_at,replyTo:prior.replyTo||null,storyReply:prior.storyReply||null,forwardedFrom:prior.forwardedFrom||null,sticker:normalizeStoredSticker(prior.sticker),profileShare:prior.profileShare||null});
    }
    await run(stmt(env.DB_DM,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",mid,x[1],u.id,messageText,JSON.stringify(media),b.replyTo?.id||null,JSON.stringify({replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}),ts));
    await run(stmt(env.DB_DM,"UPDATE direct_conversations SET updated_at=? WHERE id=?",ts,x[1]));
-   const recipients=await all(stmt(env.DB_DM,"SELECT user_id FROM direct_participants WHERE conversation_id=? AND user_id<>?",x[1],u.id));
+   
    const messageEvent={type:"message",eventId:"chat:"+x[1]+":"+mid+":message",conversationId:x[1],group:false,message:{id:mid,text:messageText,img:mediaUrl(media[0])||"",media,ts,...realtimeSenderFields(u),replyTo:b.replyTo||null,storyReply:b.storyReply||null,forwardedFrom:b.forwardedFrom||null,sticker:sticker,profileShare}};
    const delivery=await broadcastToRecipients(env,recipients.map(row=>String(row.user_id)),messageEvent);
    if(delivery.failedRecipients)console.error("[kuro-sns-worker] DM message realtime delivery failed",{conversationId:x[1],messageId:mid,...delivery});
@@ -3125,7 +3815,7 @@ async function route(request,env,u,ctx){
   catch(error){console.error("[community-invite] following list lookup failed",{communityId,error:String(error&&error.message||error)});return bad("フォロー一覧を確認できません。時間をおいて再試行してください",503)}
   const invited=[],alreadyMember=[],alreadyInvited=[],notFollowing=[];
   for(const target of targets){
-   let inviteId="",conversationId="",messageId="",createdConversation=false,committed=false;
+   let inviteId="",conversationId="",messageId="",committed=false;
    try{
     if(!followingIds.has(target)){notFollowing.push(target);continue}
     if(env.DB_SOCIAL&&(await blocked(env,u.id,target)||await blocked(env,target,u.id))){failed.push({userId:target,reason:"ブロック関係があるため招待できません"});continue}
@@ -3133,13 +3823,8 @@ async function route(request,env,u,ctx){
     inviteId=id();
     const ts=now(),inserted=await first(stmt(env.DB_COMMUNITY,"INSERT INTO community_member_invites(id,community_id,inviter_id,invitee_id,status,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(community_id,invitee_id) WHERE status='pending' DO NOTHING RETURNING id",inviteId,communityId,u.id,target,"pending",ts));
     if(!inserted){alreadyInvited.push(target);continue}
-    const conversation=await first(stmt(env.DB_DM,"SELECT c.id FROM direct_conversations c JOIN direct_participants me ON me.conversation_id=c.id JOIN direct_participants peer ON peer.conversation_id=c.id WHERE me.user_id=? AND peer.user_id=? AND c.kind='direct' ORDER BY c.updated_at DESC,c.created_at DESC LIMIT 1",u.id,target));
-    conversationId=conversation?.id||"";
-    if(!conversationId){
-     conversationId=id();createdConversation=true;
-     await run(stmt(env.DB_DM,"INSERT INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,?,?,?,?,?,?)",conversationId,"direct",null,u.id,ts,ts,"{}"));
-     await run(stmt(env.DB_DM,"INSERT INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?),(?,?,?)",conversationId,u.id,ts,conversationId,target,ts));
-    }
+    const directConversation=await ensureDirectConversation(env,u.id,target,ts);
+    conversationId=directConversation.id;
     messageId=id();
     const communityInvite={id:inviteId,communityId,communityName:String(community.name||"コミュニティ"),inviterId:u.id,inviterName:u.name,inviterHandle:u.handle,inviterAvatar:u.avatar||"",message:note,status:"pending",createdAt:ts};
     await run(stmt(env.DB_DM,"INSERT INTO direct_messages(id,conversation_id,sender_id,body,media_json,reply_to,payload,created_at) VALUES(?,?,?,?,?,?,?,?)",messageId,conversationId,u.id,note,"[]",null,JSON.stringify({communityInvite}),ts));
@@ -3154,7 +3839,7 @@ async function route(request,env,u,ctx){
     console.error("[community-invite] recipient delivery failed",{communityId,target,error:String(error&&error.message||error)});
     if(!committed){
      if(messageId)try{await run(stmt(env.DB_DM,"DELETE FROM direct_messages WHERE id=? AND conversation_id=?",messageId,conversationId))}catch(cleanupError){console.warn("[community-invite] message cleanup failed",String(cleanupError&&cleanupError.message||cleanupError))}
-     if(createdConversation&&conversationId)try{await run(stmt(env.DB_DM,"DELETE FROM direct_participants WHERE conversation_id=?",conversationId));await run(stmt(env.DB_DM,"DELETE FROM direct_conversations WHERE id=?",conversationId))}catch(cleanupError){console.warn("[community-invite] conversation cleanup failed",String(cleanupError&&cleanupError.message||cleanupError))}
+     // Keep the pair reservation and empty conversation: a concurrent request may already have received this ID.
      if(inviteId)try{await run(stmt(env.DB_COMMUNITY,"DELETE FROM community_member_invites WHERE id=? AND status='pending'",inviteId))}catch(cleanupError){console.warn("[community-invite] invite cleanup failed",String(cleanupError&&cleanupError.message||cleanupError))}
     }
     failed.push({userId:target,reason:String(error&&error.message||"送信に失敗しました").slice(0,160)});
@@ -3363,6 +4048,7 @@ async function route(request,env,u,ctx){
   if(!viewer&&!isSuperAdmin(u))return bad("コミュニティに参加していません",403);
   const rows=await all(stmt(env.DB_COMMUNITY,"SELECT m.user_id,m.role_id AS role_id,r.name AS role FROM community_members m LEFT JOIN community_roles r ON r.id=m.role_id WHERE m.community_id=?",x[1]));
   const profiles=await getSupabaseProfiles(env,u._accessToken,rows.map(row=>row.user_id));
+  const botRows=env.DB_SOCIAL?await all(stmt(env.DB_SOCIAL,"SELECT b.id,b.bot_user_id,b.handle,b.name,b.description,b.icon_url,b.status FROM bot_installations bi JOIN bots b ON b.id=bi.bot_id WHERE bi.community_id=? AND bi.status='active' AND b.status IN ('draft','approved') ORDER BY bi.installed_at DESC",x[1])):[];
   const onlineIds=new Set([String(u.id)]);
   if(env.REALTIME){
    try{
@@ -3374,7 +4060,9 @@ async function route(request,env,u,ctx){
     }
    }catch(error){console.warn("[community-presence] snapshot unavailable",{communityId:x[1],error:String(error?.message||error)});}
   }
-  return json(rows.map(row=>{const person=profiles.get(String(row.user_id));const data=person?profileFromRow(person):null;return{id:row.user_id,name:data?.name||(row.user_id===u.id?u.name:"ユーザー"),handle:data?.handle||"",avatar:data?.avatar||"",bio:data?.bio||"",role:row.role||"member",roleId:row.role_id||null,online:onlineIds.has(String(row.user_id))};}));
+  const humanMembers=rows.map(row=>{const person=profiles.get(String(row.user_id));const data=person?profileFromRow(person):null;return{id:row.user_id,name:data?.name||(row.user_id===u.id?u.name:"ユーザー"),handle:data?.handle||"",avatar:data?.avatar||"",bio:data?.bio||"",role:row.role||"member",roleId:row.role_id||null,online:onlineIds.has(String(row.user_id)),isBot:false};});
+  const installedBots=botRows.map(row=>({id:String(row.bot_user_id),botId:String(row.id),name:String(row.name||"Bot"),handle:String(row.handle||""),avatar:String(row.icon_url||""),bio:String(row.description||""),role:"bot",roleId:null,online:false,isBot:true,status:String(row.status||"")}));
+  return json([...humanMembers,...installedBots]);
  }
   x=p.match(/^\/communities\/([^/]+)\/messages$/);
  if(x&&m==="GET"){
@@ -3400,6 +4088,14 @@ async function route(request,env,u,ctx){
   await run(stmt(env.DB_COMMUNITY,"INSERT OR IGNORE INTO community_message_reads(message_id,user_id,read_at) SELECT id,?,? FROM community_messages WHERE channel_id=? AND author_id<>? AND deleted_at IS NULL AND created_at<=?",u.id,ts,x[1],u.id,ts));
   await run(stmt(env.DB_COMMUNITY,"INSERT INTO community_channel_settings(channel_id,user_id,muted,last_read_at,updated_at) VALUES(?,?,0,?,?) ON CONFLICT(channel_id,user_id) DO UPDATE SET last_read_at=excluded.last_read_at,updated_at=excluded.updated_at",x[1],u.id,ts,ts));
   return json({ok:true,lastReadAt:ts});
+ }
+ x=p.match(/^\/channels\/([^/]+)\/notifications\/read$/);
+ if(x&&m==="POST"){
+  const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_channels c JOIN community_members m ON m.community_id=c.community_id WHERE c.id=? AND m.user_id=?",x[1],u.id));
+  if(!member&&!isSuperAdmin(u))return bad("チャンネルに参加していません",403);
+  if(!env.DB_SOCIAL)return bad("通知データベースに接続できません",503);
+  const updatedNotifications=await all(stmt(env.DB_SOCIAL,"UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL AND json_valid(payload)=1 AND json_extract(payload,'$.channelId')=? RETURNING id",now(),u.id,x[1]));
+  return json({ok:true,updated:updatedNotifications.length});
  }
  x=p.match(/^\/channels\/([^/]+)\/pins$/);
  if(x&&m==="GET"){
@@ -3462,7 +4158,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    messageIds.length&&env.DB_LIKES?all(stmt(env.DB_LIKES,"SELECT message_id,user_id,reaction FROM community_message_reactions WHERE message_id IN ("+marks+")",...messageIds)):[]
   ]);
   const memberCount=Number(memberCountRow?.count||0),readCounts=new Map(readCountRows.map(row=>[String(row.message_id),Number(row.count||0)]));
-  const profiles=await getSupabaseProfiles(env,u._accessToken,authorIds);
+  const [profiles,botProfiles]=await Promise.all([getSupabaseProfiles(env,u._accessToken,authorIds),getBotProfilesByUserIds(env,authorIds)]);
   const reactions=new Map();
   for(const reaction of reactionRows){const key=String(reaction.message_id),emoji=String(reaction.reaction||"❤️");if(!reactions.has(key))reactions.set(key,{});if(!Array.isArray(reactions.get(key)[emoji]))reactions.get(key)[emoji]=[];reactions.get(key)[emoji].push(String(reaction.user_id));}
   const items=page.map(row=>{
@@ -3470,7 +4166,8 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    try{extras=JSON.parse(row.payload||"{}")}catch{}try{media=JSON.parse(row.media_json||"[]")}catch{}
    if(extras.sticker)extras.sticker=normalizeStoredSticker(extras.sticker);
    const mine=String(row.author_id)===String(u.id),readCount=mine?Number(readCounts.get(String(row.id))||0):0;
-   return{...extras,id:row.id,uid:row.author_id,name:person?.name||(mine?u.name:"ユーザー"),handle:person?.handle||"",avatar:person?.avatar||"",bio:person?.bio||"",text:row.body,img:media[0]?.url||media[0]||"",media,ts:row.created_at,mine,edited:!!row.edited_at,replyTo:extras.replyTo||row.reply_to||null,pinned:!!row.pinned,reactions:reactions.get(String(row.id))||{},readBy:[],readCount,readTotal:mine?Math.max(0,memberCount-1):0};
+   const bot=botProfiles.get(String(row.author_id));
+   return{...extras,id:row.id,uid:row.author_id,name:bot?.name||extras.bot?.name||person?.name||(mine?u.name:"ユーザー"),handle:bot?.handle||extras.bot?.handle||person?.handle||"",avatar:bot?.avatar||extras.bot?.icon||person?.avatar||"",bio:bot?.bio||extras.bot?.description||person?.bio||"",banner:bot?.banner||"",link:bot?.link||"",socials:bot?.socials||{},text:row.body,img:media[0]?.url||media[0]||"",media,ts:row.created_at,mine,isBot:!!bot||!!extras.bot,botId:bot?.botId||extras.bot?.id||"",edited:!!row.edited_at,replyTo:extras.replyTo||row.reply_to||null,pinned:!!row.pinned,reactions:reactions.get(String(row.id))||{},readBy:[],readCount,readTotal:mine?Math.max(0,memberCount-1):0};
   });
   // 投票・イベントIDをページ単位で集約し、N+1クエリを固定数のバッチ取得へ置き換える。
   const pollIds=[...new Set(items.map(item=>String(item.pollId||"").trim()).filter(Boolean))];
@@ -3567,6 +4264,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    if(parent&&notificationRecipientIds.includes(String(parent.author_id)))await notify(env,parent.author_id,u.id,"reply",u.name+"さんがあなたのメッセージに返信しました",{communityId:member.community_id,channelId,messageId:mid,replyTo:replyId,snippet:messageText.slice(0,180)},ctx,u);
   }
   await notifyMentions(env,u,messageText,{communityId:member.community_id,channelId,messageId:mid},[],notificationRecipientIds,ctx);
+  await dispatchBotCommunityMessage(env,ctx,member.community_id,channelId,{id:mid,uid:u.id,name:u.name,text:messageText,ts});
   return json({id:mid,uid:u.id,name:u.name,handle:u.handle,text:messageText,img:media[0]?.url||media[0]||"",media,ts,mine:true,replyTo:replyInfo,forwardedFrom:payload.forwardedFrom,sticker:payload.sticker},201);
  }
  x=p.match(/^\/channels\/([^/]+)$/);
@@ -3808,8 +4506,36 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
   const updated=Number(result?.meta?.changes||0);
   return json({ok:true,updated});
  }
+ x=p.match(/^\/users\/([^/]+)\/block$/);
+ if(x&&(m==="PUT"||m==="DELETE")){
+  const target=await resolveUserId(env,x[1],u._accessToken);
+  if(!target)return bad("ユーザーが見つかりません",404);
+  if(target===u.id)return bad("自分自身はブロックできません",400);
+  if(!env.DB_SOCIAL)return bad("ブロック情報データベースに接続できません",503);
+  if(m==="PUT"){
+   await run(stmt(env.DB_SOCIAL,"INSERT INTO blocks(blocker_id,blocked_id,created_at) VALUES(?,?,?) ON CONFLICT(blocker_id,blocked_id) DO NOTHING",u.id,target,now()));
+   try{
+    const followsQuery=new URLSearchParams({follower_id:"eq."+u.id,following_id:"eq."+target});
+    await supabaseRest(env,u._accessToken,"follows?"+followsQuery.toString(),{method:"DELETE",prefer:"return=minimal"});
+   }catch(error){console.warn("[kuro-sns-worker] blocked user follow cleanup failed",{userId:u.id,targetId:target,error:String(error?.message||error).slice(0,160)})}
+   return json({ok:true,blocked:true});
+  }
+  const removed=await run(stmt(env.DB_SOCIAL,"DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?",u.id,target));
+  return json({ok:true,blocked:false,updated:Number(removed?.meta?.changes||0)});
+ }
  x=p.match(/^\/users\/([^/]+)$/);
  if(x&&m==="GET"){
+  const requestedHandle=String(x[1]||"").trim().toLowerCase();
+  if(env.DB_SOCIAL&&/^[a-z0-9_]{3,32}$/.test(requestedHandle)){
+   const botRow=await first(stmt(env.DB_SOCIAL,
+    "SELECT b.id,b.bot_user_id,b.owner_user_id,b.handle,b.name,b.description,b.icon_url,b.banner_url,b.website_url,b.social_links_json,b.status,b.visibility FROM bots b WHERE lower(b.handle)=? AND b.status<>'deleted' AND ((b.visibility='public' AND b.status='approved') OR b.owner_user_id=? OR EXISTS (SELECT 1 FROM bot_installations bi JOIN community_members cm ON cm.community_id=bi.community_id WHERE bi.bot_id=b.id AND bi.status='active' AND cm.user_id=?)) LIMIT 1",
+    requestedHandle,u.id,u.id
+   ));
+   if(botRow){
+    const postCount=env.DB_POSTS?await first(stmt(env.DB_POSTS,"SELECT COUNT(*) AS posts FROM posts WHERE author_id=? AND parent_id IS NULL",botRow.bot_user_id)):null;
+    return json({...botProfileFromRow(botRow),posts:Number(postCount?.posts||0),followers:0,following:0,isMe:String(botRow.owner_user_id)===String(u.id),isFollowing:false});
+   }
+  }
   const target=await resolveUserId(env,x[1],u._accessToken);
   if(!target)return bad("ユーザーが見つかりません",404);
   if(await blocked(env,u.id,target))return bad("ブロック中のユーザーです",403);
@@ -3899,8 +4625,10 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
     const params=new URLSearchParams({select:PROFILE_COLUMNS,order:"updated_at.desc",limit:"50"});
     if(safeQuery)params.set("or","(username.ilike.*"+safeQuery+"*,display_name.ilike.*"+safeQuery+"*)");
     const rows=await supabaseRest(env,u._accessToken,"profiles?"+params.toString()),items=[];
+    const botRows=env.DB_SOCIAL?await all(stmt(env.DB_SOCIAL,"SELECT id,bot_user_id,handle,name,description,icon_url,banner_url,website_url,social_links_json,status FROM bots WHERE visibility='public' AND status='approved' AND (handle LIKE ? OR name LIKE ? OR description LIKE ?) ORDER BY updated_at DESC LIMIT 20","%"+safeQuery+"%","%"+safeQuery+"%","%"+safeQuery+"%")):[];
+    for(const botRow of botRows)items.push({...botProfileFromRow(botRow),kind:"bot",isFollowing:false,followers:0,following:0,posts:0});
     for(const row of Array.isArray(rows)?rows:[]){if(String(row.id)===String(u.id)||await blocked(env,u.id,String(row.id)))continue;items.push({...profileFromRow(row),kind:"user"});if(items.length>=40)break}
-    return json({items,next:null});
+    return json({items:items.slice(0,40),next:null});
    }
    if(type==="communities"){
     const rows=await all(stmt(env.DB_COMMUNITY,"SELECT c.id,c.name,c.description,c.settings_json,COUNT(cm2.user_id) AS member_count,EXISTS(SELECT 1 FROM community_members mine WHERE mine.community_id=c.id AND mine.user_id=?) AS is_member FROM communities c LEFT JOIN community_members cm2 ON cm2.community_id=c.id WHERE c.name LIKE ? OR c.description LIKE ? GROUP BY c.id ORDER BY c.updated_at DESC LIMIT 60",u.id,pattern,pattern));
@@ -4372,22 +5100,8 @@ async function handleMarketNewsDelivery(payload,env){
    if(await blocked(env,authorId,followerId)||await blocked(env,followerId,authorId))continue;
    if(realtimePost)await broadcast(env,followerId,realtimePost);
    if(!chatEnabled)continue;
-   const conversation=await first(stmt(env.DB_DM,
-    "SELECT c.id FROM direct_conversations c JOIN direct_participants author ON author.conversation_id=c.id JOIN direct_participants follower ON follower.conversation_id=c.id WHERE author.user_id=? AND follower.user_id=? AND c.kind='direct' ORDER BY c.updated_at DESC,c.created_at DESC LIMIT 1",
-    authorId,followerId
-   ));
-   let conversationId=String(conversation?.id||"");
-   if(!conversationId){
-    conversationId=id();
-    await run(stmt(env.DB_DM,
-     "INSERT INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload) VALUES(?,'direct',NULL,?,?,?,'{}')",
-     conversationId,authorId,createdAt,createdAt
-    ));
-    await run(stmt(env.DB_DM,
-     "INSERT INTO direct_participants(conversation_id,user_id,joined_at) VALUES(?,?,?),(?,?,?)",
-     conversationId,authorId,createdAt,conversationId,followerId,createdAt
-    ));
-   }
+   const directConversation=await ensureDirectConversation(env,authorId,followerId,createdAt);
+   const conversationId=directConversation.id;
    const existingMessage=await first(stmt(env.DB_DM,
     "SELECT id FROM direct_messages WHERE conversation_id=? AND sender_id=? AND json_valid(payload)=1 AND json_extract(payload,'$.marketNews.articleId')=? LIMIT 1",
     conversationId,authorId,articleId
@@ -4482,6 +5196,12 @@ export default {async fetch(request,env,ctx){
  const url=new URL(request.url);
  try{
   if(request.method==="OPTIONS")return corsPreflight(request,env);
+  const githubBotWebhook=url.pathname.match(/^\/api\/bot\/integrations\/github\/([^/]+)\/webhook$/);
+   if(githubBotWebhook)return cors(await handleGithubBotIntegrationWebhook(request,env,githubBotWebhook[1]),request,env);
+   if(url.pathname.startsWith("/api/bot/v1/")){
+   const bot=await authenticateBotRequest(request,env);
+   return cors(await handleExternalBotApi(request,env,bot,ctx),request,env);
+  }
   if(url.pathname==="/api/supabase-proxy"||url.pathname.startsWith("/api/supabase-proxy/"))return cors(await handleSupabaseProxy(request,env),request,env);
   if(url.pathname==="/api/auth-gate")return cors(await handleAuthGate(request,env),request,env);
   if(url.pathname==="/api/health")return cors(json({app:"kuro-sns",status:"ok",backend:"cloudflare-d1",auth:"supabase"}),request,env);
@@ -4558,8 +5278,11 @@ export default {async fetch(request,env,ctx){
    await run(stmt(env.DB_SOCIAL,"DELETE FROM notifications WHERE created_at<?",notificationCutoff));
   }
   const cleaned=await cleanupRetentionData(env,currentTime);
-  if(Object.values(cleaned).some(value=>value>0))console.info("[kuro-sns-retention] cleanup completed",cleaned);
-   const media=await deleteExpiredCloudinaryMedia(env,currentTime);
+  const completed=cleaned.chatChanges+cleaned.posts+cleaned.directMessages+cleaned.groupMessages+cleaned.communityMessages;
+  if(completed>0)console.info("[kuro-sns-retention] cleanup completed",cleaned);
+  const pending=cleaned.pendingPosts+cleaned.pendingDirectMessages+cleaned.pendingGroupMessages+cleaned.pendingCommunityMessages;
+  if(pending>0)console.warn("[kuro-sns-retention] overdue content remains after this run",cleaned);
+  const media=await deleteExpiredCloudinaryMedia(env,currentTime);
    if(media.deleted||media.pending)console.info("[kuro-sns-retention] Cloudinary media cleanup",media);
  }
  };

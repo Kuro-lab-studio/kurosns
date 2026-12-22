@@ -12,13 +12,22 @@ const peerProfile={id:PEER_ID,username:"peer_user",display_name:"正しい相手
 const jsonResponse=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{"content-type":"application/json"}});
 
 class FakeD1 {
- constructor({allRows,firstValue}={}){this.calls=[];this.allRows=allRows;this.firstValue=firstValue;}
+ constructor({allRows,firstValue}={}){this.calls=[];this.allRows=allRows;this.firstValue=firstValue;this.directPairs=new Map();this.directConversations=new Set();}
  prepare(sql){
   const owner=this;
   return {bind(...args){return{
-   run:async()=>{owner.calls.push({sql,args});return{success:true};},
+   run:async()=>{
+    owner.calls.push({sql,args});
+    if(sql.includes("INSERT OR IGNORE INTO direct_conversation_pairs(pair_key,conversation_id,created_at) VALUES(?,?,?)")&&!owner.directPairs.has(String(args[0])))owner.directPairs.set(String(args[0]),String(args[1]));
+    if(sql.includes("INSERT OR IGNORE INTO direct_conversations(id,kind,title,created_by,created_at,updated_at,payload)"))owner.directConversations.add(String(args[0]));
+    return{success:true};
+   },
    all:async()=>({results:typeof owner.allRows==="function"?(owner.allRows(sql,args)||[]):(owner.allRows||[])}),
-   first:async()=>typeof owner.firstValue==="function"?owner.firstValue(sql,args):(owner.firstValue??null)
+   first:async()=>{
+    if(sql.includes("SELECT conversation_id FROM direct_conversation_pairs")){const value=owner.directPairs.get(String(args[0]));if(value)return{conversation_id:value};}
+    if(sql.includes("SELECT id FROM direct_conversations WHERE id=?")){const value=String(args[0]);if(owner.directConversations.has(value))return{id:value};}
+    return typeof owner.firstValue==="function"?owner.firstValue(sql,args):(owner.firstValue??null);
+   }
   }}};
  }
 }

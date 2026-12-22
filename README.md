@@ -43,7 +43,7 @@ The daily Cron Trigger on `kuro-sns-api` runs the bounded retention sweep at 03:
 - Pinned and bookmarked content does not extend retention.
 - Notifications and stories: 30 days, including story views and reactions.
 
-The sweep is bounded to 20 post roots and 200 messages per chat type per run, then continues on the next day. Related reactions, read receipts, pins, bookmarks, comments, polls and edit records are removed with their source content.
+The sweep is bounded to 20 post roots and 200 messages per chat type per run, then continues on the next day. Each daily run logs the remaining expired post-root and chat-message counts as `pendingPosts`, `pendingDirectMessages`, `pendingGroupMessages` and `pendingCommunityMessages`; a non-zero backlog emits an `overdue content remains` warning so operators can verify whether the daily throughput is sufficient. Related reactions, read receipts, pins, bookmarks, comments, polls and edit records are removed with their source content.
 
 ### Cloudinary uploads
 
@@ -73,3 +73,15 @@ The report management centre at `/admin/reports/` is protected by Worker-side au
 - `REPORT_ADMIN_USER_IDS`: comma-, semicolon-, or newline-separated Supabase user UUIDs.
 
 Only explicitly listed accounts (plus any currently configured global super-admin) receive the `reportAdmin` profile flag or access to report review/update/delete actions. Do not add an account without confirming the intended operator.
+
+
+## KURO SNS Bots
+
+Bot Developer Portal: https://kurosns.cc.cd/bots/
+
+- Anyone with a KURO SNS account can create a Bot.
+- Public Bots are listed only after review approval.
+- Bot code runs on an external server and connects with a dedicated Bot token.
+- Initial release: community Bots, message events, slash-command events, and message sending.
+- GitHub integrations: each Bot can connect multiple repositories and send verified Issues / Pull Requests / review events to a selected existing community channel. Setup instructions are in `cloudflare/README.md`.
+- Deployment and secret setup: see `cloudflare/README.md`.

@@ -48,7 +48,7 @@ export function loadSettingsPage(){
 }
 
 export async function openFeatureModal(kind){
-  const data=await API.prototypeData();
+  const data=kind==='preferences'&&typeof API.notificationSettings==='function'?await API.notificationSettings():await API.prototypeData();
   if(kind==='drafts'){
     dlg('下書き管理',(box,close)=>{
       const editor=h('textarea','tool-textarea');editor.maxLength=200;editor.placeholder='投稿文を入力...';editor.value=ta.value||'';
@@ -202,7 +202,7 @@ export async function openFeatureModal(kind){
       const addButton=bx('追加','ghost',addWord);wordInput.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();addWord()}});
       box.append(sec('ミュートワード'),fld('キーワード',wordInput),row(addButton),wordCount,wordList,row(bx('キャンセル','ghost',close),bx('設定を保存','',async()=>{
         const notificationPrefs={...data.notificationPrefs};checks.forEach(([key,check])=>notificationPrefs[key]=check.checked);
-        await API.savePrototypeData({notificationPrefs,mutedWords});close();await Promise.all([loadNotifs(),badges(true)]);toast('通知設定を保存しました');
+        if(typeof API.saveNotificationSettings==='function')await API.saveNotificationSettings({notificationPrefs,mutedWords});else await API.savePrototypeData({notificationPrefs,mutedWords});close();await Promise.all([loadNotifs(),badges(true)]);toast('通知設定を保存しました');
       })));
       drawWords();
     },true);

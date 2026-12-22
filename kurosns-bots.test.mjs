@@ -17,7 +17,7 @@ test("Bot platform migration creates isolated Bot storage tables", () => {
 
 test("Worker keeps Bot credentials separate and exposes scoped external APIs", () => {
   const worker = read("kuro-sns-worker.js");
-  assert.match(worker, /authorization\\.match\\(\/\\^Bot\\\\s\\+/);
+  assert.ok(worker.includes("authorization.match(/^Bot\\s+"), "external Bot token scheme is required");
   assert.match(worker, /kurobot_/);
   assert.match(worker, /botSha256Hex\(token\)/);
   assert.match(worker, /bot_installations/);

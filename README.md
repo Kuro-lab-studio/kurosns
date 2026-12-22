@@ -73,3 +73,14 @@ The report management centre at `/admin/reports/` is protected by Worker-side au
 - `REPORT_ADMIN_USER_IDS`: comma-, semicolon-, or newline-separated Supabase user UUIDs.
 
 Only explicitly listed accounts (plus any currently configured global super-admin) receive the `reportAdmin` profile flag or access to report review/update/delete actions. Do not add an account without confirming the intended operator.
+
+
+## KURO SNS Bots
+
+Bot Developer Portal: https://kurosns.cc.cd/bots/
+
+- Anyone with a KURO SNS account can create a Bot.
+- Public Bots are listed only after review approval.
+- Bot code runs on an external server and connects with a dedicated Bot token.
+- Initial release: community Bots, message events, slash-command events, and message sending.
+- Deployment and secret setup: see `cloudflare/README.md`.

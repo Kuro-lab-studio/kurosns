@@ -22,8 +22,8 @@ test("GitHub webhook validates GitHub signatures and delivery IDs before process
   assert.match(worker, /x-github-event/);
   assert.match(worker, /botDecryptSecret\(env,integration\.secret_ciphertext,integration\.secret_iv\)/);
   assert.match(worker, /bot_integration_deliveries/);
-  assert.match(worker, /ON CONFLICT\\(integration_id,delivery_id\\) DO NOTHING RETURNING id/);
-  assert.match(worker, /status=\x27failed\x27 RETURNING id/);
+  assert.ok(worker.includes("ON CONFLICT(integration_id,delivery_id) DO NOTHING RETURNING id"));
+  assert.ok(worker.includes("status='failed' RETURNING id"));
   assert.match(worker, /status='delivered'/);
   assert.match(worker, /status='ignored'/);
 });

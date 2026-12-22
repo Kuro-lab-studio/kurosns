@@ -152,12 +152,120 @@
    catch(error){toast(error.message)}
   },""),button("テスト送信",async()=>{try{await api("/bots/"+encodeURIComponent(selectedBotId)+"/webhook/test",{method:"POST",body:{}});toast("Webhookへテストイベントを送信しました")}catch(error){toast(error.message)}}),button("無効化",async()=>{try{await api("/bots/"+encodeURIComponent(selectedBotId)+"/webhook",{method:"DELETE"});toast("Webhookを無効化しました")}catch(error){toast(error.message)}},"danger"));
   webhookSection.append(webhookActions);host.append(webhookSection,node("div","sep"));
+  const githubSection=section("GitHub連携","このBotに複数のGitHubリポジトリを追加できます。リポジトリごとに通知先チャンネルを選べます。");
+  host.append(githubSection,node("div","sep"));
+  await loadGithubIntegrations(githubSection);
   const installs=section("インストール先","Botが追加されているコミュニティと現在の権限です。");
   const installHost=node("div","stack");installs.append(installHost);
   installs.append(button("コミュニティへBotを追加",()=>openInstallFlow(selectedBot),""));
   host.append(installs);
   await Promise.all([loadTokens(tokenHost),loadCommands($("botCommands")),loadWebhook($("botWebhookUrl"),webhookSection),loadInstallations(installHost)]);
  }
+
+ function showGithubWebhookSetup(host,result){
+  const box=node("div","tokenbox");
+  box.append(node("strong","","GitHub側のWebhook設定"));
+  box.append(node("p","hint","GitHubにKuroアカウントでログインし、対象リポジトリの Settings → Webhooks → Add webhook を開いてください。"));
+  const urlLabel=node("small","muted","Payload URL");
+  const urlValue=node("div","token",result.webhookUrl);
+  const secretLabel=node("small","muted","Secret（この画面でのみ表示）");
+  const secretValue=node("div","token",result.secret);
+  box.append(urlLabel,urlValue,button("Webhook URLをコピー",async()=>{await navigator.clipboard.writeText(result.webhookUrl);toast("Webhook URLをコピーしました")}),secretLabel,secretValue,button("Secretをコピー",async()=>{await navigator.clipboard.writeText(result.secret);toast("Secretをコピーしました")}));
+  const instructions=node("p","hint","Content type は application/json。GitHubのイベント選択は Issues / Pull requests / Pull request reviews / Issue comments のうち、Portalで選んだものを有効にしてください。");
+  box.append(instructions);
+  const repo=String(result.repository||"");
+  if(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)){
+   const link=document.createElement("a");link.className="btn";link.href="https://github.com/"+repo+"/settings/hooks/new";link.target="_blank";link.rel="noopener noreferrer";link.textContent="GitHubのWebhook設定を開く ↗";box.append(link);
+  }
+  if(result.warning)box.append(node("p","hint",result.warning));
+  host.prepend(box);
+ }
+ async function loadGithubIntegrations(host){
+  host.replaceChildren(node("div","hint","GitHub連携を読み込んでいます…"));
+  const botPath="/bots/"+encodeURIComponent(selectedBotId);
+  try{
+   const [optionsResult,integrationResult]=await Promise.all([
+    api(botPath+"/integration-options"),
+    api(botPath+"/integrations")
+   ]);
+   const options=Array.isArray(optionsResult.items)?optionsResult.items:[];
+   host.replaceChildren();
+   const form=node("div","stack");
+   const repoField=field("GitHubリポジトリ（owner/repository）","githubRepository","text","","Kuro-lab-studio/kurosns");
+   const destinationField=node("div","field"),destinationLabel=node("label","","通知先チャンネル"),destination=document.createElement("select");
+   destination.id="githubDestination";destinationLabel.htmlFor=destination.id;
+   options.forEach(option=>{
+    const item=node("option","",(option.community_name||"コミュニティ")+" / #"+(option.channel_name||"チャンネル"));
+    item.value=String(option.community_id)+"|"+String(option.channel_id);destination.append(item);
+   });
+   if(!options.length){const item=node("option","","Botを追加済みで送信権限のあるチャンネルがありません");item.value="";destination.append(item);destination.disabled=true}
+   destinationField.append(destinationLabel,destination);
+   const eventWrap=node("div","field"),eventLabel=node("label","","受信するイベント");
+   const eventDefinitions=[
+    ["issues","Issues（作成・担当者変更・更新・クローズ等）",true],
+    ["pull_request","Pull Requests（作成・レビュー依頼・更新等）",true],
+    ["pull_request_review","レビュー結果（承認・変更要求等）",true],
+    ["issue_comment","Issue / PR コメント（投稿ごとに通知）",false]
+   ];
+   const eventChecks={};
+   eventDefinitions.forEach(([value,label,checked])=>{
+    const row=node("label","checkboxline"),input=document.createElement("input");input.type="checkbox";input.value=value;input.checked=checked;input.disabled=!options.length;input.name="githubIntegrationEvent";
+    row.append(input,document.createTextNode(label));eventWrap.append(row);eventChecks[value]=input;
+   });
+   const add=button("このBotにGitHubリポジトリを追加",async()=>{
+    const repository=$("githubRepository").value.trim(),destinationParts=destination.value.split("|");
+    const events=Object.entries(eventChecks).filter(([,input])=>input.checked).map(([value])=>value);
+    if(!/^[A-Za-z0-9_.-]{1,100}\\/[A-Za-z0-9_.-]{1,100}$/.test(repository)){toast("owner/repository 形式で入力してください");return}
+    if(destinationParts.length!==2||!destinationParts[0]||!destinationParts[1]){toast("通知先チャンネルを選択してください");return}
+    if(!events.length){toast("受信するイベントを1つ以上選択してください");return}
+    add.disabled=true;
+    try{
+     const result=await api(botPath+"/integrations",{method:"POST",body:{repository,communityId:destinationParts[0],channelId:destinationParts[1],events}});
+     showGithubWebhookSetup(host,result);$("githubRepository").value="";
+     toast("GitHub連携を追加しました。GitHub側にもWebhookを登録してください。");
+     await refreshGithubIntegrationList(listHost,botPath);
+    }catch(error){toast(error.message||"GitHub連携を追加できませんでした")}
+    finally{add.disabled=false}
+   },"");
+   const formHint=node("p","hint","先にこのBotを対象コミュニティへ追加し、「メッセージ送信」権限を有効にしてください。1つのBotに複数リポジトリを登録できます。");
+   form.append(repoField,destinationField,eventWrap,add,formHint);
+   host.append(form,node("div","sep"));
+   const listHost=node("div","stack");host.append(node("h3","","登録済みGitHub連携"),listHost);
+   await refreshGithubIntegrationList(listHost,botPath,integrationResult);
+  }catch(error){
+   host.replaceChildren(node("p","hint","GitHub連携の設定を読み込めませんでした: "+error.message));
+  }
+ }
+ async function refreshGithubIntegrationList(host,botPath,cachedResult){
+  try{
+   const result=cachedResult||await api(botPath+"/integrations"),items=Array.isArray(result.items)?result.items:[];
+   host.replaceChildren();
+   if(!items.length){host.append(node("div","empty","GitHubリポジトリはまだ連携されていません"));return}
+   items.forEach(item=>{
+    const card=node("div","tokenbox"),head=node("div","row between"),copy=node("div","botcopy");
+    copy.append(node("strong","",item.repository_full_name),node("small","",((item.community_name||"コミュニティ")+" / #"+(item.channel_name||"チャンネル"))));
+    head.append(copy,node("span","status "+(item.active?"approved":"suspended"),item.active?"稼働中":"停止中"));card.append(head);
+    const eventLabels={issues:"Issues",pull_request:"Pull Requests",pull_request_review:"レビュー",issue_comment:"コメント"};
+    card.append(node("p","hint","通知イベント: "+(item.events||[]).map(event=>eventLabels[event]||event).join("・")));
+    card.append(node("p","hint","最終イベント: "+(item.last_event_at?new Date(item.last_event_at).toLocaleString("ja-JP"):"未受信")+(item.last_error?" ・ エラー: "+item.last_error:"")));
+    const actions=node("div","actions");
+    actions.append(button(item.active?"連携を停止":"再開・Secret再発行",async()=>{
+     try{
+      if(item.active){await api(botPath+"/integrations/"+encodeURIComponent(item.id),{method:"DELETE"});toast("GitHub連携を停止しました")}
+      else{const rotated=await api(botPath+"/integrations/"+encodeURIComponent(item.id)+"/rotate-secret",{method:"POST",body:{}});showGithubWebhookSetup(host,rotated);toast("連携を再開しました。GitHub側のSecretも更新してください。")}
+      await refreshGithubIntegrationList(host,botPath);
+     }catch(error){toast(error.message)}
+    },item.active?"danger":""));
+    if(item.active)actions.append(button("Secretを再発行",async()=>{
+     if(!confirm("Secretを再発行します。GitHub側のWebhook Secretも新しい値に変更する必要があります。"))return;
+     try{const rotated=await api(botPath+"/integrations/"+encodeURIComponent(item.id)+"/rotate-secret",{method:"POST",body:{}});showGithubWebhookSetup(host,rotated);toast("Secretを再発行しました")}
+     catch(error){toast(error.message)}
+    }));
+    card.append(actions);host.append(card);
+   });
+  }catch(error){host.replaceChildren(node("p","hint","連携一覧を取得できませんでした: "+error.message))}
+ }
+
  async function loadTokens(host){
   try{
    const result=await api("/bots/"+encodeURIComponent(selectedBotId)+"/tokens");host.querySelectorAll("[data-token-row]").forEach(row=>row.remove());

@@ -17,7 +17,7 @@ const KURO_APP_SHELL_ASSETS = [
   "/mobile/assets/js/features/settings.js?v=20261217-paging4",
   "/mobile/assets/js/features/chat.js?v=20261222-mobilemenu1",
   "/mobile/assets/js/features/message-menu-position.js?v=20261222-mobilemenu1",
-  "/mobile/assets/js/features/notifications.js?v=20261222-realtimeavatarfix1",
+  "/mobile/assets/js/features/notifications.js?v=20261222-pushpermission1",
   "/mobile/assets/js/features/profile.js?v=20261222-botprofiles1",
   "/mobile/assets/js/features/calls.js?v=20261219-callflow1",
   "/logo/kurolab_icon_maru_48.png",

@@ -1,4 +1,18 @@
 /* KURO SNS mobile community module. Uses shared runtime state from core.js. */
+function syncCommunityChannelUnreadDisplay(channelId,unread,readAt){
+ const id=String(channelId||'');if(!id)return;
+ const count=Math.max(0,Number(unread)||0),channel=(C.chs||[]).find(item=>String(item.id)===id);
+ if(channel){channel.unread=count;if(Number(readAt)>0)channel.lastReadAt=Math.max(Number(channel.lastReadAt)||0,Number(readAt))}
+ const list=$('#chlist');if(!list)return;
+ const button=Array.from(list.querySelectorAll('.ch[data-channel-id]')).find(item=>String(item.dataset.channelId)===id);
+ if(!button)return;
+ const visible=count>0&&String(C.chid)!==id;
+ button.classList.toggle('unread',visible);
+ const badge=button.querySelector('.badge');
+ if(visible){const label=count>99?'99+':String(count);if(badge)badge.textContent=label;else button.appendChild(h('span','badge',label))}
+ else if(badge)badge.remove();
+}
+
 function observeKuroPagination(button,root,edge,load){
   if(!button||typeof IntersectionObserver!=='function')return;
   if(button._kuroPageObserver)button._kuroPageObserver.disconnect();
@@ -508,7 +522,7 @@ export async function loadChMsgs(options={}){
     if(!olderPage)notifyCommunityMessageUpdates(pageItems,cur(),ch);
     const channelLastReadAt=Number(ch&&ch.lastReadAt||0)||Date.parse(ch&&ch.lastReadAt||'')||0;
     const hasUnreadCommunity=!olderPage&&(Number(ch&&ch.unread||0)>0||(
-      channelLastReadAt>0&&pageItems.some(message=>{
+      pageItems.some(message=>{
         if(!message||message.mine)return false;
         const messageTime=Number(message.ts||message.created_at||0)||Date.parse(message.ts||message.created_at||'')||0;
         return messageTime>channelLastReadAt;
@@ -527,8 +541,14 @@ export async function loadChMsgs(options={}){
           }
         });
         if(ch){ch.unread=0;ch.lastReadAt=Math.max(Number(ch.lastReadAt)||0,readAt)}
+        syncCommunityChannelUnreadDisplay(channelId,0,readAt);
+        void writeMobileChatCache('channels',communityId,C.chs,null);
         const muteButton=$('#comm-notif-mute');if(muteButton&&ch)updateCommunityNotificationButton(muteButton,ch)
-      }catch(error){console.warn('コミュニティの既読更新に失敗しました',error)}
+      }catch(error){
+        syncCommunityChannelUnreadDisplay(channelId,previousUnreadCount,previousLastReadAt);
+        void writeMobileChatCache('channels',communityId,C.chs,null);
+        console.warn('コミュニティの既読更新に失敗しました',error);
+      }
     }
     if(!olderPage)await markChatNotificationsRead({kind:'community',id:String(channelId),communityId:String(communityId)},!silent);
     const signature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.avatar||message.avatar_url||'',!!message.isBot,message.botId||'',message.communityRoleBadge&&message.communityRoleBadge.name||'',message.communityRoleBadge&&message.communityRoleBadge.color||'']));

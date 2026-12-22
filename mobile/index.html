@@ -1216,12 +1216,14 @@ body.kuro-mobile-app .nav{
   position:fixed;z-index:180;left:0;right:0;bottom:0;
   width:100%;height:calc(66px + env(safe-area-inset-bottom));
   min-height:66px;padding:5px 4px calc(5px + env(safe-area-inset-bottom));
-  display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-auto-flow:column;
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
   align-items:center;gap:2px;border:0;border-top:1px solid var(--line);
   background:rgba(255,255,255,.97);backdrop-filter:blur(18px);
   box-shadow:0 -5px 20px rgba(20,20,43,.07)
 }
-html.dark body.kuro-mobile-app .nav{background:rgba(24,24,38,.97);border-top-color:#343448}
+/* ダークモードは html.dark の filter:invert で画面全体を反転して実現している。
+   ここで暗色を直接指定すると反転されて明るい色になるため、上の明るい背景・var(--line)をそのまま使い、
+   反転後に暗色になるようにする（#55）。 */
 body.kuro-mobile-app .nav .logo,
 body.kuro-mobile-app .nav .post-btn,
 body.kuro-mobile-app .nav .me{display:none!important}
@@ -1231,7 +1233,7 @@ body.kuro-mobile-app .nav .navitem{
   border-radius:12px;font-size:9px;line-height:1.15;text-align:center
 }
 body.kuro-mobile-app .nav .navitem svg{width:21px;height:21px}
-body.kuro-mobile-app .nav .navitem .l{display:block;max-width:100%;font-size:9px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.kuro-mobile-app .nav .navitem .l{display:block;max-width:100%;font-size:clamp(10px,3.1vw,12px);letter-spacing:-.02em;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:clip}
 body.kuro-mobile-app .nav .navitem .badge{position:absolute;top:0;right:2px;min-width:16px;height:16px;padding:0 4px;font-size:9px}
 body.kuro-mobile-app .main{
   display:flex;width:100%;height:calc(100dvh - 66px - env(safe-area-inset-bottom));
@@ -1261,8 +1263,7 @@ body.kuro-mobile-app img,body.kuro-mobile-app video{max-width:100%}
 body.kuro-mobile-app .modal,
 body.kuro-mobile-app .dialog{max-width:calc(100vw - 20px)}
 @media(max-width:420px){
-  body.kuro-mobile-app .nav{grid-template-columns:repeat(8,minmax(0,1fr));padding-left:2px;padding-right:2px}
-  body.kuro-mobile-app .nav .navitem .l{font-size:8px}
+  body.kuro-mobile-app .nav{padding-left:2px;padding-right:2px}
   body.kuro-mobile-app .rail{max-width:52px;flex-basis:52px}
   body.kuro-mobile-app .chpanel{max-width:96px;flex-basis:96px}
 }

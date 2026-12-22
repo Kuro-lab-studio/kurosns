@@ -32,6 +32,8 @@ test("Worker keeps Bot credentials separate and exposes scoped external APIs", (
 test("Webhook delivery uses encrypted secrets, HMAC signatures and bounded requests", () => {
   const worker = read("kuro-sns-worker.js");
   assert.match(worker, /BOT_WEBHOOK_ENCRYPTION_KEY/);
+  assert.match(worker, /env\.KURO_SNS_NOTIFICATION_SECRET/);
+  assert.match(worker, /kuro-sns-bot-webhook:v1:/);
   assert.match(worker, /AES-GCM/);
   assert.match(worker, /HMAC/);
   assert.match(worker, /x-kuro-bot-signature/);
@@ -52,5 +54,50 @@ test("Bot Portal and badges are available on desktop and mobile", () => {
   }
   for (const path of ["assets/js/features/community.js", "mobile/assets/js/features/community.js"]) {
     assert.match(read(path), /community-bot-badge/, path);
+  }
+});
+
+test("Bot profiles use isolated handles and share the normal profile experience", () => {
+  const migration = read("cloudflare/migrations/social/0017_bot_public_profiles.sql");
+  assert.match(migration, /ADD COLUMN handle TEXT NOT NULL DEFAULT ''/);
+  assert.match(migration, /ADD COLUMN banner_url TEXT NOT NULL DEFAULT ''/);
+  assert.match(migration, /ADD COLUMN website_url TEXT NOT NULL DEFAULT ''/);
+  assert.match(migration, /ADD COLUMN social_links_json TEXT NOT NULL DEFAULT '\{\}'/);
+  assert.match(migration, /UPDATE bots[\s\S]*SET handle=/);
+  assert.match(migration, /CREATE UNIQUE INDEX IF NOT EXISTS idx_bots_handle/);
+
+  const worker = read("kuro-sns-worker.js");
+  assert.match(worker, /function botProfileFromRow/);
+  assert.match(worker, /async function getBotProfilesByUserIds/);
+  assert.match(worker, /handle="bot_"/);
+  assert.match(worker, /requestedHandle=String\(x\[1\]\|\|""\)\.trim\(\)\.toLowerCase\(\)/);
+  assert.match(worker, /visibility='public' AND status='approved'/);
+  assert.match(worker, /botProfiles\.get\(String\(row\.author_id\)\)/);
+  assert.match(worker, /const installedBots=botRows\.map/);
+  assert.match(worker, /bannerUrl:bot\.banner_url/);
+  assert.match(worker, /websiteUrl:bot\.website_url/);
+  assert.match(worker, /socialLinks:botSocialLinksFromRow\(bot\)/);
+
+  const portal = read("bots/bots.js");
+  assert.match(portal, /BotユーザーID（変更不可）/);
+  assert.match(portal, /botBanner/);
+  assert.match(portal, /botWebsite/);
+  assert.match(portal, /botSocialX/);
+  assert.match(portal, /socials:/);
+  assert.match(read("bots/index.html"), /id="newBanner"/);
+
+  for (const path of ["assets/js/features/profile.js", "mobile/assets/js/features/profile.js"]) {
+    const profile = read(path);
+    assert.match(profile, /profile-bot-badge/);
+    assert.match(profile, /canEditHumanProfile=!!u\.isMe&&!u\.isBot/);
+    assert.match(profile, /u\.isBot\?\{items:\[\]\}:await API\.feed/);
+  }
+  for (const path of ["assets/js/features/community.js", "mobile/assets/js/features/community.js"]) {
+    const community = read(path);
+    assert.match(community, /members\.filter\(m=>m\.isBot\)/);
+    assert.match(community, /if\(!self&&!m\.isBot\)/);
+  }
+  for (const path of ["assets/js/features/search.js", "mobile/assets/js/features/search.js"]) {
+    assert.match(read(path), /item\.isBot/);
   }
 });

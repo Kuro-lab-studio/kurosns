@@ -1833,24 +1833,27 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
 }
 </style>
 <style id="kuro-chat-layout-css">
-/* [2026-12-22] サイドバー格納 / 全画面チャット（PC幅761px以上のみ）。モバイルでは出さない。 */
-.navcollapse,.chat-fullscreen-btn{display:none}
+/* [2026-12-22] サイドバー格納 / チャンネル一覧の格納 / 全画面チャット（PC幅761px以上のみ）。モバイルでは出さない。 */
+.navcollapse,.chpanel-toggle,.chat-fullscreen-btn{display:none}
 @media(min-width:761px){
-  .navcollapse{display:flex;color:var(--muted)}
-  .navcollapse svg{transition:transform .2s ease}
-  .chat-fullscreen-btn{display:flex;flex:none}
+  .navcollapse{display:flex;flex:none;align-items:center;justify-content:center;width:32px;height:32px;margin-left:auto;border-radius:10px;color:var(--muted)}
+  .navcollapse:hover{background:var(--bg);color:var(--ink)}
+  .navcollapse svg.i{width:20px;height:20px;transition:transform .2s ease}
+  .chpanel-toggle,.chat-fullscreen-btn{display:flex;flex:none}
   html.kuro-nav-collapsed .nav{width:76px;padding:20px 10px}
-  html.kuro-nav-collapsed .nav .logo{padding:0 0 20px;justify-content:center}
+  html.kuro-nav-collapsed .nav .logo{flex-direction:column;gap:12px;padding:0 0 16px;justify-content:center}
   html.kuro-nav-collapsed .nav .logo span,
   html.kuro-nav-collapsed .nav .navitem .l,
   html.kuro-nav-collapsed .nav .me .t,
   html.kuro-nav-collapsed .nav .post-btn span{display:none}
+  html.kuro-nav-collapsed .navcollapse{margin-left:0}
+  html.kuro-nav-collapsed .navcollapse svg.i{transform:rotate(180deg)}
   html.kuro-nav-collapsed .nav .navitem{justify-content:center;padding:0}
   html.kuro-nav-collapsed .nav .navitem .badge{position:absolute;top:6px;right:8px;margin:0}
   html.kuro-nav-collapsed .nav .post-btn{margin:16px 0 0;padding:0;font-size:0}
   html.kuro-nav-collapsed .nav .post-btn::before{content:"+";font-size:26px;line-height:1}
   html.kuro-nav-collapsed .nav .me{justify-content:center;padding:10px 0}
-  html.kuro-nav-collapsed .navcollapse svg{transform:rotate(180deg)}
+  html.kuro-chpanel-collapsed .chpanel,
   html.kuro-chat-max .nav,
   html.kuro-chat-max #rail,
   html.kuro-chat-max .chpanel,
@@ -1985,8 +1988,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
 
 <div class="shell">
 <nav class="nav" aria-label="メインメニュー">
-  <div class="logo"><img class="logo-mark" src="/logo/kurolab_icon_toumei_160.png" alt="" width="160" height="160" decoding="async"><span>KURO SNS</span></div>
-<button type="button" class="navitem navcollapse" id="navcollapse" aria-label="サイドバーを格納" aria-pressed="false" title="サイドバーを格納"><svg class="i" aria-hidden="true"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg><span class="l">サイドバーを格納</span></button>
+  <div class="logo"><img class="logo-mark" src="/logo/kurolab_icon_toumei_160.png" alt="" width="160" height="160" decoding="async"><span>KURO SNS</span><button type="button" class="navcollapse" id="navcollapse" aria-label="サイドバーを格納" aria-pressed="false" title="サイドバーを格納"><svg class="i" aria-hidden="true"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg></button></div>
     <button type="button" class="navitem active" data-go="home" aria-label="ホーム" title="ホーム" aria-current="page"><svg class="i"><use href="#home"/></svg><span class="l">ホーム</span></button>
    <button type="button" class="navitem" data-go="search" aria-label="検索" title="検索"><svg class="i"><use href="#search"/></svg><span class="l">検索</span></button>
   <button type="button" class="navitem" data-go="community" aria-label="コミュニティ" title="コミュニティ"><svg class="i"><use href="#hash"/></svg><span class="l">コミュニティ</span></button>
@@ -2067,7 +2069,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
   <aside class="rail" id="rail" aria-label="コミュニティ一覧"></aside>
   <div class="chpanel"><div class="chhead"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><button class="row" id="cheadbtn" aria-label="コミュニティの設定" style="min-width:0"><span id="cname"></span><svg class="i" style="width:18px;height:18px;color:var(--muted)"><use href="#settings"/></svg></button><div style="display:flex;gap:4px"><button type="button" class="post-tool" id="comm-admin-features" hidden>管理</button><button type="button" class="post-tool" id="comm-events-shortcut">作成</button></div></div></div><div class="chlist" id="chlist"></div></div>
   <div class="msgpane">
-    <div class="msghead"><button class="iconbtn backbtn" id="commback" aria-label="チャンネル一覧に戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
+    <div class="msghead"><button type="button" class="iconbtn chpanel-toggle" id="chpaneltoggle" aria-label="チャンネル一覧を格納" aria-pressed="false" title="チャンネル一覧を格納"><svg class="i" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button><button class="iconbtn backbtn" id="commback" aria-label="チャンネル一覧に戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
       <label class="search sm"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">KURO SNS統合検索</span><input type="text" id="cq" placeholder="KURO SNS検索（メッセージ）"></label>
       <button type="button" class="post-tool" id="comm-pins" disabled>固定一覧</button><button type="button" class="iconbtn" id="comm-notif-mute" aria-label="通知をONにする" title="通知をONにする" aria-pressed="false" disabled><svg class="i"><use href="#bell"/></svg></button><button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button><button type="button" class="iconbtn chat-fullscreen-btn" id="commfullscreen" aria-label="全画面チャットにする" aria-pressed="false" title="全画面チャットにする"><svg class="i" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
     <div class="msgs" id="cmsgs"></div><div class="chat-message-menu" id="communitymessagemenu" role="menu" hidden></div>
@@ -2281,8 +2283,8 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
   <button type="button" class="end" id="kuroCallMiniEnd">終了</button>
  </div>
 </div>
-<script src="/assets/js/kuro-sns-feature-loader.js?v=20261222-menufix1"></script>
-<script src="/assets/js/core.js?v=20261222-notifyreadfix1"></script>
+<script src="/assets/js/kuro-sns-feature-loader.js?v=20261222-menufix2"></script>
+<script src="/assets/js/core.js?v=20261222-pushpermission1"></script>
 
 
 
@@ -2830,32 +2832,38 @@ html.dark .story-progress i.current{background:#fff}
 })();
 </script>
 <script>
-/* [2026-12-22] サイドバー格納 / 全画面チャット。見た目だけを切り替える（既存のデータ処理には触らない）。 */
+/* [2026-12-22] サイドバー格納 / チャンネル一覧の格納 / 全画面チャット。見た目だけを切り替える（既存のデータ処理には触れない）。 */
 (function(){
-  var root=document.documentElement,KEY='kuro-nav-collapsed';
+  var root=document.documentElement,NAVKEY='kuro-nav-collapsed',PANELKEY='kuro-chpanel-collapsed';
   function store(k,v){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}}
   function load(k){try{return localStorage.getItem(k)}catch(e){return null}}
+  function label(id,on,textOn,textOff){
+    var b=document.getElementById(id);if(!b)return;
+    var t=on?textOn:textOff;b.setAttribute('aria-pressed',on?'true':'false');b.setAttribute('aria-label',t);b.title=t;
+  }
   function setNav(on,save){
     root.classList.toggle('kuro-nav-collapsed',on);
-    var b=document.getElementById('navcollapse');
-    if(b){var t=on?'サイドバーを開く':'サイドバーを格納';b.setAttribute('aria-pressed',on?'true':'false');b.setAttribute('aria-label',t);b.title=t;var l=b.querySelector('.l');if(l)l.textContent=t}
-    if(save)store(KEY,on?'1':null);
+    label('navcollapse',on,'サイドバーを開く','サイドバーを格納');
+    if(save)store(NAVKEY,on?'1':null);
+  }
+  function setPanel(on,save){
+    root.classList.toggle('kuro-chpanel-collapsed',on);
+    label('chpaneltoggle',on,'チャンネル一覧を開く','チャンネル一覧を格納');
+    if(save)store(PANELKEY,on?'1':null);
   }
   function chatViewActive(){return !!document.querySelector('#view-community.active,#view-chat.active')}
   function setMax(on){
     if(on&&!chatViewActive())on=false;
     root.classList.toggle('kuro-chat-max',on);
-    ['commfullscreen','chatfullscreen'].forEach(function(id){
-      var b=document.getElementById(id);if(!b)return;
-      var t=on?'全画面チャットを終了':'全画面チャットにする';
-      b.setAttribute('aria-pressed',on?'true':'false');b.setAttribute('aria-label',t);b.title=t;
-    });
+    ['commfullscreen','chatfullscreen'].forEach(function(id){label(id,on,'全画面チャットを終了','全画面チャットにする')});
   }
-  setNav(load(KEY)==='1',false);
+  setNav(load(NAVKEY)==='1',false);
+  setPanel(load(PANELKEY)==='1',false);
   document.addEventListener('click',function(e){
-    var t=e.target.closest&&e.target.closest('#navcollapse,#commfullscreen,#chatfullscreen');
+    var t=e.target.closest&&e.target.closest('#navcollapse,#chpaneltoggle,#commfullscreen,#chatfullscreen');
     if(!t)return;
     if(t.id==='navcollapse')setNav(!root.classList.contains('kuro-nav-collapsed'),true);
+    else if(t.id==='chpaneltoggle')setPanel(!root.classList.contains('kuro-chpanel-collapsed'),true);
     else setMax(!root.classList.contains('kuro-chat-max'));
   });
   document.addEventListener('keydown',function(e){

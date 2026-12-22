@@ -83,4 +83,5 @@ Bot Developer Portal: https://kurosns.cc.cd/bots/
 - Public Bots are listed only after review approval.
 - Bot code runs on an external server and connects with a dedicated Bot token.
 - Initial release: community Bots, message events, slash-command events, and message sending.
+- GitHub integrations: each Bot can connect multiple repositories and send verified Issues / Pull Requests / review events to a selected existing community channel. Setup instructions are in `cloudflare/README.md`.
 - Deployment and secret setup: see `cloudflare/README.md`.

@@ -1,4 +1,18 @@
 /* KURO SNS mobile community module. Uses shared runtime state from core.js. */
+function syncCommunityChannelUnreadDisplay(channelId,unread,readAt){
+ const id=String(channelId||'');if(!id)return;
+ const count=Math.max(0,Number(unread)||0),channel=(C.chs||[]).find(item=>String(item.id)===id);
+ if(channel){channel.unread=count;if(Number(readAt)>0)channel.lastReadAt=Math.max(Number(channel.lastReadAt)||0,Number(readAt))}
+ const list=$('#chlist');if(!list)return;
+ const button=Array.from(list.querySelectorAll('.ch[data-channel-id]')).find(item=>String(item.dataset.channelId)===id);
+ if(!button)return;
+ const visible=count>0&&String(C.chid)!==id;
+ button.classList.toggle('unread',visible);
+ const badge=button.querySelector('.badge');
+ if(visible){const label=count>99?'99+':String(count);if(badge)badge.textContent=label;else button.appendChild(h('span','badge',label))}
+ else if(badge)badge.remove();
+}
+
 function observeKuroPagination(button,root,edge,load){
   if(!button||typeof IntersectionObserver!=='function')return;
   if(button._kuroPageObserver)button._kuroPageObserver.disconnect();
@@ -209,9 +223,9 @@ export async function loadMembers(options={}){
 export function renderMembers(){
   const box=$('#mlist');box.innerHTML='';if(!cur()){box.appendChild(h('div','hint','コミュニティを選択してください'));return}
   const q=(C.mq||'').toLowerCase(),members=C.mem.filter(m=>!q||String(m.name||'').toLowerCase().includes(q)||String(m.handle||'').toLowerCase().includes(q));
-  [['オンライン',members.filter(m=>m.online)],['オフライン',members.filter(m=>!m.online)]].forEach(([title,items])=>{
+  [['オンライン',members.filter(m=>!m.isBot&&m.online)],['Bot',members.filter(m=>m.isBot)],['オフライン',members.filter(m=>!m.isBot&&!m.online)]].forEach(([title,items])=>{
     if(!items.length)return;box.appendChild(h('div','sect gap',title+' — '+items.length));
-    items.forEach(m=>{const b=h('button','mem'+(m.online?'':' off')),avatar=av(m.name,32,m.avatar),roleBadge=communityRoleBadgeData(m);b.type='button';b.setAttribute('aria-label',m.name+(roleBadge?'、'+roleBadge.label:'')+(m.online?'、オンライン':'、オフライン'));if(m.online)avatar.classList.add('speak');b.append(avatar,h('span','n',m.name));if(roleBadge)appendCommunityRoleBadge(b,roleBadge,'rtag community-role-tag');b.onclick=()=>openMember(m);box.appendChild(b)});
+    items.forEach(m=>{const b=h('button','mem'+(m.online?'':' off')),avatar=av(m.name,32,m.avatar),roleBadge=m.isBot?null:communityRoleBadgeData(m);b.type='button';b.setAttribute('aria-label',m.name+(m.isBot?'、Bot':roleBadge?'、'+roleBadge.label:'')+(m.online?'、オンライン':'、オフライン'));if(m.online)avatar.classList.add('speak');b.append(avatar,h('span','n',m.name));if(m.isBot){const badge=h('span','community-bot-badge','BOT');badge.style.marginLeft='6px';b.appendChild(badge)}if(roleBadge)appendCommunityRoleBadge(b,roleBadge,'rtag community-role-tag');b.onclick=()=>openMember(m);box.appendChild(b)});
   });
   if(!members.length)box.appendChild(h('div','hint',q?'該当するメンバーがいません':'メンバーがいません'));
 }
@@ -508,7 +522,7 @@ export async function loadChMsgs(options={}){
     if(!olderPage)notifyCommunityMessageUpdates(pageItems,cur(),ch);
     const channelLastReadAt=Number(ch&&ch.lastReadAt||0)||Date.parse(ch&&ch.lastReadAt||'')||0;
     const hasUnreadCommunity=!olderPage&&(Number(ch&&ch.unread||0)>0||(
-      channelLastReadAt>0&&pageItems.some(message=>{
+      pageItems.some(message=>{
         if(!message||message.mine)return false;
         const messageTime=Number(message.ts||message.created_at||0)||Date.parse(message.ts||message.created_at||'')||0;
         return messageTime>channelLastReadAt;
@@ -527,8 +541,14 @@ export async function loadChMsgs(options={}){
           }
         });
         if(ch){ch.unread=0;ch.lastReadAt=Math.max(Number(ch.lastReadAt)||0,readAt)}
+        syncCommunityChannelUnreadDisplay(channelId,0,readAt);
+        void writeMobileChatCache('channels',communityId,C.chs,null);
         const muteButton=$('#comm-notif-mute');if(muteButton&&ch)updateCommunityNotificationButton(muteButton,ch)
-      }catch(error){console.warn('コミュニティの既読更新に失敗しました',error)}
+      }catch(error){
+        syncCommunityChannelUnreadDisplay(channelId,previousUnreadCount,previousLastReadAt);
+        void writeMobileChatCache('channels',communityId,C.chs,null);
+        console.warn('コミュニティの既読更新に失敗しました',error);
+      }
     }
     if(!olderPage)await markChatNotificationsRead({kind:'community',id:String(channelId),communityId:String(communityId)},!silent);
     const signature=JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.avatar||message.avatar_url||'',!!message.isBot,message.botId||'',message.communityRoleBadge&&message.communityRoleBadge.name||'',message.communityRoleBadge&&message.communityRoleBadge.color||'']));
@@ -993,10 +1013,10 @@ export function openCommSettings(){
           const item=h('div','community-settings-listrow'),identity=h('div','community-settings-member'),info=h('div','community-settings-rowmain');
           identity.append(av(member.name||'ユーザー',36,member.avatar));
           const currentRole=roles.find(role=>String(role.id)===String(member.roleId))||roles.find(role=>role.name===member.role);
-          info.append(h('strong',null,member.name||'ユーザー'),h('small',null,'@'+(member.handle||'')+' ・ '+(currentRole?roleLabel(currentRole):member.role||'メンバー')));
+          info.append(h('strong',null,member.name||'ユーザー'),h('small',null,member.isBot?'BOT ・ @'+(member.handle||''):'@'+(member.handle||'')+' ・ '+(currentRole?roleLabel(currentRole):member.role||'メンバー')));
           identity.appendChild(info);item.appendChild(identity);
           const targetIsAdmin=member.role==='admin'||!!(currentRole&&currentRole.name==='admin');
-          const canAssignRole=canManageRoles&&String(member.id)!==String(ME.id)&&member.role!=='owner'&&!(actorIsAdmin&&targetIsAdmin);
+          const canAssignRole=!member.isBot&&canManageRoles&&String(member.id)!==String(ME.id)&&member.role!=='owner'&&!(actorIsAdmin&&targetIsAdmin);
           if(canAssignRole){
             const select=h('select','community-settings-select');
             assignableRoles.forEach(role=>{const option=h('option',null,roleLabel(role));option.value=role.id;select.appendChild(option)});
@@ -1013,7 +1033,7 @@ export function openCommSettings(){
             item.appendChild(select);
           }
           const detail=settingButton('詳細','ghost',()=>openMember(member));item.appendChild(detail);
-          if(c.role==='owner'&&String(c.id)!=='kuro-sns-official-v1'&&String(member.id)!==String(ME.id)&&member.role!=='owner'){
+          if(!member.isBot&&c.role==='owner'&&String(c.id)!=='kuro-sns-official-v1'&&String(member.id)!==String(ME.id)&&member.role!=='owner'){
             const transfer=settingButton('オーナーを移行','ghost',async()=>runDialogAction(transfer,'移行中…',async()=>{
               if(!await ask((member.name||'このメンバー')+'さんにオーナーを移行しますか？移行後、あなたは管理者になります。',false))return;
               await API.transferCommunityOwner(c.id,member.id);
@@ -1146,7 +1166,7 @@ export function openCommSettings(){
       const permissionText=h('div','community-settings-note',permission==='granted'?'このブラウザで通知が許可されています。':permission==='denied'?'通知はブラウザ側で拒否されています。ブラウザ設定から変更してください。':permission==='unsupported'?'この環境はデスクトップ通知に対応していません。':'通知を有効にするには許可が必要です。');
       const request=settingButton('ブラウザ通知を許可','ghost',async()=>{
         if(typeof window.Notification!=='function'){toast('このブラウザは通知に対応していません');return}
-        try{const result=await window.Notification.requestPermission();permissionText.textContent=result==='granted'?'このブラウザで通知が許可されています。':result==='denied'?'通知はブラウザ側で拒否されています。':'通知は許可されませんでした。';toast(result==='granted'?'通知を許可しました':'通知の許可が得られませんでした')}
+        try{const result=window.Notification.permission==='granted'?'granted':await window.Notification.requestPermission();permissionText.textContent=result==='granted'?'このブラウザで通知が許可されています。':result==='denied'?'通知はブラウザ側で拒否されています。':'通知は許可されませんでした。';toast(result==='granted'?'通知を許可しました':'通知の許可が得られませんでした')}
         catch(error){toast('通知の許可を取得できませんでした')}
       });
       const save=settingButton('通知設定を保存','',()=>{
@@ -1212,14 +1232,14 @@ export function openMember(m){
     const top=h('div','mprof'),tx=h('div');tx.append(h('b',null,m.name),h('small',null,'@'+(m.handle||'')+' ・ '+memberRoleLabel+(m.online?' ・ オンライン':'')));top.append(av(m.name,64,m.avatar),tx);b.appendChild(top);
     const actions=h('div','dcol');
     actions.appendChild(bx('プロフィールを見る','ghost',()=>{close();openUser(m.handle)}));
-    if(!self){const message=bx('メッセージを送る','ghost',async()=>runDialogAction(message,'開始中…',async()=>{const conversation=await API.createConv(m.handle);close();go('chat');selectConv(conversation)}));actions.appendChild(message)}
-    if(c.role==='owner'&&!self&&m.role!=='owner'){
+    if(!self&&!m.isBot){const message=bx('メッセージを送る','ghost',async()=>runDialogAction(message,'開始中…',async()=>{const conversation=await API.createConv(m.handle);close();go('chat');selectConv(conversation)}));actions.appendChild(message)}
+    if(!m.isBot&&c.role==='owner'&&!self&&m.role!=='owner'){
       const adminRole=bx(m.role==='admin'?'管理者を解除':'管理者に設定','ghost',async()=>runDialogAction(adminRole,'更新中…',async()=>{await API.setRole(c.id,m.id,m.role==='admin'?'member':'admin');recordCommunityAudit(c,'メンバーの役職を変更',m.name+' → '+RL[m.role==='admin'?'member':'admin']);close();await loadComms();toast('メンバーの役職を更新しました')}));
       const moderatorRole=bx(m.role==='moderator'?'モデレーターを解除':'モデレーターに設定','ghost',async()=>runDialogAction(moderatorRole,'更新中…',async()=>{await API.setRole(c.id,m.id,m.role==='moderator'?'member':'moderator');recordCommunityAudit(c,'メンバーの役職を変更',m.name+' → '+RL[m.role==='moderator'?'member':'moderator']);close();await loadComms();toast('メンバーの役職を更新しました')}));
       actions.append(adminRole,moderatorRole);
       const transfer=bx('オーナーを譲る','ghost',async()=>runDialogAction(transfer,'変更中…',async()=>{if(!await ask(m.name+'さんにオーナーを譲りますか? あなたは管理者になります。',false))return;await API.transferCommunityOwner(c.id,m.id);recordCommunityAudit(c,'オーナーを移譲',m.name);close();await loadComms();toast('オーナーを譲りました')}));actions.appendChild(transfer);
     }
-    if(!self&&mine>=2&&mine>targetRole&&hasCommunityPermission(c,'manageMembers')){
+    if(!m.isBot&&!self&&mine>=2&&mine>targetRole&&hasCommunityPermission(c,'manageMembers')){
       const kick=bx('キック（退出させる）','danger',async()=>runDialogAction(kick,'退出中…',async()=>{if(!await ask(m.name+'さんをキックしますか？招待コードで再参加できます。',false))return;await API.kick(c.id,m.id,false);recordCommunityAudit(c,'メンバーをキック',m.name+' @'+m.handle);close();await loadComms();toast('メンバーを退出させました')}));
       const ban=bx('BAN（参加できなくする）','danger',async()=>runDialogAction(ban,'BAN中…',async()=>{if(!await ask(m.name+'さんをBANしますか？解除するまで再参加できません。',false))return;await API.kick(c.id,m.id,true);recordCommunityAudit(c,'メンバーをBAN',m.name+' @'+m.handle);close();await loadComms();toast('メンバーをBANしました')}));
       actions.append(kick,ban);

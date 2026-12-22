@@ -76,7 +76,12 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 
       <form id="createForm">
        <div class="field"><label for="newName">Bot名（2〜32文字）</label><input id="newName" maxlength="32" minlength="2" required placeholder="例：Welcome Bot"></div>
        <div class="field"><label for="newDescription">説明</label><textarea id="newDescription" maxlength="500" required placeholder="Botの用途・機能を説明"></textarea></div>
-       <div class="field"><label for="newIcon">アイコンURL（任意）</label><input id="newIcon" type="url" placeholder="https://example.com/bot.png"></div>
+       <div class="field"><label for="newIcon">プロフィール画像URL（任意）</label><input id="newIcon" type="url" placeholder="https://example.com/bot.png"></div>
+       <div class="field"><label for="newBanner">ヘッダー画像URL（任意）</label><input id="newBanner" type="url" placeholder="https://example.com/banner.png"></div>
+       <div class="field"><label for="newWebsite">Webサイト（任意）</label><input id="newWebsite" type="url" placeholder="https://example.com"></div>
+       <div class="field"><label for="newX">X（任意）</label><input id="newX" type="url" placeholder="https://x.com/example"></div>
+       <div class="field"><label for="newInstagram">Instagram（任意）</label><input id="newInstagram" type="url" placeholder="https://instagram.com/example"></div>
+       <div class="field"><label for="newGithub">GitHub（任意）</label><input id="newGithub" type="url" placeholder="https://github.com/example"></div>
        <div class="field"><label for="newCategory">カテゴリー</label><select id="newCategory"><option value="utility">ユーティリティ</option><option value="moderation">管理・モデレーション</option><option value="games">ゲーム</option><option value="ai">AI</option><option value="notifications">通知</option><option value="other">その他</option></select></div>
        <div class="field"><label for="newVisibility">公開設定</label><select id="newVisibility"><option value="private">非公開（自分のみ）</option><option value="public">公開申請する予定</option></select></div>
        <button class="btn" type="submit">Botを作成</button>
@@ -132,6 +137,6 @@ const bot = await response.json();</pre>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <script src="/kuro-sns-config.js?v=20261222-bots1"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
-<script src="/bots/bots.js?v=20261222-bots1"></script>
+<script src="/bots/bots.js?v=20261222-profile1"></script>
 </body>
 </html>

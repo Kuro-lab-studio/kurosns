@@ -59,8 +59,11 @@ npx wrangler deploy --config wrangler.toml
 
 - Botデータは DB_SOCIAL の 0015_bot_platform.sql で追加します。
 - マイグレーション適用: `npx wrangler d1 migrations apply kuro-sns-social --remote --config wrangler.toml`
-- Worker secret `BOT_WEBHOOK_ENCRYPTION_KEY` を設定してください（32文字以上のランダム値）。例: `openssl rand -base64 48` で生成し、`npx wrangler secret put BOT_WEBHOOK_ENCRYPTION_KEY --config wrangler.toml` で登録します。
+- 暗号化には `BOT_WEBHOOK_ENCRYPTION_KEY` を優先利用し、未設定時は既存の `KURO_SNS_NOTIFICATION_SECRET` から用途分離したAES-GCM鍵を導出します。既存Secretを変更・置換する必要はありません。将来専用鍵へ切り替える場合は、Webhook保存済みデータがあるか確認し、暗号化鍵のバージョン移行を行ってください。
 - 公開Botの審査は既存のKUROLAB管理権限（Moderator / Admin / Owner）で利用できます。必要な場合は `BOT_REVIEWER_USER_IDS`（Supabase Auth UUID）または `BOT_REVIEWER_HANDLES`（ユーザーネーム）を追加担当者として設定できます。
 - Bot APIは `https://api.kurosns.cc.cd/api/bot/v1`。外部サーバーから `Authorization: Bot <token>` で接続します。
 - Webhookシークレットは暗号化して保存し、発行時だけ表示します。Webhook受信側は `x-kuro-bot-signature: sha256=<hex>` をHMAC-SHA256で検証してください。
 - 初期リリースはコミュニティBotに対応します。DM・グループDM、細かなチャンネル別権限、Webhook再送キューは後続拡張です。
+- GitHub連携は `cloudflare/migrations/social/0016_bot_github_integrations.sql` を DB_SOCIAL に適用します。Bot PortalでBotを選び、Botを追加済みでメッセージ送信権限のあるコミュニティチャンネルと `owner/repository` を指定して連携を追加します。
+- 各連携に表示されるWebhook URLとSecretを、GitHubの対象リポジトリ → Settings → Webhooks → Add webhook に登録します。Content type は `application/json`、Secret はPortalに一度だけ表示される値を設定し、Portalで選択したイベント（Issues / Pull requests / Pull request reviews / Issue comments）を有効にします。
+- 1つのBotに複数リポジトリを登録でき、複数Botが同じリポジトリを個別に受信できます。Webhookは `X-Hub-Signature-256` を検証し、GitHub delivery IDで重複を防止します。通知先は連携ごとに既存コミュニティのチャンネルを指定します。GitHub側のWebhook登録・Secret管理は、そのリポジトリへの管理権限を持つGitHubアカウントで行ってください。

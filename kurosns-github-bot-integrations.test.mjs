@@ -81,7 +81,7 @@ test("GitHub notification channels are selectable from active send-enabled Bot i
 test("Bot Portal groups eligible destination channels by community", () => {
   const html = read("bots/index.html");
   const script = read("bots/bots.js");
-  assert.match(html, /20261222-github2/);
+  assert.match(html, /20261222-github3/);
   assert.match(script, /document\.createElement\("optgroup"\)/);
   assert.match(script, /送信権限があるBot追加済みチャンネルがありません/);
   assert.match(script, /Bot所有者が後からコミュニティを退出していても設定できます/);

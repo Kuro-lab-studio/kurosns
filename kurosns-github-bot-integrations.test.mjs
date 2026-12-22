@@ -40,7 +40,7 @@ test("Issue assignments and pull-request review events notify without filtering 
 test("Bot Portal supports multiple GitHub repositories per Bot and channel routing", () => {
   const html = read("bots/index.html");
   const script = read("bots/bots.js");
-  assert.match(html, /20261222-github1/);
+  assert.match(html, /20261222-github2/);
   assert.match(script, /GitHub連携/);
   assert.match(script, /integration-options/);
   assert.match(script, /owner\/repository/);
@@ -55,4 +55,35 @@ test("GitHub integration documentation describes repository webhook setup", () =
   assert.match(docs, /0016_bot_github_integrations\.sql/);
   assert.match(docs, /Settings → Webhooks → Add webhook/);
   assert.match(docs, /X-Hub-Signature-256/);
+});
+
+test("GitHub notification channels are selectable from active send-enabled Bot installations", () => {
+  const worker = read("kuro-sns-worker.js");
+  const optionsStart = worker.indexOf('if(subpath==="integration-options"&&method==="GET")');
+  const optionsEnd = worker.indexOf('if(subpath==="integrations"&&method==="GET")', optionsStart);
+  assert.ok(optionsStart >= 0 && optionsEnd > optionsStart);
+  const optionsHandler = worker.slice(optionsStart, optionsEnd);
+  assert.match(optionsHandler, /bot_installations/);
+  assert.match(optionsHandler, /status='active'/);
+  assert.match(optionsHandler, /sendMessages/);
+  assert.match(optionsHandler, /WHERE c\.id IN/);
+  assert.doesNotMatch(optionsHandler, /community_members/);
+
+  const createStart = worker.indexOf('if(subpath==="integrations"&&method==="POST")');
+  const createEnd = worker.indexOf('const githubIntegrationMatch', createStart);
+  assert.ok(createStart >= 0 && createEnd > createStart);
+  const createHandler = worker.slice(createStart, createEnd);
+  assert.match(createHandler, /bot_installations/);
+  assert.match(createHandler, /sendMessages/);
+  assert.doesNotMatch(createHandler, /community_members/);
+});
+
+test("Bot Portal groups eligible destination channels by community", () => {
+  const html = read("bots/index.html");
+  const script = read("bots/bots.js");
+  assert.match(html, /20261222-github2/);
+  assert.match(script, /document\.createElement\("optgroup"\)/);
+  assert.match(script, /送信権限があるBot追加済みチャンネルがありません/);
+  assert.match(script, /Bot所有者が後からコミュニティを退出していても設定できます/);
+  assert.match(script, /先にBotをコミュニティへ追加/);
 });

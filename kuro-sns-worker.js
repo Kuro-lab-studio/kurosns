@@ -2418,13 +2418,25 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
  
  if(subpath==="integration-options"&&method==="GET"){
   if(!env.DB_COMMUNITY)return bad("コミュニティデータベースに接続できません",503);
-  const installations=await all(stmt(env.DB_SOCIAL,"SELECT community_id,permissions_json FROM bot_installations WHERE bot_id=? AND status='active'",botId));
-  const allowed=new Set(installations.filter(row=>botPermissionSet(JSON.parse(row.permissions_json||"{}")).sendMessages).map(row=>String(row.community_id)));
-  if(!allowed.size)return json({items:[]});
-  const rows=await all(stmt(env.DB_COMMUNITY,"SELECT c.id AS community_id,c.name AS community_name,ch.id AS channel_id,ch.name AS channel_name FROM communities c JOIN community_members cm ON cm.community_id=c.id JOIN community_channels ch ON ch.community_id=c.id WHERE cm.user_id=? ORDER BY c.name,ch.position,ch.created_at LIMIT 300",user.id));
-  return json({items:rows.filter(row=>allowed.has(String(row.community_id)))});
+  const installations=await all(stmt(env.DB_SOCIAL,"SELECT community_id,permissions_json FROM bot_installations WHERE bot_id=? AND status='active' ORDER BY installed_at DESC LIMIT 500",botId));
+  const communityIds=[];
+  for(const row of installations){
+   let permissionData={};try{permissionData=JSON.parse(row.permissions_json||"{}")}catch{}
+   if(botPermissionSet(permissionData).sendMessages&&PROFILE_UUID.test(String(row.community_id||"")))communityIds.push(String(row.community_id));
+  }
+  const uniqueCommunityIds=[...new Set(communityIds)];
+  if(!uniqueCommunityIds.length)return json({items:[],reason:installations.length?"send_messages_permission_required":"bot_not_installed"});
+  const items=[];
+  // Active installation + sendMessages grant is the community-side consent.
+  // The Bot owner need not remain a member to configure their own Bot.
+  for(let offset=0;offset<uniqueCommunityIds.length;offset+=80){
+   const chunk=uniqueCommunityIds.slice(offset,offset+80),marks=chunk.map(()=>"?").join(",");
+   const rows=await all(stmt(env.DB_COMMUNITY,"SELECT c.id AS community_id,c.name AS community_name,ch.id AS channel_id,ch.name AS channel_name,ch.position FROM communities c JOIN community_channels ch ON ch.community_id=c.id WHERE c.id IN ("+marks+") ORDER BY c.name,ch.position,ch.created_at LIMIT 1000",...chunk));
+   items.push(...rows);
+  }
+  return json({items,reason:items.length?"":"no_channels"});
  }
- if(subpath==="integrations"&&method==="GET"){
+if(subpath==="integrations"&&method==="GET"){
   const rows=await all(stmt(env.DB_SOCIAL,"SELECT id,provider,name,repository_full_name,community_id,channel_id,events_json,active,created_at,last_event_at,last_error FROM bot_integrations WHERE bot_id=? ORDER BY created_at DESC LIMIT 100",botId));
   const items=await Promise.all(rows.map(async row=>{
    const community=env.DB_COMMUNITY?await first(stmt(env.DB_COMMUNITY,"SELECT c.name AS community_name,ch.name AS channel_name FROM communities c LEFT JOIN community_channels ch ON ch.id=? AND ch.community_id=c.id WHERE c.id=?",row.channel_id,row.community_id)):null;
@@ -2440,8 +2452,8 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
   if(!PROFILE_UUID.test(communityId)||!PROFILE_UUID.test(channelId))return bad("通知先コミュニティまたはチャンネルが正しくありません",400);
   const events=[...new Set((Array.isArray(b.events)?b.events:[]).map(value=>String(value)).filter(value=>BOT_GITHUB_EVENTS.has(value)))];
   if(!events.length)return bad("少なくとも1つのGitHubイベントを選択してください",400);
-  const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",communityId,user.id));
-  if(!member&&!isSuperAdmin(user))return bad("通知先コミュニティに参加していません",403);
+  // Ownership of this Bot is checked above. The active installation and
+  // sendMessages grant are the community-side authorization.
   const channel=await first(stmt(env.DB_COMMUNITY,"SELECT id FROM community_channels WHERE id=? AND community_id=?",channelId,communityId));
   if(!channel)return bad("通知先チャンネルが見つかりません",404);
   const installation=await first(stmt(env.DB_SOCIAL,"SELECT permissions_json FROM bot_installations WHERE bot_id=? AND community_id=? AND status='active'",botId,communityId));

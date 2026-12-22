@@ -194,11 +194,24 @@
    const repoField=field("GitHubリポジトリ（owner/repository）","githubRepository","text","","Kuro-lab-studio/kurosns");
    const destinationField=node("div","field"),destinationLabel=node("label","","通知先チャンネル"),destination=document.createElement("select");
    destination.id="githubDestination";destinationLabel.htmlFor=destination.id;
+   const placeholder=node("option","","通知先チャンネルを選択");
+   placeholder.value="";placeholder.disabled=true;placeholder.selected=true;destination.append(placeholder);
+   const groups=new Map();
    options.forEach(option=>{
-    const item=node("option","",(option.community_name||"コミュニティ")+" / #"+(option.channel_name||"チャンネル"));
-    item.value=String(option.community_id)+"|"+String(option.channel_id);destination.append(item);
+    const communityId=String(option.community_id||"");
+    if(!groups.has(communityId)){
+     const group=document.createElement("optgroup");
+     group.label=String(option.community_name||"コミュニティ");
+     groups.set(communityId,group);destination.append(group);
+    }
+    const item=node("option","","#"+(option.channel_name||"チャンネル"));
+    item.value=communityId+"|"+String(option.channel_id||"");
+    groups.get(communityId).append(item);
    });
-   if(!options.length){const item=node("option","","Botを追加済みで送信権限のあるチャンネルがありません");item.value="";destination.append(item);destination.disabled=true}
+   if(!options.length){
+    const item=node("option","","送信権限があるBot追加済みチャンネルがありません");
+    item.value="";item.disabled=true;destination.append(item);destination.disabled=true;
+   }
    destinationField.append(destinationLabel,destination);
    const eventWrap=node("div","field"),eventLabel=node("label","","受信するイベント");eventWrap.append(eventLabel);
    const eventDefinitions=[
@@ -227,8 +240,11 @@
     }catch(error){toast(error.message||"GitHub連携を追加できませんでした")}
     finally{add.disabled=false}
    },"");
-   const formHint=node("p","hint","先にこのBotを対象コミュニティへ追加し、「メッセージ送信」権限を有効にしてください。1つのBotに複数リポジトリを登録できます。");
+   add.disabled=!options.length;
+   const emptyReason=optionsResult.reason==="send_messages_permission_required"?"Botはコミュニティに追加されていますが、「メッセージ送信」権限が無効です。インストール先から権限を有効にしてください。":optionsResult.reason==="bot_not_installed"?"先にBotを通知先コミュニティへ追加してください。":"通知先コミュニティにチャンネルがありません。";
+   const formHint=node("p","hint",options.length?"通知先は、このBotが追加済みで「メッセージ送信」権限を持つチャンネルから選べます。Bot所有者が後からコミュニティを退出していても設定できます。":emptyReason);
    form.append(repoField,destinationField,eventWrap,add,formHint);
+   if(!options.length)form.append(button("先にBotをコミュニティへ追加",()=>openInstallFlow(selectedBot),"secondary"));
    host.append(form,node("div","sep"));
    const listHost=node("div","stack");host.append(node("h3","","登録済みGitHub連携"),listHost);
    await refreshGithubIntegrationList(listHost,botPath,integrationResult);

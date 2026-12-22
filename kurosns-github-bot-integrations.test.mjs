@@ -40,7 +40,7 @@ test("Issue assignments and pull-request review events notify without filtering 
 test("Bot Portal supports multiple GitHub repositories per Bot and channel routing", () => {
   const html = read("bots/index.html");
   const script = read("bots/bots.js");
-  assert.match(html, /20261222-github2/);
+  assert.match(html, /20261222-github3/);
   assert.match(script, /GitHub連携/);
   assert.match(script, /integration-options/);
   assert.match(script, /owner\/repository/);
@@ -86,4 +86,8 @@ test("Bot Portal groups eligible destination channels by community", () => {
   assert.match(script, /送信権限があるBot追加済みチャンネルがありません/);
   assert.match(script, /Bot所有者が後からコミュニティを退出していても設定できます/);
   assert.match(script, /先にBotをコミュニティへ追加/);
+  assert.match(script, /Botを追加してチャンネルを読み込む/);
+  assert.match(script, /canInstallBotToCommunity/);
+  assert.match(script, /permissions:\{readMessages:false,sendMessages:true,useCommands:false\}/);
+  assert.match(script, /await selectBot\(selectedBotId\)/);
 });

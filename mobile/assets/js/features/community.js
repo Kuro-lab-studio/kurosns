@@ -1229,7 +1229,9 @@ export function openMember(m){
   const c=cur();if(!c)return;
   const mine=RK[c.role]||0,targetRole=RK[m.role]||1,self=String(m.id)===String(ME.id),memberRoleBadge=communityRoleBadgeData(m),memberRoleLabel=memberRoleBadge?memberRoleBadge.label:(RL[m.role]||RL.member);
   dlg(m.name,(b,close)=>{
-    const top=h('div','mprof'),tx=h('div');tx.append(h('b',null,m.name),h('small',null,'@'+(m.handle||'')+' ・ '+memberRoleLabel+(m.online?' ・ オンライン':'')));top.append(av(m.name,64,m.avatar),tx);b.appendChild(top);
+    const top=h('div','mprof'),tx=h('div'),memberName=h('b',null,m.name);
+    if(m.isBot){const badge=h('span','community-bot-badge','BOT');badge.style.marginLeft='7px';memberName.appendChild(badge)}
+    tx.append(memberName,h('small',null,m.isBot?'BOT アカウント ・ @'+(m.handle||''):'@'+(m.handle||'')+' ・ '+memberRoleLabel+(m.online?' ・ オンライン':'')));top.append(av(m.name,64,m.avatar),tx);b.appendChild(top);
     const actions=h('div','dcol');
     actions.appendChild(bx('プロフィールを見る','ghost',()=>{close();openUser(m.handle)}));
     if(!self&&!m.isBot){const message=bx('メッセージを送る','ghost',async()=>runDialogAction(message,'開始中…',async()=>{const conversation=await API.createConv(m.handle);close();go('chat');selectConv(conversation)}));actions.appendChild(message)}

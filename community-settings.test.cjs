@@ -209,7 +209,7 @@ test("official community administrator is resolved from the kuro_admin Supabase 
 test("community administrators can manage roles without gaining owner-only assignment and transfer actions", () => {
   assert.match(html, /isOwner=c\.role==='owner',canManageRoles=isOwner\|\|c\.role==='admin'/);
   assert.match(html, /const canAssignRole=!member\.isBot&&canManageRoles&&hasCommunityPermission\(c,'manageMembers'\)&&String\(member\.id\)!==String\(ME\.id\)&&member\.role!=='owner'/);
-  assert.match(html, /if\(c\.role==='owner'&&String\(c\.id\)!=='kuro-sns-official-v1'/);
+  assert.match(html, /if\(!member\.isBot&&c\.role==='owner'&&String\(c\.id\)!=='kuro-sns-official-v1'/);
   assert.match(html, /if\(!community\|\|\(!canEditCommunity&&!canReviewRequests\)\)/);
 });
 

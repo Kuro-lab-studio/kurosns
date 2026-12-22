@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja">
+<html lang="ja" class="kuro-mobile-document">
 <head>
 <style>
 #llocalform{display:none!important}
@@ -34,21 +34,21 @@
 </script>
 
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- 変更: 縦向き固定（スマホ向け）。[2026-12-21] アクセシビリティのためピンチズームは許可 -->
-<link rel="manifest" href="/manifest.webmanifest">
-<style>@media(max-width:760px){html,body{touch-action:manipulation}}/* [2026-12-15] 高速化: 画面外の投稿・メッセージは描画を後回しにしてスクロールを軽くする */
-.post{content-visibility:auto;contain-intrinsic-size:auto 320px}
-@media(max-width:760px){.msg,.cm{content-visibility:auto;contain-intrinsic-size:auto 72px}}
-</style>
-<script>
-if(window.screen&&screen.orientation&&typeof screen.orientation.lock==='function'){screen.orientation.lock('portrait').catch(function(){})}
-</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>KUROSNS（KURO SNS）公式｜ソーシャルネットワーク</title>
 <meta name="description" content="KUROSNS（KURO SNS）はKUROLABが開発・運用する日本語対応のWebソーシャルネットワークです。投稿・写真・動画・ストーリー、個人・グループチャット、コミュニティ、音声・ビデオ通話をPC・スマートフォンで利用できます。公式サイト：https://kurosns.cc.cd/">
 <meta name="application-name" content="KURO SNS">
 <meta name="author" content="KUROLAB">
 <meta name="theme-color" content="#4F46E5">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="/mobile/manifest.webmanifest">
+<!-- 変更: 縦向き固定（スマホ向け）。[2026-12-21] アクセシビリティのためピンチズームは許可 -->
+<style>@media(max-width:760px){html,body{touch-action:manipulation}}</style>
+<script>
+if(window.screen&&screen.orientation&&typeof screen.orientation.lock==='function'){screen.orientation.lock('portrait').catch(function(){})}
+</script>
 <meta name="robots" content="index,follow">
 <link rel="canonical" href="https://kurosns.cc.cd/">
 <link rel="icon" type="image/png" sizes="48x48" href="/logo/kurolab_icon_maru_48.png">
@@ -86,16 +86,8 @@ if(window.screen&&screen.orientation&&typeof screen.orientation.lock==='function
   }
 }
 </script>
-<!-- KURO SNS production UI. API requests use the dedicated KURO SNS Cloudflare Worker. -->
-<!-- [2026-12-15] 読み込み高速化: 接続を先に張り、フォントCSSは描画を止めない -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="preconnect" href="https://cdn.jsdelivr.net">
-<link rel="preconnect" href="https://api.kurosns.cc.cd">
-<!-- [2026-12-15] 高速化: 認証SDKを先読みして初期表示の待ちを減らす -->
-<link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0">
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<noscript><link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet"></noscript>
+<!-- KURO SNS mobile UI. API requests use the dedicated KURO SNS Cloudflare Worker. -->
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
 :root{
   --accent:#4F46E5;
@@ -125,24 +117,23 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .badge{min-width:20px;height:20px;border-radius:10px;background:var(--danger);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 6px}
 .dot{width:8px;height:8px;border-radius:4px;background:var(--online);display:inline-block}
 .btn{height:44px;padding:0 22px;border-radius:22px;background:var(--accent-solid);color:#fff;font-size:14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
-.btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
 .btn:hover{filter:brightness(1.08)}
 
 /* ===== layout ===== */
 .shell{display:flex;height:100vh;min-width:0}
-.nav{width:260px;flex:none;background:var(--card);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:20px 14px}
+.nav{width:260px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:20px 14px}
 .logo{display:flex;align-items:center;gap:10px;font-size:24px;font-weight:900;padding:0 10px 20px}
-.logo img.logo-mark{width:40px;height:40px;flex:none;display:block;object-fit:contain;border-radius:10px}.logo span{white-space:nowrap}.logo img.logo-mark{filter:none!important}html.dark .logo img.logo-mark{filter:invert(1)!important}
+.logo img.logo-mark{width:40px;height:40px;flex:none;display:block;object-fit:contain;border-radius:10px}.logo span{white-space:nowrap}.logo img.logo-mark{filter:none!important}html.dark .logo img.logo-mark{filter:none!important}
 .navitem{height:52px;min-width:0;border-radius:14px;padding:0 14px;display:flex;align-items:center;gap:14px;font-size:16px;font-weight:500;color:var(--ink);width:100%;position:relative}
-.navitem:hover{background:var(--bg)}
+.navitem:hover{background:#F4F4FA}
 .navitem.active{background:var(--accent-soft);color:var(--accent);font-weight:700}
 .navitem .badge{margin-left:auto}
 .nav .post-btn{margin:16px 6px 0;height:52px;border-radius:26px;font-size:15px}
-/* 変更: .me は自分のメッセージ(.msg.me)と衝突するため .nav 配下に限定 */
-.nav .me{margin-top:auto;display:flex;align-items:center;gap:10px;padding:10px;border-radius:14px}
-.nav .me:hover{background:var(--bg)}
-.nav .me .t{flex:1;min-width:0;font-size:14px;line-height:1.3}
-.nav .me .t span{display:block;font-size:12px;color:var(--muted)}
+.me{margin-top:auto;display:flex;align-items:center;gap:10px;padding:10px;border-radius:14px}
+.me:hover{background:#F4F4FA}
+.me .t{flex:1;min-width:0;font-size:14px;line-height:1.3}
+.me .t span{display:block;font-size:12px;color:var(--muted)}
 
 .main{flex:1;min-width:0;display:flex}
 .view{display:none;flex:1;min-width:0}
@@ -150,12 +141,11 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 
 /* ===== HOME ===== */
 .feedcol{flex:1;min-width:0;max-width:680px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;height:100vh}
-.feedhead{flex:none;position:sticky;top:0;z-index:30;max-height:100px;overflow:hidden;background:var(--card);border-bottom:1px solid var(--line);transition:max-height .22s ease,border-color .22s ease}
-.feedhead h1{display:none}
-.feedhead.tabs-collapsed{max-height:0;border-bottom-color:transparent}
+.feedhead{flex:none;background:#fff;border-bottom:1px solid var(--line)}
+.feedhead h1{margin:0;font-size:18px;font-weight:900;padding:16px 20px 0}
 .tabs{display:flex}
 .tabs button{flex:1;height:48px;font-size:14px;font-weight:500;color:var(--muted);border-bottom:3px solid transparent;text-align:center}
-.tabs button:hover{background:var(--bg)}
+.tabs button:hover{background:#F8F8FC}
 .tabs button.on{color:var(--ink);font-weight:700;border-color:var(--accent)}
 .feed-displaybar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:11px}
 .feed-displaybar button,.feed-displaybar select{border:1px solid var(--line);border-radius:14px;padding:5px 10px;background:var(--card);color:var(--accent);font-size:11px;font-weight:700}
@@ -171,30 +161,30 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #posts.compact-feed .post .body{line-height:1.5}
 #posts.compact-feed .actions{gap:22px;margin-top:2px}
 .feedscroll{flex:1;min-height:0;overflow-y:auto}
-.composer{background:var(--card);border-bottom:1px solid var(--line);padding:16px 20px;display:flex;gap:14px}
+.composer{background:#fff;border-bottom:1px solid var(--line);padding:16px 20px;display:flex;gap:14px}
 .composer .box{flex:1;min-width:0}
 .composer textarea{width:100%;border:0;outline:none;resize:none;font-size:16px;line-height:1.6;height:56px;color:var(--ink);background:transparent}
 .composer .bar{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:10px}
 .composer .tools{display:flex;color:var(--accent)}
 .iconbtn{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%}
-.iconbtn:hover{background:var(--bg)}
+.iconbtn:hover{background:#F0F0F8}
 .composer .btn{height:40px;padding:0 20px}
-.stories{display:flex;flex:none;align-items:flex-start;gap:10px;min-height:148px;padding:10px 20px 12px;background:var(--card);border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none}
+.stories{display:flex;flex:none;align-items:flex-start;gap:10px;min-height:148px;padding:10px 20px 12px;background:#fff;border-bottom:1px solid var(--line);overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none}
 .stories::-webkit-scrollbar{display:none}
 .story{width:88px;flex:0 0 88px;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:12px;border:0;background:transparent;color:var(--ink);cursor:pointer;scroll-snap-align:start}
 .story-bubble-slot{width:100%;height:42px;flex:none;display:flex;align-items:flex-end;justify-content:center;overflow:visible}
-.story-bubble{position:relative;display:-webkit-box;width:94px;max-width:100%;max-height:38px;min-height:29px;padding:5px 8px;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;border:1px solid #e8e8ef;border-radius:13px;background:var(--card);box-shadow:0 2px 7px rgba(20,20,43,.10);color:#45455c;font-size:10px;font-weight:500;line-height:1.3;text-align:center;overflow-wrap:anywhere;cursor:pointer;pointer-events:auto;transition:width .2s ease, padding .2s ease, box-shadow .2s ease}
+.story-bubble{position:relative;display:-webkit-box;width:94px;max-width:100%;max-height:38px;min-height:29px;padding:5px 8px;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;border:1px solid #e8e8ef;border-radius:13px;background:#fff;box-shadow:0 2px 7px rgba(20,20,43,.10);color:#45455c;font-size:10px;font-weight:500;line-height:1.3;text-align:center;overflow-wrap:anywhere;cursor:pointer;pointer-events:auto;transition:width .2s ease, padding .2s ease, box-shadow .2s ease}
 .story-bubble:focus-visible,.story-caption:focus-visible{outline:3px solid #a5a2fa;outline-offset:3px}
-.story-bubble.expanded{position:fixed;z-index:110;transform:none;display:block;width:min(300px,calc(100vw - 28px));max-width:calc(100vw - 28px);max-height:min(55vh,380px);overflow:auto;padding:15px 17px;border-radius:16px;background:var(--card);box-shadow:0 10px 35px rgba(0,0,0,.25);font-size:14px;line-height:1.7;text-align:left;white-space:pre-wrap;-webkit-line-clamp:unset}
+.story-bubble.expanded{position:fixed;z-index:110;transform:none;display:block;width:min(300px,calc(100vw - 28px));max-width:calc(100vw - 28px);max-height:min(55vh,380px);overflow:auto;padding:15px 17px;border-radius:16px;background:#fff;box-shadow:0 10px 35px rgba(0,0,0,.25);font-size:14px;line-height:1.7;text-align:left;white-space:pre-wrap;-webkit-line-clamp:unset}
 .story-bubble.expanded::after{display:none}
-.story-bubble::after{content:"";position:absolute;left:50%;bottom:-5px;width:8px;height:8px;transform:translateX(-50%) rotate(45deg);background:var(--card);border-right:1px solid #e8e8ef;border-bottom:1px solid #e8e8ef}
+.story-bubble::after{content:"";position:absolute;left:50%;bottom:-5px;width:8px;height:8px;transform:translateX(-50%) rotate(45deg);background:#fff;border-right:1px solid #e8e8ef;border-bottom:1px solid #e8e8ef}
 .story .ring{margin-top:0}
 .ring{width:64px;height:64px;flex:none;border-radius:50%;padding:3px;display:flex;align-items:center;justify-content:center;background:linear-gradient(45deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5)}
 .ring .avatar{width:58px!important;height:58px!important;font-size:19px!important;border:2px solid #fff;overflow:hidden}
 .ring.unseen{background:conic-gradient(#feda75 0deg,#fa7e1e 75deg,#d62976 160deg,#962fbf 245deg,#4f5bd5 320deg,#feda75 360deg)}
 .ring.seen{background:#c9c9d5}
 .ring.own{background:linear-gradient(45deg,var(--accent),#a5a2fa)}
-.ring.add{border:2px dashed #B8B8CC;display:flex;align-items:center;justify-content:center;color:var(--accent);padding:0;background:var(--card)}
+.ring.add{border:2px dashed #B8B8CC;display:flex;align-items:center;justify-content:center;color:var(--accent);padding:0;background:#fff}
 .ring.add span{font-size:28px;line-height:1}
 .story .story-label{max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:760px){.stories{gap:8px;min-height:144px;padding:9px 14px 10px}.story{width:82px;flex-basis:82px}.story-bubble{width:88px;font-size:10px}.story-bubble-slot{height:40px}.ring{width:60px;height:60px}.ring .avatar{width:54px!important;height:54px!important}.story .story-label{max-width:80px}}
@@ -204,7 +194,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .story-head small{display:block;color:#c9c9e0;font-size:12px;margin-top:2px}
 .story-progress{display:flex;gap:4px}
 .story-progress i{height:3px;flex:1;border-radius:3px;background:#55556d}
-.story-progress i.done,.story-progress i.current{background:var(--card)}
+.story-progress i.done,.story-progress i.current{background:#fff}
 .story-content{min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
 .story-image{display:block;max-width:100%;max-height:58vh;object-fit:contain;border-radius:12px}
 .story-caption{width:100%;max-height:8.5em;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.7;cursor:pointer;transition:max-height .22s ease}
@@ -221,18 +211,16 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .story-reply-row{display:flex;gap:7px;align-items:center}
 .story-reply-row input{flex:1;min-width:0;height:40px;padding:0 13px;border:1px solid #55556d;border-radius:20px;background:#292940;color:#fff;font:inherit;font-size:13px;outline:none}
 .story-reply-row input::placeholder{color:#bcbcd0}
-.story-reply-row button{height:40px;padding:0 15px;border-radius:20px;background:var(--card);color:#24243c;font-size:12px;font-weight:800}
-.msg-content{display:flex;flex-direction:column;align-items:flex-start;max-width:min(420px,calc(100% - 48px));min-width:0}
-.msg.me .msg-content{align-items:flex-end}
-.msg-reactions{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px;max-width:100%}
-.msg-reaction{min-height:25px;padding:2px 7px;border:1px solid rgba(130,130,155,.35);border-radius:14px;background:rgba(130,130,155,.12);color:var(--ink);font-size:12px;line-height:1.2;white-space:nowrap}
+.story-reply-row button{height:40px;padding:0 15px;border-radius:20px;background:#fff;color:#24243c;font-size:12px;font-weight:800}
+.msg-reactions{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.msg-reaction{min-height:25px;padding:2px 7px;border:1px solid rgba(130,130,155,.35);border-radius:14px;background:rgba(130,130,155,.12);color:inherit;font-size:12px;line-height:1.2}
 .msg-reaction[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
-.kuro-message-sticker{display:block;width:min(200px,56vw);max-width:100%;height:auto;max-height:200px;object-fit:contain;object-position:center;margin:7px 0;border-radius:10px;cursor:default;user-select:none}
-.kuro-sticker-dialog-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:10px;max-height:min(55vh,430px);overflow:auto;padding:4px}
+.kuro-message-sticker{display:block;width:min(180px,48vw);max-height:180px;object-fit:contain;margin:7px 0;border-radius:10px;user-select:none}
+.kuro-sticker-dialog-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:9px;max-height:min(55vh,430px);overflow:auto;padding:4px}
 .kuro-sticker-dialog-pack{grid-column:1/-1;margin:8px 0 0;color:var(--muted);font-size:12px;font-weight:850}
-.kuro-sticker-choice{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:116px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer}
+.kuro-sticker-choice{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:92px;padding:7px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);cursor:pointer}
 .kuro-sticker-choice:hover{border-color:var(--accent);background:var(--accent-soft)}
-.kuro-sticker-choice img{width:88px;height:88px;max-width:100%;object-fit:contain}.kuro-sticker-choice small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}
+.kuro-sticker-choice img{width:64px;height:64px;object-fit:contain}.kuro-sticker-choice small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px}
 .kuro-sticker-picker-overlay{position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.48);backdrop-filter:blur(3px)}
 .kuro-sticker-picker{display:flex;flex-direction:column;width:min(390px,calc(100vw - 28px));max-height:min(560px, min(72vh,620px));overflow:hidden;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink);box-shadow:0 18px 60px rgba(0,0,0,.28)}
 .kuro-sticker-picker-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line);font-size:14px;font-weight:850}
@@ -262,12 +250,12 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .call-history-detail-item{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line)}
 .call-history-detail-item small{color:var(--muted)}
 .call-history-detail-item b{text-align:right;overflow-wrap:anywhere}
+.chat-profile-share{display:flex;align-items:center;gap:10px;width:min(300px,70vw);max-width:100%;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);text-align:left;cursor:pointer}.chat-profile-share .avatar{flex:none}.chat-profile-share-details{display:grid;gap:3px;min-width:0;flex:1}.chat-profile-share-details b{font-size:13px}.chat-profile-share-details small{color:var(--muted);font-size:11px;overflow-wrap:anywhere}.chat-profile-share-arrow{font-size:22px;color:var(--muted)}
 .msg .bubble{cursor:pointer;transition:box-shadow .12s}
 .msg .bubble:hover{box-shadow:0 2px 10px rgba(20,20,43,.08)}
 .msg .bubble.sticker-only,.msg.me .bubble.sticker-only{max-width:min(200px,56vw);padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;color:inherit!important}
 .msg .bubble.sticker-only:hover{box-shadow:none!important}
 .msg .bubble.sticker-only .kuro-message-sticker{margin:0;border-radius:0}
-.chat-profile-share{display:flex;align-items:center;gap:10px;width:min(300px,70vw);max-width:100%;margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);text-align:left;cursor:pointer}.chat-profile-share .avatar{flex:none}.chat-profile-share-details{display:grid;gap:3px;min-width:0;flex:1}.chat-profile-share-details b{font-size:13px}.chat-profile-share-details small{color:var(--muted);font-size:11px;overflow-wrap:anywhere}.chat-profile-share-arrow{font-size:22px;color:var(--muted)}
 .dm-group-invite{margin-top:9px;padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--bg);min-width:min(270px,65vw);max-width:100%;cursor:default}
 .dm-group-invite-head{display:flex;align-items:center;gap:10px;min-width:0}
 .dm-group-invite-head .avatar{flex:none}
@@ -280,6 +268,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .dm-group-invite-actions button{font-size:12px;padding:8px 12px;border-radius:9px}
 .dm-group-invite-response{margin-top:9px;padding:9px 11px;border-radius:9px;background:var(--bg);font-size:12px;color:var(--muted)}
 .msg-reactions:empty{display:none}
+.msg-reaction{margin-top:7px}
 .chat-message-menu{position:fixed;z-index:120;min-width:210px;max-width:min(280px,calc(100vw - 24px));padding:6px;background:var(--card);border:1px solid var(--line);border-radius:13px;box-shadow:0 14px 36px rgba(20,20,43,.2);color:var(--ink)}
 .chat-message-menu[hidden]{display:none}
 .chat-message-menu button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border-radius:8px;font-size:13px;text-align:left}
@@ -322,7 +311,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .profile-external-manager-status.error{color:var(--danger)}
 .profile-external-manager-status.success{color:var(--online)}
 @media(max-width:520px){.profile-external-form-grid{grid-template-columns:1fr}.profile-external-row{align-items:flex-start;flex-direction:column}.profile-external-row-actions{width:100%;justify-content:flex-start}}
-.post{margin-top:10px;background:var(--card);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.post{margin-top:10px;background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .post.text{display:flex;gap:14px;padding:16px 20px}
 .quoted-post{margin:10px 0 2px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);min-width:0}
 .quoted-post-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;font-size:12px;color:var(--muted)}
@@ -336,7 +325,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .post .body{font-size:15px;line-height:1.75;margin-top:4px;word-break:break-word}
 .actions{display:flex;gap:36px;margin-top:6px}
 .act{height:44px;min-width:44px;display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);border-radius:22px;padding:0 6px;margin-left:-6px}
-.act:hover{background:var(--bg)}
+.act:hover{background:#F4F4FA}
 .act svg{width:19px;height:19px}
 .like.on{color:var(--danger)}
 .like.on svg{fill:var(--danger)}
@@ -348,11 +337,12 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .photobar .like.on{color:var(--danger)}
 .photobar .iconbtn svg{width:24px;height:24px}
 .caption{padding:0 20px 16px;font-size:14px;line-height:1.7}
+
 .rightcol{width:340px;flex:none;padding:20px 20px 20px 24px;overflow-y:auto;height:100vh;display:flex;flex-direction:column;gap:16px}
-.search{height:48px;border-radius:24px;background:var(--card);border:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 16px;color:var(--muted)}
+.search{height:48px;border-radius:24px;background:#fff;border:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 16px;color:var(--muted)}
 .search input{flex:1;min-width:0;border:0;outline:none;font-size:14px;background:transparent;color:var(--ink)}
 .right-search-row{display:flex;align-items:center;gap:8px}.right-search-row .search{flex:1;min-width:0}.right-search-row .btn{height:44px;padding:0 14px;white-space:nowrap;font-size:12px}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.panel{background:#fff;border:1px solid var(--line);border-radius:18px;overflow:hidden}
 .panel h2{margin:0;padding:14px 16px 6px;font-size:16px;font-weight:900}
 .voiceroom{display:flex;align-items:center;gap:12px;padding:12px 16px}
 .voiceroom .ico{width:44px;height:44px;border-radius:14px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;flex:none}
@@ -360,7 +350,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .voiceroom .t span{display:block;font-size:12px;font-weight:400;color:var(--muted)}
 .voiceroom .btn{height:36px;padding:0 14px;font-size:13px}
 .trend{padding:10px 16px;font-size:14px;font-weight:700;width:100%;display:block}
-.trend:hover{background:var(--bg)}
+.trend:hover{background:#F8F8FC}
 .trend span{display:block;font-size:12px;font-weight:400;color:var(--muted)}
 .who{display:flex;align-items:center;gap:12px;padding:10px 16px}
 .who .avatar{width:40px;height:40px;font-size:15px}
@@ -372,11 +362,11 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .rail{width:72px;flex:none;background:var(--ink);display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px 0;overflow-y:auto}
 .srv{width:48px;height:48px;border-radius:24px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:18px;color:var(--ink);position:relative;transition:border-radius .15s;text-align:center}
 .srv:hover,.srv.on{border-radius:16px}
-.srv.on::before{content:"";position:absolute;left:-12px;top:8px;width:4px;height:32px;border-radius:0 4px 4px 0;background:var(--card)}
+.srv.on::before{content:"";position:absolute;left:-12px;top:8px;width:4px;height:32px;border-radius:0 4px 4px 0;background:#fff}
 .srv .badge{position:absolute;right:-5px;bottom:-4px;border:2px solid var(--ink)}
 .rail hr{width:30px;border:0;height:2px;background:#3A3A60;margin:0}
 .srv.new{border:2px dashed #5A5A85;color:#C9C9E0}
-.chpanel{width:250px;flex:none;background:var(--card);border-right:1px solid var(--line);display:flex;flex-direction:column;height:100vh}
+.chpanel{width:250px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;height:100vh}
 .chhead{padding:16px;border-bottom:1px solid var(--line);flex:none}
 .chhead .row{display:flex;align-items:center;justify-content:space-between;font-size:17px;font-weight:900}
 .chhead .on{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:4px}
@@ -384,7 +374,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .sect{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.08em;padding:6px 10px}
 .sect.gap{padding-top:18px}
 .ch{width:100%;height:40px;border-radius:10px;padding:0 10px;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500}
-.ch:hover{background:var(--bg)}
+.ch:hover{background:#F4F4FA}
 .ch .h{width:16px;text-align:center;font-size:18px;color:var(--muted)}
 .ch .n{flex:1}
 .ch.unread{font-weight:700}
@@ -402,9 +392,9 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .voicebar .t b i{width:8px;height:8px;border-radius:4px;background:#7FE0A8}
 .voicebar button{width:40px;height:40px;border-radius:12px;background:#2E2E52;display:flex;align-items:center;justify-content:center;color:#fff}
 .voicebar button.leave{background:var(--danger)}
-.voicebar button.muted{background:var(--card);color:var(--ink)}
+.voicebar button.muted{background:#fff;color:var(--ink)}
 
-.msgpane{flex:1;min-width:0;display:flex;flex-direction:column;height:100vh;background:var(--card)}
+.msgpane{flex:1;min-width:0;display:flex;flex-direction:column;height:100vh;background:#fff}
 .msghead{height:60px;flex:none;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 20px;font-size:16px;font-weight:900}
 .msghead small{font-size:13px;font-weight:400;color:var(--muted);padding-left:12px;border-left:1px solid var(--line)}
 .msgs{flex:1;min-height:0;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:18px}
@@ -430,45 +420,37 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .cm .nm span{font-size:12px;font-weight:400;color:var(--muted);margin-left:8px}
 .cm .nm .community-role-badge{display:inline-flex;align-items:center;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:1.45;font-weight:800;margin-left:7px;padding:2px 7px;border-radius:999px;color:var(--ink);background:color-mix(in srgb,var(--community-role-color) 18%,var(--card));border:1px solid color-mix(in srgb,var(--community-role-color) 34%,var(--line))}
 .community-role-tag{background:color-mix(in srgb,var(--community-role-color) 18%,var(--card))!important;color:var(--ink)!important;border:1px solid color-mix(in srgb,var(--community-role-color) 34%,var(--line))!important}
-.cm .tx{font-size:15px;line-height:1.65;margin-top:2px;word-break:break-word;white-space:pre-wrap} /* [2026-12-15] 改行を表示 */
+.cm .tx{font-size:15px;line-height:1.65;margin-top:2px;word-break:break-word}
 .composer2{flex:none;padding:0 20px 20px}
-.composer2 .field{min-height:48px;border-radius:14px;background:var(--bg);display:flex;align-items:flex-end;padding:4px 6px 4px 16px} /* [2026-12-15] 複数行入力で伸びる */
-.composer2 textarea{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink);resize:none;line-height:1.4;max-height:calc(1.4em*6);overflow-y:auto;padding:9px 0;font-family:inherit;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word} /* [2026-12-15] 長文は横スクロールせず折り返す */ /* [2026-12-15] 最大6行まで伸びて全体が見える */
+.composer2 .field{height:48px;border-radius:14px;background:#F0F0F8;display:flex;align-items:center;padding:0 6px 0 16px}
+.composer2 input{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink)}
 .composer2 .send{width:42px;height:42px;flex:none}
 .composer2 button:disabled{opacity:.42;cursor:not-allowed}
 .community-empty{margin:auto;padding:28px 20px;text-align:center;color:var(--muted);font-size:14px;line-height:1.8}
 .community-empty strong{display:block;margin-bottom:6px;color:var(--ink);font-size:16px}
-.members{width:240px;flex:none;background:var(--card);border-left:1px solid var(--line);overflow-y:auto;height:100vh;padding:16px 10px}
+.members{width:240px;flex:none;background:#fff;border-left:1px solid var(--line);overflow-y:auto;height:100vh;padding:16px 10px}
 .members .mem{height:44px}
 .members .mem .avatar{width:32px;height:32px;font-size:13px}
 @media (max-width:1380px){.members{display:none}}
 
 /* ===== CHAT ===== */
-.convlist{width:340px;flex:none;background:var(--card);border-right:1px solid var(--line);display:flex;flex-direction:column;height:100vh}
+.convlist{width:340px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;height:100vh}
 .convlist h1{margin:0;font-size:20px;font-weight:900;padding:20px 20px 12px}
-.convlist .search{margin:0 16px 8px;height:44px;background:var(--bg);border:0}
+.convlist .search{margin:0 16px 8px;height:44px;background:#F0F0F8;border:0}
 .conv{width:100%;display:flex;align-items:center;gap:12px;padding:12px 20px}
-.conv:hover{background:var(--bg)}
+.conv:hover{background:#F8F8FC}
 .conv.sel{background:var(--accent-soft)}
 .conv .avatar{width:48px;height:48px;font-size:18px}
 .conv .t{flex:1;min-width:0;font-size:14px;font-weight:700;line-height:1.4}
 .conv .t span{display:block;font-size:13px;font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .conv .r{display:flex;flex-direction:column;align-items:flex-end;gap:6px;font-size:11px;color:var(--muted)}
 .chatpane{flex:1;min-width:0;display:flex;flex-direction:column;height:100vh;background:#EDEDF7}
-.chathead{height:64px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px 0 20px;background:var(--card);border-bottom:1px solid var(--line)}
+.chathead{height:64px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px 0 20px;background:#fff;border-bottom:1px solid var(--line)}
 .chathead .who2{flex:1;min-width:0}
 .chathead .who2 b{display:block;font-size:16px}
 .chathead .who2 span{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
-.chat-head-action{flex:none;border:1px solid var(--line);border-radius:18px;padding:7px 12px;color:var(--ink);font-size:12px;font-weight:700;background:var(--card)}
+.chat-head-action{flex:none;border:1px solid var(--line);border-radius:18px;padding:7px 12px;color:var(--ink);font-size:12px;font-weight:700;background:#fff}
 .chat-head-action[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
-.chat-head-icon{width:38px;height:38px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center}
-.chat-settings-menu[hidden]{display:none}.chat-settings-menu{position:fixed;z-index:1200;min-width:220px;max-width:calc(100vw - 24px);padding:6px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 36px #0003}.chat-settings-menu button{display:flex;width:100%;align-items:center;gap:11px;padding:12px;border:0;border-radius:9px;background:transparent;color:var(--ink);text-align:left;font:inherit;font-size:13px}.chat-settings-menu button:hover,.chat-settings-menu button:active{background:var(--accent-soft)}.chat-settings-menu button.danger{color:var(--danger,#d33)}.chat-settings-menu .menu-divider{height:1px;background:var(--line);margin:4px 6px}
-.chat-call-choices[hidden]{display:none}.chat-call-choices{display:flex;align-items:center;gap:6px;max-width:0;opacity:0;overflow:hidden;transform:translateX(8px);transition:max-width .22s ease,opacity .18s ease,transform .22s ease}
-.chat-call-choices:not([hidden]){max-width:230px;opacity:1;transform:translateX(0)}
-.chat-call-choices button{height:38px;display:flex;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--line);border-radius:20px;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:800;white-space:nowrap}
-.chat-call-choices button .i{width:17px;height:17px}
-.chathead .chat-head-icon[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
-@media(max-width:640px){.chat-call-choices button{padding:0 8px;gap:4px}.chat-call-choices button span{font-size:10px}.chathead{gap:5px}}
 .group-settings-section{display:flex;flex-direction:column;gap:10px;padding:18px 20px;background:var(--card);border:1px solid var(--line);border-radius:16px}
 .group-settings-section>.dsec{margin:0;color:var(--muted);font-size:12px;font-weight:800;letter-spacing:.04em}
 .group-settings-members{display:flex;flex-direction:column;gap:2px}
@@ -517,7 +499,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .group-settings-notification-text small{font-size:12px;color:var(--muted)}
 .group-settings-danger{border-color:#f0d7d9}
 @media(max-width:640px){.workspace-scroll{padding:14px 12px 28px}.group-settings-section{padding:15px 14px}.chathead{gap:6px;padding:0 8px}.chat-head-action{padding:6px 9px;font-size:11px}}
-.chat-searchbar{display:flex;align-items:center;gap:8px;padding:9px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+.chat-searchbar{display:flex;align-items:center;gap:8px;padding:9px 14px;background:#fff;border-bottom:1px solid var(--line)}
 .chat-searchbar[hidden]{display:none}
 .chat-searchbar input{flex:1;min-width:0;height:36px;border:1px solid var(--line);border-radius:18px;padding:0 12px;background:var(--bg);color:var(--ink)}
 .chat-searchbar button{font-size:12px;color:var(--accent);font-weight:700}
@@ -526,7 +508,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .chat-empty{margin:auto;max-width:380px;padding:32px 22px;text-align:center;color:var(--muted);font-size:14px;line-height:1.8}
 .chat-empty strong{display:block;margin-bottom:6px;color:var(--ink);font-size:16px}
 .chat-head-action[hidden],.inputbar[hidden]{display:none}
-.chat-reply-preview{display:flex;align-items:center;gap:12px;padding:8px 16px;background:var(--card);border-top:1px solid var(--line)}
+.chat-reply-preview{display:flex;align-items:center;gap:12px;padding:8px 16px;background:#fff;border-top:1px solid var(--line)}
 .chat-reply-preview[hidden]{display:none}
 .chat-reply-preview>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;border-left:3px solid var(--accent);padding-left:10px}
 .chat-reply-preview small{font-size:11px;color:var(--accent);font-weight:700}
@@ -545,33 +527,32 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .msg{display:flex;gap:10px;align-items:flex-end}
 .msg.me{justify-content:flex-end;gap:8px}
 .msg .avatar{width:36px;height:36px;font-size:14px}
-.bubble{max-width:420px;background:var(--card);border-radius:20px 20px 20px 4px;padding:11px 16px;font-size:15px;line-height:1.6;word-break:break-word;white-space:pre-wrap} /* [2026-12-15] 改行を表示 */
-/* [2026-12-15] 長押しでiOSの青いテキスト選択が出ないよう、メッセージ行と子要素全て選択不可に（コピーは長押しメニューから） */
-.msgs,.msgs *,.msg,.cm,.msg *,.cm *{-webkit-touch-callout:none!important;-webkit-user-select:none!important;user-select:none!important} /* [2026-12-16] iOS実機でまだ青い選択が出たため、コンテナ全体に!importantで強化（入力欄は.msgsの外） */
-.msgs img{-webkit-user-drag:none} /* [2026-12-16] 画像長押しのコールアウト/ドラッグ抑止 */
+.bubble{max-width:420px;background:#fff;border-radius:20px 20px 20px 4px;padding:11px 16px;font-size:15px;line-height:1.6;word-break:break-word}
 .msg.me .bubble{background:var(--accent-solid);color:#fff;border-radius:20px 20px 4px 20px}
+.msg.me .msg-reaction{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.28);color:#fff}
+.msg.me .msg-reaction[aria-pressed="true"]{background:rgba(255,255,255,.3);border-color:#fff}
 .stamp{font-size:11px;color:var(--muted);flex:none;display:flex;flex-direction:column}
 .msg.me .stamp{align-items:flex-end}
-.sharecard{width:280px;background:var(--card);border-radius:20px 20px 20px 4px;overflow:hidden}
+.sharecard{width:280px;background:#fff;border-radius:20px 20px 20px 4px;overflow:hidden}
 .sharecard svg{display:block}
 .sharecard div{padding:10px 16px 14px;font-size:14px;line-height:1.5}
 .sharecard small{display:block;font-size:12px;color:var(--muted)}
-.typing{background:var(--card);border-radius:20px 20px 20px 4px;padding:15px 18px;display:flex;gap:5px}
+.typing{background:#fff;border-radius:20px 20px 20px 4px;padding:15px 18px;display:flex;gap:5px}
 .typing i{width:7px;height:7px;border-radius:4px;background:#B8B8CC;animation:blink 1.2s infinite}
 .typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
 @keyframes blink{0%,60%,100%{opacity:.35}30%{opacity:1}}
-.inputbar{flex:none;display:flex;align-items:flex-end;gap:4px;padding:12px 16px;background:var(--card);border-top:1px solid var(--line)} /* [2026-12-15] ボタンは下端に残す */
-.inputbar .field{flex:1;min-width:0;min-height:48px;border-radius:24px;background:var(--bg);display:flex;align-items:flex-end;padding:4px 6px 4px 18px} /* [2026-12-15] 複数行入力で伸びる */
-.inputbar textarea{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink);resize:none;line-height:1.4;max-height:calc(1.4em*6);overflow-y:auto;padding:9px 0;font-family:inherit;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word} /* [2026-12-15] 長文は横スクロールせず折り返す */ /* [2026-12-15] 最大6行まで伸びて全体が見える */
+.inputbar{flex:none;display:flex;align-items:center;gap:4px;padding:12px 16px;background:#fff;border-top:1px solid var(--line)}
+.inputbar .field{flex:1;min-width:0;height:48px;border-radius:24px;background:#F0F0F8;display:flex;align-items:center;padding:0 6px 0 18px}
+.inputbar input{flex:1;min-width:0;border:0;background:transparent;outline:none;font-size:15px;color:var(--ink)}
 .send{width:48px;height:48px;border-radius:24px;background:var(--accent-solid);color:#fff;display:flex;align-items:center;justify-content:center;margin-left:6px}
 
 /* ===== PROFILE ===== */
 .profwrap{flex:1;min-width:0;overflow-y:auto;height:100vh}
-.prof{max-width:900px;margin:0 auto;background:var(--card);min-height:100%;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+.prof{max-width:900px;margin:0 auto;background:#fff;min-height:100%;border-left:1px solid var(--line);border-right:1px solid var(--line)}
 .banner{height:200px;background:#C9D2FF;position:relative;overflow:hidden}
 .banner i{position:absolute;display:block}
 .pmain{padding:0 32px;position:relative}
-.pav{box-sizing:border-box;width:128px;height:128px;border-radius:50%;border:4px solid #fff;margin-top:-64px;background:var(--card);position:relative;overflow:hidden}
+.pav{box-sizing:border-box;width:128px;height:128px;border-radius:50%;border:4px solid #fff;margin-top:-64px;background:#fff;position:relative;overflow:hidden}
 .pav .avatar{box-sizing:border-box;width:100%;height:100%;margin:0;font-size:44px;font-weight:900;border:3px solid var(--accent);overflow:hidden}
 .pactions{position:absolute;right:32px;top:14px;display:flex;gap:8px}
 @media(max-width:900px){.pactions{position:static;margin:12px 0 0;justify-content:flex-start;flex-wrap:wrap}.pactions .btn{min-height:40px}}
@@ -583,9 +564,9 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .hl{display:flex;gap:20px;padding:20px 32px 16px;overflow-x:auto}
 .hl div{width:72px;flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px}
 .hl .avatar{width:68px;height:68px;font-size:20px;border:1px solid var(--line)}
-.ptabs{display:flex;border-top:1px solid var(--line);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card);z-index:1}
+.ptabs{display:flex;border-top:1px solid var(--line);border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:1}
 .ptabs button{flex:1;height:52px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:500;color:var(--muted);border-bottom:3px solid transparent;text-align:center}
-.ptabs button:hover{background:var(--bg)}
+.ptabs button:hover{background:#F8F8FC}
 .ptabs button.on{color:var(--accent);font-weight:700;border-color:var(--accent)}
 .ptabs svg{width:18px;height:18px}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px}
@@ -597,11 +578,11 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 }
 @media (max-width:1100px){
   .nav{width:84px;padding:16px 10px;align-items:center}
-  .logo{padding:0 0 18px}.logo span,.navitem span.l,.nav .me .t,.nav .post-btn span{display:none}
+  .logo{padding:0 0 18px}.logo span,.navitem span.l,.me .t,.nav .post-btn span{display:none}
   .navitem{justify-content:center;padding:0;width:56px}
   .navitem .badge{position:absolute;top:4px;right:2px;margin:0}
   .nav .post-btn{width:52px;padding:0;margin:14px 0 0}
-  .nav .me{padding:6px}
+  .me{padding:6px}
 }
 
 .btn:disabled{opacity:.45;cursor:not-allowed;filter:none}
@@ -619,7 +600,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .hint{white-space:pre-line;padding:40px 20px;text-align:center;color:var(--muted);font-size:14px;line-height:1.8}
 .modal{position:fixed;inset:0;background:rgba(20,20,43,.55);display:flex;align-items:center;justify-content:center;z-index:60}
 .modal[hidden]{display:none}
-.modal>div{background:var(--card);border-radius:20px;padding:28px;width:380px;display:flex;flex-direction:column;gap:14px}
+.modal>div{background:#fff;border-radius:20px;padding:28px;width:380px;display:flex;flex-direction:column;gap:14px}
 .modal h2{margin:0;font-size:20px;font-weight:900}
 .modal label{font-size:13px;font-weight:700;display:flex;flex-direction:column;gap:6px}
 .modal input,.modal textarea{height:44px;border:1px solid var(--line);border-radius:12px;padding:0 14px;font-size:15px;outline:none}
@@ -630,7 +611,7 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 
 .lnk{color:var(--accent);font:inherit;cursor:pointer;word-break:break-all;text-align:left}.lnk:hover{text-decoration:underline}
 .post .name,.post>.avatar{cursor:pointer}.post .name:hover{text-decoration:underline}.post .body{cursor:pointer}
-.who .btn.fol{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.who .btn.fol{background:#fff;color:var(--ink);border:1px solid var(--line)}
 .backbtn{display:none}
 .btn.danger{background:var(--danger)}
 .dsec{font-size:12px;font-weight:700;color:var(--muted);margin-top:8px;letter-spacing:.04em}
@@ -639,45 +620,41 @@ a.profile-external-chip:hover{background:var(--accent-soft);border-color:var(--a
 .modal>div{max-height:88vh;overflow-y:auto}
 #view-community{position:relative}
 .chhead button.row{width:100%;border-radius:10px;padding:6px;margin:-6px;width:calc(100% + 12px);text-align:left}
-.chhead button.row:hover{background:var(--bg)}
+.chhead button.row:hover{background:#F4F4FA}
 .chhead button.row:disabled{cursor:default;background:none}
 .chhead #cname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chrow{position:relative}
-.chrow .gear{position:absolute;right:4px;top:4px;width:32px;height:32px;display:none;background:var(--card)}
+.chrow .gear{position:absolute;right:4px;top:4px;width:32px;height:32px;display:none;background:#fff}
 .chrow:hover .gear,.chrow .gear:focus-visible{display:flex}
 @media(hover:none){.chrow .gear{display:flex}}
 .ch .badge{margin-left:auto}
 .msghead small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%}
-.search.sm{height:38px;width:210px;padding:0 12px;background:var(--bg);border:0;flex:none}
+.search.sm{height:38px;width:210px;padding:0 12px;background:#F0F0F8;border:0;flex:none}
 .macts{display:none;margin-left:8px;vertical-align:middle}
 .cm:hover .macts{display:inline-flex}
 @media(hover:none){.macts{display:inline-flex}}
 .macts .iconbtn{width:30px;height:30px}.macts .iconbtn svg{width:16px;height:16px}
-.sres{width:100%;text-align:left;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card)}
-.sres:hover{background:var(--bg)}
-.members.closed{display:none!important}
-.members-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px 10px;margin-bottom:8px;border-bottom:1px solid var(--line)}
-.members-head b{font-size:14px;font-weight:800}
-#community-members-close{display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font-size:21px;cursor:pointer}
-.members .search{margin:0 4px 8px;height:40px;background:var(--bg);border:0}
+.sres{width:100%;text-align:left;padding:12px;border-radius:12px;border:1px solid var(--line);background:#fff}
+.sres:hover{background:#F8F8FC}
+.members .search{margin:0 4px 8px;height:40px;background:#F0F0F8;border:0}
 .members .mem{width:100%;border-radius:10px;height:44px}
-.members .mem:hover{background:var(--bg)}
+.members .mem:hover{background:#F4F4FA}
 .members .mem.off{opacity:.55}
 .members .mem .avatar.speak{border-color:var(--online)}
 .rtag{font-size:10px;font-weight:700;padding:2px 7px;border-radius:8px;background:var(--accent-soft);color:var(--accent)}
 .rtag.owner{background:#FFE9B8;color:#8A5A00}
 .members.show{display:block;position:absolute;right:0;top:0;bottom:0;height:auto;z-index:20;box-shadow:-10px 0 28px rgba(20,20,43,.14)}
-
+@media(min-width:1381px){#mtoggle{display:none}}
 .mprof{display:flex;gap:14px;align-items:center}.mprof small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
 .dcol{display:flex;flex-direction:column;gap:8px}
 .avatar img{width:100%;height:100%;border-radius:50%;object-fit:cover}
-html.dark{color-scheme:dark;background:var(--bg)}
-
+html.dark{color-scheme:dark;filter:invert(.92) hue-rotate(180deg);background:#fff}
+html.dark img,html.dark video,html.dark canvas{filter:invert(1) hue-rotate(180deg)}
 .modal>div{width:min(380px,92vw)}
 @media(max-width:760px){
  .shell{flex-direction:column-reverse;min-width:0;height:100dvh}
  .nav{width:100%;height:calc(64px + env(safe-area-inset-bottom));flex:none;flex-direction:row;padding:0 4px env(safe-area-inset-bottom);border-right:0;border-top:1px solid var(--line);justify-content:space-around;gap:0}
- .logo,.post-btn,.nav .me{display:none} /* 変更: .me単体だと自分のDM吹き出し(.msg.me)まで消える */
+ .nav > .logo,.nav > .post-btn,.nav > .me{display:none}
  .navitem{width:auto;min-width:0;max-width:84px;flex:1;justify-content:center;padding:0;height:58px}
  .navitem svg.i{width:21px;height:21px}
  .navitem .badge{position:absolute;top:4px;right:calc(50% - 23px);margin:0}
@@ -744,17 +721,17 @@ html.dark{color-scheme:dark;background:var(--bg)}
 .discover-tools{display:flex;align-items:center;gap:10px;padding:0 20px 6px}
 .discover-tools button{font-size:11px;color:var(--accent);font-weight:700;border:1px solid var(--line);border-radius:15px;padding:6px 10px}
 .discover-tools small{font-size:10px;color:var(--muted)}
-.discover-interest-panel{padding:16px 20px;background:var(--card);border-bottom:1px solid var(--line)}
+.discover-interest-panel{padding:16px 20px;background:#fff;border-bottom:1px solid var(--line)}
 .discover-section-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .discover-section-heading b{display:block;font-size:14px}
 .discover-section-heading small{display:block;color:var(--muted);font-size:11px;margin-top:3px}
 .discover-section-heading button{font-size:12px;color:var(--accent);font-weight:700}
 .discover-interest-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
-.discover-interest-chip{border:1px solid var(--line);border-radius:18px;padding:7px 12px;font-size:12px;background:var(--card);color:var(--ink)}
+.discover-interest-chip{border:1px solid var(--line);border-radius:18px;padding:7px 12px;font-size:12px;background:#fff;color:var(--ink)}
 .discover-interest-chip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:700}
-.discover-tabs{background:var(--card)}
+.discover-tabs{background:#fff}
 .discover-summary{padding:12px 18px 4px;color:var(--muted);font-size:12px;line-height:1.6}
-.discover-card{display:flex;gap:12px;padding:16px 18px;background:var(--card);border-bottom:1px solid var(--line)}
+.discover-card{display:flex;gap:12px;padding:16px 18px;background:#fff;border-bottom:1px solid var(--line)}
 .discover-card .avatar{width:48px;height:48px;font-size:17px}
 .discover-card-main{flex:1;min-width:0}
 .discover-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
@@ -767,7 +744,7 @@ html.dark{color-scheme:dark;background:var(--bg)}
 .discover-card-bio{font-size:12px;color:var(--ink);opacity:.8;margin-top:6px;line-height:1.55;white-space:normal;overflow-wrap:anywhere}
 .discover-card-actions{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
 .discover-card-actions .btn{height:34px;padding:0 14px;font-size:12px}
-.discover-card-actions .btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.discover-card-actions .btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
 .discover-no-results{padding:32px 18px;text-align:center;color:var(--muted);font-size:13px;line-height:1.7}
 .profile-relation-info{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 4px;font-size:12px;color:var(--muted)}
 .profile-relation-info:empty{display:none}
@@ -809,6 +786,7 @@ html.dark{color-scheme:dark;background:var(--bg)}
 .group-picker-person small{font-size:11px;color:var(--muted)}
 .group-picker-count{font-size:13px;font-weight:750;color:var(--accent)}
 .group-picker-selected{padding:9px 11px;border-radius:9px;background:var(--bg);color:var(--muted);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+#groupinvites{display:none!important}
 .safety-list{display:flex;flex-direction:column;gap:8px}
 .safety-user{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .safety-user span{flex:1;min-width:0;font-size:13px}
@@ -1015,12 +993,12 @@ html.dark{color-scheme:dark;background:var(--bg)}
 /* ===== KURO desktop UX refresh =====
    PC layout only. Mobile styles and existing application behavior are preserved. */
 @media (min-width:761px){
-  .shell{background:var(--bg)}
-  .nav{width:248px;padding:22px 16px;background:var(--card)}
+  .shell{background:#f7f7fb}
+  .nav{width:248px;padding:22px 16px;background:#fff}
   .logo{padding:2px 10px 24px;font-size:25px;letter-spacing:-.03em}
   .logo img.logo-mark{width:42px;height:42px;border-radius:10px}
   .navitem{height:50px;border-radius:13px;padding:0 14px;gap:13px;font-size:15px;margin:2px 0}
-  .navitem.active{background:var(--accent-soft);color:var(--accent)}
+  .navitem.active{background:#efefff;color:var(--accent)}
   .nav .post-btn{height:48px;margin:18px 4px 0}
   .main{min-width:0;overflow:hidden}
   .view{min-width:0;min-height:0;height:100vh}
@@ -1034,7 +1012,7 @@ html.dark{color-scheme:dark;background:var(--bg)}
   .discover-feed .feedhead{padding:20px 26px 16px;border:1px solid var(--line);border-radius:16px 16px 0 0}
   .discover-interest-panel{padding:18px 26px}
   #discover-users{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px 18px 26px}
-  .discover-card{min-width:0;padding:17px;border:1px solid var(--line);border-radius:15px;background:var(--card);box-shadow:0 2px 10px rgba(20,20,43,.035)}
+  .discover-card{min-width:0;padding:17px;border:1px solid var(--line);border-radius:15px;background:#fff;box-shadow:0 2px 10px rgba(20,20,43,.035)}
   .discover-card:last-child{border-bottom:1px solid var(--line)}
   #view-notif .feedcol{max-width:980px;border-left:1px solid var(--line);border-right:1px solid var(--line)}
   #view-thread .feedcol{max-width:900px}
@@ -1053,10 +1031,10 @@ html.dark{color-scheme:dark;background:var(--bg)}
   .settings-top,.settings-scroll{max-width:1040px}
   .settings-top{padding:28px 28px 16px}
   .settings-scroll{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:14px;padding:6px 28px 30px}
-  .settings-group{margin:0;padding:12px 18px 16px;border:1px solid var(--line);border-radius:16px;background:var(--card)}
+  .settings-group{margin:0;padding:12px 18px 16px;border:1px solid var(--line);border-radius:16px;background:#fff}
   .settings-group h2{padding:8px 2px 10px}
   .settings-prototype-note,.settings-no-results{grid-column:1/-1}
-  .profwrap{background:var(--bg)}
+  .profwrap{background:#f7f7fb}
   .prof{max-width:1100px;border-left:1px solid var(--line);border-right:1px solid var(--line);box-shadow:0 2px 18px rgba(20,20,43,.035)}
   .banner{height:238px}
   .pmain{display:grid;grid-template-columns:168px minmax(0,1fr);column-gap:30px;padding:24px 48px 22px}
@@ -1103,16 +1081,16 @@ html.dark{color-scheme:dark;background:var(--bg)}
 @media (min-width:761px){
 .relationship-workspace{max-width:1080px;gap:18px}
 .relationship-workspace .relationship-tabs{display:flex;gap:8px;border-bottom:1px solid var(--line);padding-bottom:12px}
-.relationship-tab{height:44px;padding:0 18px;border-radius:11px;background:var(--bg);color:var(--muted);font-size:14px;font-weight:700;white-space:nowrap}
-.relationship-tab:hover{background:var(--accent-soft)}
+.relationship-tab{height:44px;padding:0 18px;border-radius:11px;background:#f4f4fa;color:var(--muted);font-size:14px;font-weight:700;white-space:nowrap}
+.relationship-tab:hover{background:#ededf8}
 .relationship-tab.on{background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1px rgba(79,70,229,.16)}
 .relationship-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px}
-.relationship-search-wrap{display:flex;align-items:center;gap:10px;width:min(560px,100%);height:48px;padding:0 15px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--muted)}
+.relationship-search-wrap{display:flex;align-items:center;gap:10px;width:min(560px,100%);height:48px;padding:0 15px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--muted)}
 .relationship-search-wrap .i{width:19px;height:19px}
 .relationship-search{width:100%;height:100%;min-width:0;border:0!important;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:14px}
 .relationship-summary{flex:none;color:var(--muted);font-size:13px}
 .relationship-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.relationship-card{display:flex;align-items:center;gap:14px;min-width:0;padding:14px 15px;border:1px solid var(--line);border-radius:14px;background:var(--card);transition:border-color .15s,box-shadow .15s}
+.relationship-card{display:flex;align-items:center;gap:14px;min-width:0;padding:14px 15px;border:1px solid var(--line);border-radius:14px;background:#fff;transition:border-color .15s,box-shadow .15s}
 .relationship-card:hover{border-color:#cecef4;box-shadow:0 3px 12px rgba(20,20,43,.05)}
 .relationship-profile{display:flex;align-items:center;gap:13px;flex:1;min-width:0;text-align:left}
 .relationship-profile>.avatar{width:54px;height:54px;font-size:20px;box-shadow:0 0 0 1px var(--line)}
@@ -1120,14 +1098,14 @@ html.dark{color-scheme:dark;background:var(--bg)}
 .relationship-identity b{font-size:14px;line-height:1.4;overflow-wrap:anywhere}
 .relationship-identity small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .relationship-badges{display:flex;gap:5px;flex-wrap:wrap;margin-top:3px}
-.relationship-badge{display:inline-flex;align-items:center;width:max-content;padding:3px 7px;border-radius:20px;background:var(--accent-soft);color:var(--muted);font-size:10px;font-weight:700}
+.relationship-badge{display:inline-flex;align-items:center;width:max-content;padding:3px 7px;border-radius:20px;background:#f1f1f7;color:var(--muted);font-size:10px;font-weight:700}
 .relationship-badge.mutual{background:#eaf7ef;color:#247443}
 .relationship-actions{flex:none}
 .relationship-follow{min-width:106px;height:38px;padding:0 14px;border:1px solid var(--accent);border-radius:9px;background:var(--accent-solid);color:#fff;font-size:12px;font-weight:800;text-align:center;white-space:nowrap}
-.relationship-follow.following{border-color:var(--line);background:var(--card);color:var(--ink)}
+.relationship-follow.following{border-color:var(--line);background:#fff;color:var(--ink)}
 .relationship-follow.following:hover{border-color:#efb5b9;color:var(--danger);background:#fff7f7}
 .relationship-follow:disabled{opacity:.55;cursor:wait}
-.relationship-empty{grid-column:1/-1;padding:54px 20px;border:1px dashed var(--line);border-radius:14px;background:var(--card);color:var(--muted);font-size:14px;text-align:center}
+.relationship-empty{grid-column:1/-1;padding:54px 20px;border:1px dashed var(--line);border-radius:14px;background:#fff;color:var(--muted);font-size:14px;text-align:center}
 @media (min-width:761px) and (max-width:1000px){
   .relationship-grid{grid-template-columns:1fr}
   .relationship-toolbar{align-items:flex-start;flex-direction:column}
@@ -1139,21 +1117,21 @@ html.dark{color-scheme:dark;background:var(--bg)}
 /* ===== KURO SNS authentication screen ===== */
 #login.auth-screen{z-index:200;inset:0;display:flex;align-items:center;justify-content:center;overflow-y:auto;padding:28px 18px;background:radial-gradient(ellipse at 15% 10%,rgba(112,105,255,.18),transparent 42%),radial-gradient(ellipse at 90% 90%,rgba(74,92,210,.12),transparent 40%),#f4f4fa}
 #login.auth-screen[hidden]{display:none}
-#login.auth-screen>div.auth-card{display:flex;flex-direction:column;gap:18px;width:min(440px,100%);max-height:calc(100vh - 40px);overflow-y:auto;padding:30px;border:1px solid rgba(230,230,239,.95);border-radius:24px;background:var(--card);box-shadow:0 24px 80px rgba(29,29,70,.13)}
+#login.auth-screen>div.auth-card{display:flex;flex-direction:column;gap:18px;width:min(440px,100%);max-height:calc(100vh - 40px);overflow-y:auto;padding:30px;border:1px solid rgba(230,230,239,.95);border-radius:24px;background:#fff;box-shadow:0 24px 80px rgba(29,29,70,.13)}
 .auth-brand{display:flex;align-items:center;gap:12px}
 .auth-brand-mark{width:46px;height:46px;display:flex;align-items:center;justify-content:center;border-radius:15px;background:var(--accent-solid);color:#fff;font-size:23px;font-weight:900}
 .auth-brand strong{display:block;font-size:19px;font-weight:900;letter-spacing:.04em}
 .auth-brand small{display:block;margin-top:2px;color:var(--muted);font-size:11px}
-.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:4px;border-radius:13px;background:var(--bg)}
+.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:4px;border-radius:13px;background:#f2f2f8}
 .auth-tab{height:42px;border-radius:10px;color:var(--muted);font-size:13px;font-weight:800;text-align:center}
-.auth-tab.active{background:var(--card);color:var(--accent);box-shadow:0 2px 8px rgba(20,20,43,.08)}
+.auth-tab.active{background:#fff;color:var(--accent);box-shadow:0 2px 8px rgba(20,20,43,.08)}
 .auth-panel{display:flex;flex-direction:column;gap:12px}
 .auth-panel[hidden],.auth-form[hidden]{display:none}
 .auth-panel h2{margin:2px 0 0;font-size:23px;letter-spacing:-.02em}
 .auth-description{margin:-7px 0 4px;color:var(--muted);font-size:13px;line-height:1.7}
 .auth-form{display:flex;flex-direction:column;gap:13px}
 .auth-form label{display:flex;flex-direction:column;gap:7px;color:#33334e;font-size:12px;font-weight:800}
-.auth-form input{width:100%;height:46px;padding:0 13px;border:1px solid #dedee9;border-radius:11px;background:var(--card);color:var(--ink);font:inherit;font-size:14px}
+.auth-form input{width:100%;height:46px;padding:0 13px;border:1px solid #dedee9;border-radius:11px;background:#fff;color:var(--ink);font:inherit;font-size:14px}
 .auth-form input:focus{border-color:var(--accent);outline:3px solid rgba(79,70,229,.10)}
 .auth-primary{width:100%;height:48px;margin-top:3px;border-radius:12px;background:var(--accent-solid);color:#fff;font-size:14px;font-weight:900;text-align:center;box-shadow:0 5px 14px rgba(79,70,229,.18)}
 .auth-primary:hover{filter:brightness(1.07)}
@@ -1163,8 +1141,8 @@ html.dark{color-scheme:dark;background:var(--bg)}
 .auth-divider{display:flex;align-items:center;gap:12px;color:#9292a6;font-size:11px}
 .auth-divider::before,.auth-divider::after{content:"";height:1px;flex:1;background:var(--line)}
 .auth-socials{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.auth-social-btn{height:46px;display:flex;align-items:center;justify-content:center;gap:9px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:#292940;font-size:12px;font-weight:800;text-align:center}
-.auth-social-btn:hover{background:var(--bg);border-color:#c9c9dc}
+.auth-social-btn{height:46px;display:flex;align-items:center;justify-content:center;gap:9px;border:1px solid var(--line);border-radius:12px;background:#fff;color:#292940;font-size:12px;font-weight:800;text-align:center}
+.auth-social-btn:hover{background:#f8f8fc;border-color:#c9c9dc}
 .auth-google-mark{font-size:18px;font-weight:900;color:#4285f4}
 .auth-apple-mark{display:inline-flex;align-items:center;justify-content:center;color:#111}.auth-apple-mark svg{display:block;width:15px;height:17px;fill:currentColor}
 .auth-discord-btn{grid-column:1/-1;background:#5865f2;border-color:#5865f2;color:#fff}.auth-discord-btn:hover{background:#4752c4;border-color:#4752c4}.auth-discord-mark{font-size:18px;font-weight:900;line-height:1}
@@ -1175,33 +1153,6 @@ html.dark{color-scheme:dark;background:var(--bg)}
   .auth-panel h2{font-size:21px}
 }
 
-
-/* Desktop: make the expanded reply panel a full-width row below the post */
-@media(min-width:681px){
-  #posts > .post.text,
-  #posts .post.text,
-  .feedscroll .post.text{
-    flex-wrap:wrap!important;
-    min-width:0;
-  }
-  .post.text > .inline-thread{
-    display:flex;
-    flex:0 0 100%!important;
-    width:100%!important;
-    max-width:100%!important;
-    min-width:0!important;
-    box-sizing:border-box;
-    margin-left:0!important;
-    margin-right:0!important;
-    grid-column:1 / -1;
-    align-self:stretch;
-  }
-  .post.text > .post-content{
-    flex:1 1 0!important;
-    min-width:0!important;
-    width:0!important;
-  }
-}
 
 /* X-style reply timeline: replies extend below the original post and use page scrolling. */
 .inline-thread{display:flex;flex-direction:column;gap:0;width:100%;max-height:none;height:auto;box-sizing:border-box;margin-top:10px;padding:0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;overflow:visible}
@@ -1255,6 +1206,75 @@ html.dark{color-scheme:dark;background:var(--bg)}
 
 .profile-external-verified{display:inline-flex;align-items:center;gap:4px;width:max-content;max-width:100%;color:#15803d;font-size:12px;font-weight:800;line-height:1.35}
 .profile-external-chip .profile-external-verified{margin-left:6px}
+
+
+/* ===== KURO SNS Mobile: isolated mobile shell ===== */
+html,body{width:100%;height:100%;min-height:100%;overscroll-behavior:none}
+body.kuro-mobile-app{overflow:hidden;padding:0;margin:0}
+body.kuro-mobile-app .shell{display:block;width:100%;height:100dvh;min-height:0;overflow:hidden}
+body.kuro-mobile-app .nav{
+  position:fixed;z-index:180;left:0;right:0;bottom:0;
+  width:100%;height:calc(66px + env(safe-area-inset-bottom));
+  min-height:66px;padding:5px 4px calc(5px + env(safe-area-inset-bottom));
+  display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-auto-flow:column;
+  align-items:center;gap:2px;border:0;border-top:1px solid var(--line);
+  background:rgba(255,255,255,.97);backdrop-filter:blur(18px);
+  box-shadow:0 -5px 20px rgba(20,20,43,.07)
+}
+html.dark body.kuro-mobile-app .nav{background:rgba(24,24,38,.97);border-top-color:#343448}
+body.kuro-mobile-app .nav .logo,
+body.kuro-mobile-app .nav .post-btn,
+body.kuro-mobile-app .nav .me{display:none!important}
+body.kuro-mobile-app .nav .navitem{
+  position:relative;display:flex;flex-direction:column;justify-content:center;align-items:center;
+  width:100%;height:54px;min-width:0;margin:0;padding:4px 1px;gap:3px;
+  border-radius:12px;font-size:9px;line-height:1.15;text-align:center
+}
+body.kuro-mobile-app .nav .navitem svg{width:21px;height:21px}
+body.kuro-mobile-app .nav .navitem .l{display:block;max-width:100%;font-size:9px;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.kuro-mobile-app .nav .navitem .badge{position:absolute;top:0;right:2px;min-width:16px;height:16px;padding:0 4px;font-size:9px}
+body.kuro-mobile-app .main{
+  display:flex;width:100%;height:calc(100dvh - 66px - env(safe-area-inset-bottom));
+  min-height:0;margin:0;padding:0;overflow:hidden
+}
+body.kuro-mobile-app .view{min-width:0;width:100%;height:100%;min-height:0}
+body.kuro-mobile-app .view.active{display:flex}
+body.kuro-mobile-app .feedcol{width:100%;max-width:none;height:100%;min-height:0;margin:0;border-left:0;border-right:0}
+body.kuro-mobile-app .rightcol{display:none!important}
+body.kuro-mobile-app .feedhead h1{padding:13px 15px 0;font-size:17px}
+body.kuro-mobile-app .tabs button{height:44px;font-size:12px}
+body.kuro-mobile-app .feed-displaybar{gap:6px;padding:5px 10px;font-size:10px}
+body.kuro-mobile-app .feed-displaybar>span{display:none}
+body.kuro-mobile-app .composer{padding:12px 13px;gap:9px}
+body.kuro-mobile-app .composer textarea{font-size:16px;min-height:48px}
+body.kuro-mobile-app .stories{min-height:132px;padding:8px 12px}
+body.kuro-mobile-app .post{max-width:100%;overflow-wrap:anywhere}
+body.kuro-mobile-app .rail{max-width:64px;flex:0 0 64px}
+body.kuro-mobile-app .chpanel{max-width:118px;flex:0 0 118px}
+body.kuro-mobile-app .msgpane{min-width:0;flex:1}
+body.kuro-mobile-app .chat-workspace,
+body.kuro-mobile-app .workspace,
+body.kuro-mobile-app .settings-view{min-width:0;width:100%;max-width:100%}
+body.kuro-mobile-app input,body.kuro-mobile-app textarea,body.kuro-mobile-app select{font-size:16px}
+body.kuro-mobile-app button{touch-action:manipulation}
+body.kuro-mobile-app img,body.kuro-mobile-app video{max-width:100%}
+body.kuro-mobile-app .modal,
+body.kuro-mobile-app .dialog{max-width:calc(100vw - 20px)}
+@media(max-width:420px){
+  body.kuro-mobile-app .nav{grid-template-columns:repeat(8,minmax(0,1fr));padding-left:2px;padding-right:2px}
+  body.kuro-mobile-app .nav .navitem .l{font-size:8px}
+  body.kuro-mobile-app .rail{max-width:52px;flex-basis:52px}
+  body.kuro-mobile-app .chpanel{max-width:96px;flex-basis:96px}
+}
+@media(orientation:landscape) and (max-height:520px){
+  body.kuro-mobile-app .nav{height:54px;min-height:54px;padding-top:2px;padding-bottom:2px}
+  body.kuro-mobile-app .nav .navitem{height:48px}
+  body.kuro-mobile-app .main{height:calc(100dvh - 54px)}
+}
+@supports(padding:max(0px)){
+  body.kuro-mobile-app .nav{padding-bottom:max(5px,env(safe-area-inset-bottom))}
+}
+
 
 /* ===== Floating X-style post composer ===== */
 #view-home .feedscroll .composer{display:none!important}
@@ -1310,7 +1330,7 @@ body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;
 
 /* Hashtag autocomplete */
 .composer .box{position:relative}
-.hashtag-suggest{position:relative;z-index:35;margin:7px 0 10px;padding:6px;background:var(--card);border:1px solid var(--line);border-radius:13px;box-shadow:0 12px 30px #17172b18;max-height:220px;overflow:auto}
+.hashtag-suggest{position:relative;z-index:35;margin:7px 0 10px;padding:6px;background:#fff;border:1px solid var(--line);border-radius:13px;box-shadow:0 12px 30px #17172b18;max-height:220px;overflow:auto}
 .hashtag-suggest[hidden]{display:none}
 .hashtag-suggest-head{padding:5px 9px 7px;color:var(--muted);font-size:11px;font-weight:700}
 .hashtag-suggest button{display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;padding:9px 10px;border-radius:9px;font-size:13px;font-weight:800}
@@ -1681,7 +1701,7 @@ body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;
 <style id="kuroCallUiPolish">
 #kuroCallOverlay{position:fixed;inset:0;z-index:5000;display:grid;place-items:center;padding:clamp(14px,2vw,30px);background:rgba(242,245,250,.95);backdrop-filter:blur(18px);color:#171a22}
 #kuroCallOverlay[hidden]{display:none!important}
-#kuroCallOverlay .kuro-call-panel{display:flex;flex-direction:column;gap:18px;width:min(1160px,100%);height:min(850px,calc(100dvh - 48px));max-height:calc(100dvh - 48px);min-height:0;overflow:hidden;padding:clamp(20px,2.5vw,32px);border:1px solid #e3e7ef;border-radius:30px;background:var(--card);color:#171a22;box-shadow:0 30px 100px rgba(27,38,58,.18)}
+#kuroCallOverlay .kuro-call-panel{display:flex;flex-direction:column;gap:18px;width:min(1160px,100%);height:min(850px,calc(100dvh - 48px));max-height:calc(100dvh - 48px);min-height:0;overflow:hidden;padding:clamp(20px,2.5vw,32px);border:1px solid #e3e7ef;border-radius:30px;background:#fff;color:#171a22;box-shadow:0 30px 100px rgba(27,38,58,.18)}
 #kuroCallOverlay .kuro-call-head{display:flex;flex:none;align-items:center;justify-content:space-between;gap:16px;padding:0 0 17px;border-bottom:1px solid #eceff4}
 #kuroCallOverlay .kuro-call-heading{display:flex;align-items:center;gap:14px;min-width:0}
 #kuroCallOverlay .kuro-call-brand-avatar{display:grid;width:52px;height:52px;flex:none;place-items:center;overflow:hidden;border:1px solid #e3e7ef;border-radius:18px;background:#f2f4f8;color:#667085;font-size:17px;font-weight:900}
@@ -1695,11 +1715,11 @@ body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;
 #kuroCallOverlay #kuroCallStatus::before{content:"";display:inline-block;width:7px;height:7px;margin:0 7px 1px 0;border-radius:50%;background:#aab2bf;vertical-align:middle}
 #kuroCallOverlay[data-state="connected"] #kuroCallStatus::before{background:#17b978;box-shadow:0 0 0 4px rgba(23,185,120,.13)}
 #kuroCallOverlay #kuroCallClock{display:block;margin:0;color:#8a93a2;font-size:11px;font-variant-numeric:tabular-nums}
-#kuroCallOverlay .kuro-call-head-actions button{min-height:38px;padding:0 15px;border:1px solid #e1e5ec;border-radius:13px;background:var(--card);color:#555e6d;font-size:12px;font-weight:750}
+#kuroCallOverlay .kuro-call-head-actions button{min-height:38px;padding:0 15px;border:1px solid #e1e5ec;border-radius:13px;background:#fff;color:#555e6d;font-size:12px;font-weight:750}
 #kuroCallOverlay .kuro-call-stage-head{display:flex;flex:none;align-items:center;justify-content:space-between;gap:10px;color:#343b48;font-size:12px;font-weight:800}
 #kuroCallOverlay .kuro-call-stage-hint{color:#929baa;font-size:11px;font-weight:500}
-#kuroCallOverlay .kuro-call-videos{position:relative;display:grid;flex:1;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));grid-auto-rows:minmax(0,1fr);gap:14px;min-height:0;padding:14px;overflow:hidden;border:1px solid #e9edf3;border-radius:24px;background:var(--bg)}
-#kuroCallOverlay .kuro-call-tile{position:relative;display:flex;min-width:0;min-height:220px;overflow:hidden;border:1px solid #e5e9f0;border-radius:21px;background:var(--card);color:#252b36;box-shadow:0 5px 20px rgba(35,48,70,.055)}
+#kuroCallOverlay .kuro-call-videos{position:relative;display:grid;flex:1;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));grid-auto-rows:minmax(0,1fr);gap:14px;min-height:0;padding:14px;overflow:hidden;border:1px solid #e9edf3;border-radius:24px;background:#f6f7fa}
+#kuroCallOverlay .kuro-call-tile{position:relative;display:flex;min-width:0;min-height:220px;overflow:hidden;border:1px solid #e5e9f0;border-radius:21px;background:#fff;color:#252b36;box-shadow:0 5px 20px rgba(35,48,70,.055)}
 #kuroCallOverlay .kuro-call-tile-media{position:relative;display:grid;flex:1;min-width:0;min-height:0;place-items:center;overflow:hidden;background:linear-gradient(145deg,#f2f4f8,#e9edf3)}
 #kuroCallOverlay .kuro-call-tile-video{position:absolute;inset:0;z-index:2;overflow:hidden}
 #kuroCallOverlay .kuro-call-tile-video video{position:absolute;inset:0;width:100%!important;height:100%!important;min-height:0;object-fit:cover}
@@ -1708,34 +1728,34 @@ body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;
 #kuroCallOverlay .kuro-call-tile-caption{position:absolute;z-index:4;left:13px;bottom:13px;display:flex;align-items:center;gap:8px;max-width:calc(100% - 26px);padding:8px 12px;border:1px solid rgba(255,255,255,.32);border-radius:12px;background:rgba(24,29,39,.72);color:#fff;font-size:12px;font-weight:750;backdrop-filter:blur(12px)}
 #kuroCallOverlay .kuro-call-tile-caption::before{content:"";width:6px;height:6px;flex:none;border-radius:50%;background:#36d69a}
 #kuroCallOverlay .kuro-call-tile[data-video="true"] .kuro-call-avatar{display:none}
-#kuroCallOverlay[data-mode="audio"] .kuro-call-videos{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:clamp(24px,6vw,80px);padding:24px;background:var(--bg)}
+#kuroCallOverlay[data-mode="audio"] .kuro-call-videos{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:clamp(24px,6vw,80px);padding:24px;background:#f6f7fa}
 #kuroCallOverlay[data-mode="audio"] .kuro-call-tile{flex:0 1 250px;min-height:270px;border:0;background:transparent;box-shadow:none}
 #kuroCallOverlay[data-mode="audio"] .kuro-call-tile-media{background:transparent}
 #kuroCallOverlay[data-mode="audio"] .kuro-call-avatar{width:clamp(92px,12vw,132px)!important;height:clamp(92px,12vw,132px)!important;border:5px solid #fff;background:#e9edf5;box-shadow:0 0 0 10px #edf0f6,0 14px 36px rgba(40,52,75,.11)}
 #kuroCallOverlay[data-mode="audio"] .kuro-call-tile-caption{left:50%;bottom:12px;transform:translateX(-50%);border:0;background:transparent;color:#303745;font-size:14px;backdrop-filter:none}
 #kuroCallOverlay[data-mode="audio"] .kuro-call-tile-caption::before{display:none}
-#kuroCallOverlay .kuro-call-incoming{flex:none;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 16px;border:1px solid #e5e9f0;border-radius:18px;background:var(--card);color:#242a35}
-#kuroCallOverlay .kuro-call-incoming button{min-height:44px;padding:0 18px;border:1px solid #e0e5ed;border-radius:13px;background:var(--bg);color:#363e4b;font-weight:800}
+#kuroCallOverlay .kuro-call-incoming{flex:none;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 16px;border:1px solid #e5e9f0;border-radius:18px;background:#fff;color:#242a35}
+#kuroCallOverlay .kuro-call-incoming button{min-height:44px;padding:0 18px;border:1px solid #e0e5ed;border-radius:13px;background:#f6f7fa;color:#363e4b;font-weight:800}
 #kuroCallOverlay .kuro-call-incoming button:first-child{border-color:#14986b;background:#16a875;color:#fff}
 #kuroCallOverlay .kuro-call-incoming button:last-child{border-color:#f0d9dc;background:#fff5f6;color:#b53747}
 #kuroCallOverlay .kuro-call-controls{display:flex;flex:none;align-items:center;justify-content:center;gap:clamp(10px,2vw,18px);min-height:88px;padding:12px 0 0}
-#kuroCallOverlay .kuro-call-controls button{display:flex;flex:0 0 76px;min-width:76px;min-height:76px;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:9px 5px 7px;border:1px solid #e5e9f0;border-radius:22px;background:var(--bg);color:#373f4d;font-size:11px;font-weight:800;box-shadow:0 3px 10px rgba(35,48,70,.045);transition:background .15s,border-color .15s,transform .15s}
+#kuroCallOverlay .kuro-call-controls button{display:flex;flex:0 0 76px;min-width:76px;min-height:76px;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:9px 5px 7px;border:1px solid #e5e9f0;border-radius:22px;background:#f7f8fa;color:#373f4d;font-size:11px;font-weight:800;box-shadow:0 3px 10px rgba(35,48,70,.045);transition:background .15s,border-color .15s,transform .15s}
 #kuroCallOverlay .kuro-call-controls button::before{display:block;font-size:22px;line-height:1.05}
 #kuroCallOverlay #kuroCallMic::before{content:"🎙"}
 #kuroCallOverlay #kuroCallCamera::before{content:"▣"}
 #kuroCallOverlay #kuroCallEnd::before{content:"☎"}
-#kuroCallOverlay .kuro-call-controls button:hover:not(:disabled){transform:translateY(-2px);border-color:#cdd4e0;background:var(--bg)}
+#kuroCallOverlay .kuro-call-controls button:hover:not(:disabled){transform:translateY(-2px);border-color:#cdd4e0;background:#eef1f6}
 #kuroCallOverlay .kuro-call-controls button:disabled{opacity:.42;cursor:not-allowed}
 #kuroCallOverlay .kuro-call-controls button[aria-pressed="true"]{border-color:#f0cbd0;background:#fff0f1;color:#b52e40}
 #kuroCallOverlay .kuro-call-controls button.end{flex:0 0 84px;min-width:84px;border-color:#df3c50;border-radius:22px;background:#e44758;color:#fff;box-shadow:0 8px 22px rgba(218,61,82,.2)}
 #kuroCallOverlay .kuro-call-controls button.end::before{content:"☎";transform:rotate(135deg)}
-#kuroCallMiniBar{border:1px solid #e1e6ee;border-radius:18px;background:var(--card);color:#202633;box-shadow:0 18px 55px rgba(22,31,49,.2)}
+#kuroCallMiniBar{border:1px solid #e1e6ee;border-radius:18px;background:#fff;color:#202633;box-shadow:0 18px 55px rgba(22,31,49,.2)}
 #kuroCallMiniBar .kuro-call-mini-copy b{color:#202633}
 #kuroCallMiniBar .kuro-call-mini-copy small{color:#7c8797}
-#kuroCallMiniBar .kuro-call-mini-controls button{border-color:#e1e6ee;background:var(--bg);color:#374152}
+#kuroCallMiniBar .kuro-call-mini-controls button{border-color:#e1e6ee;background:#f5f6f9;color:#374152}
 #kuroCallMiniBar .kuro-call-mini-controls button.restore{border-color:#4b50d8;background:#555be5;color:#fff}
 #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#df3c50;background:#e44758;color:#fff}
-html.dark #kuroCallOverlay{background:rgba(5,7,11,.96)}
+html.dark #kuroCallOverlay{filter:invert(1) hue-rotate(180deg)!important;background:rgba(5,7,11,.96)}
 html.dark #kuroCallOverlay .kuro-call-panel{border-color:#2a2e37;background:#101217;color:#f4f5f8;box-shadow:0 30px 100px rgba(0,0,0,.62)}
 html.dark #kuroCallOverlay .kuro-call-head{border-bottom-color:#282c35}
 html.dark #kuroCallOverlay .kuro-call-head b{color:#f4f5f8}
@@ -1761,13 +1781,13 @@ html.dark #kuroCallOverlay .kuro-call-controls button{border-color:#343a46;backg
 html.dark #kuroCallOverlay .kuro-call-controls button:hover:not(:disabled){border-color:#535e70;background:#2a303b}
 html.dark #kuroCallOverlay .kuro-call-controls button[aria-pressed="true"]{border-color:#71414b;background:#38232a;color:#ffdce1}
 html.dark #kuroCallOverlay .kuro-call-controls button.end{border-color:#be3447;background:#c9384c;color:#fff}
-html.dark #kuroCallMiniBar{border-color:#303642;background:#141820;color:#f1f3f7}
+html.dark #kuroCallMiniBar{filter:invert(1) hue-rotate(180deg)!important;border-color:#303642;background:#141820;color:#f1f3f7}
 html.dark #kuroCallMiniBar .kuro-call-mini-copy b{color:#f1f3f7}
 html.dark #kuroCallMiniBar .kuro-call-mini-copy small{color:#a3adbd}
 html.dark #kuroCallMiniBar .kuro-call-mini-controls button{border-color:#353c49;background:#222833;color:#e8ebf1}
 html.dark #kuroCallMiniBar .kuro-call-mini-controls button.restore{border-color:#4c51c9;background:#4a50d6;color:#fff}
 html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3447;background:#c9384c;color:#fff}
-
+html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!important}
 @media(max-width:700px){
  #kuroCallOverlay{padding:0}
  #kuroCallOverlay .kuro-call-panel{width:100%;height:100%;max-height:100dvh;gap:12px;padding:calc(13px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));border:0;border-radius:0}
@@ -1802,22 +1822,163 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
 #kuroCallOverlay .kuro-call-control-label{display:block;font-size:11px;font-weight:800;line-height:1.2;white-space:nowrap}
 @media(max-width:700px){#kuroCallOverlay .kuro-call-control-icon{width:22px;height:22px}#kuroCallOverlay .kuro-call-control-label{font-size:10px}}
 </style>
+
+<style id="kuroCommunityMobileLayout">
+/* Controls added for the mobile-only community flow stay hidden outside the mobile breakpoint. */
+.community-mobile-back,.community-mobile-members-head{display:none}
+/* Mobile community: choose a community/channel first, then use a full-width chat view. */
+@media(max-width:760px){
+  body.kuro-mobile-app #view-community{
+    position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;
+    width:100%;height:100%;overflow:hidden;background:var(--bg)
+  }
+  body.kuro-mobile-app #view-community>.rail{
+    display:flex;flex:0 0 68px;flex-direction:row;align-items:center;justify-content:flex-start;
+    gap:9px;width:100%;max-width:none;height:68px;min-height:68px;padding:8px 12px;
+    overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;
+    background:#20203b;border-right:0;border-bottom:1px solid rgba(255,255,255,.08)
+  }
+  body.kuro-mobile-app #view-community>.rail::-webkit-scrollbar{display:none}
+  body.kuro-mobile-app #view-community>.rail .srv{
+    display:flex;flex:0 0 46px;width:46px;height:46px;min-width:46px;border-radius:15px;
+    font-size:17px;touch-action:manipulation
+  }
+  body.kuro-mobile-app #view-community>.rail .srv.on{border-radius:15px;box-shadow:0 0 0 2px #fff}
+  body.kuro-mobile-app #view-community>.rail .srv.on::before{display:none}
+  body.kuro-mobile-app #view-community>.rail .srv.new{border-radius:15px}
+  body.kuro-mobile-app #view-community>.rail hr{width:1px;height:30px;flex:none;margin:0 2px}
+  body.kuro-mobile-app #view-community>.chpanel{
+    display:flex;flex:1 1 auto;flex-direction:column;min-width:0;min-height:0;
+    width:100%;max-width:none;height:auto;border:0;background:var(--card)
+  }
+  body.kuro-mobile-app #view-community .chhead{flex:none;padding:12px 14px;border-bottom:1px solid var(--line)}
+  body.kuro-mobile-app #view-community .chhead .row{min-height:42px}
+  body.kuro-mobile-app #view-community .chhead .post-tool{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);font-size:11px;font-weight:750}
+  body.kuro-mobile-app #view-community #cname{font-size:16px}
+  body.kuro-mobile-app #view-community .chlist{flex:1;min-height:0;overflow-y:auto;padding:9px 10px 20px}
+  body.kuro-mobile-app #view-community .community-channel-category{min-height:40px;padding:7px 9px;margin:5px 0 3px}
+  body.kuro-mobile-app #view-community .ch{height:48px;min-height:48px;padding:0 11px;gap:10px;border-radius:11px;font-size:14px}
+  body.kuro-mobile-app #view-community .ch .h{width:20px;flex:none}
+  body.kuro-mobile-app #view-community .ch .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body.kuro-mobile-app #view-community .chrow .gear{display:flex;right:3px;top:4px;width:40px;height:40px;background:var(--card)}
+  body.kuro-mobile-app #view-community .chrow .ch{padding-right:48px}
+  body.kuro-mobile-app #view-community>.msgpane{display:none!important}
+  body.kuro-mobile-app #view-community.mobile-channel-open>.rail,
+  body.kuro-mobile-app #view-community.mobile-channel-open>.chpanel{display:none!important}
+  body.kuro-mobile-app #view-community.mobile-channel-open>.msgpane{
+    display:flex!important;flex:1 1 auto;flex-direction:column;min-width:0;min-height:0;
+    width:100%;height:100%;background:var(--card)
+  }
+  body.kuro-mobile-app #view-community .community-mobile-back{
+    display:none;align-items:center;justify-content:center;gap:3px;flex:none;min-height:40px;
+    padding:0 8px;border:1px solid var(--line);border-radius:10px;background:var(--card);
+    color:var(--accent);font-size:12px;font-weight:800;white-space:nowrap
+  }
+  body.kuro-mobile-app #view-community.mobile-channel-open .community-mobile-back{display:flex}
+  body.kuro-mobile-app #view-community .msghead{
+    display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto auto;
+    grid-template-rows:auto auto;align-items:center;gap:6px 7px;
+    flex:none;height:auto;min-height:58px;padding:8px 9px;border-bottom:1px solid var(--line);
+    font-size:14px
+  }
+  body.kuro-mobile-app #view-community .msghead>span:first-of-type{grid-column:2;grid-row:1;font-size:18px!important}
+  body.kuro-mobile-app #view-community #chtitle{
+    grid-column:3;grid-row:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px
+  }
+  body.kuro-mobile-app #view-community #chtopic,
+  body.kuro-mobile-app #view-community .msghead>span[style*="flex:1"]{display:none!important}
+  body.kuro-mobile-app #view-community .msghead .search.sm{
+    grid-column:1/-1;grid-row:2;width:100%;max-width:none;height:40px;min-width:0;padding:0 10px
+  }
+  body.kuro-mobile-app #view-community .msghead .search.sm input{font-size:14px}
+  body.kuro-mobile-app #view-community #comm-pins{
+    grid-column:4;grid-row:1;min-height:40px;padding:0 8px;border:1px solid var(--line);
+    border-radius:9px;background:var(--bg);font-size:10px;white-space:nowrap
+  }
+  body.kuro-mobile-app #view-community #comm-notif-mute,
+  body.kuro-mobile-app #view-community #mtoggle{
+    grid-row:1;width:40px;height:40px;min-width:40px;border:1px solid var(--line);
+    border-radius:10px;background:var(--bg)
+  }
+  body.kuro-mobile-app #view-community #comm-notif-mute{grid-column:5}
+  body.kuro-mobile-app #view-community #mtoggle{grid-column:6}
+  body.kuro-mobile-app #view-community .msgs{
+    flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 11px;
+    gap:14px
+  }
+  body.kuro-mobile-app #view-community .cm{gap:9px;padding:4px;margin:-4px;border-radius:10px}
+  body.kuro-mobile-app #view-community .cm .avatar{width:34px;height:34px;flex:0 0 34px;font-size:13px}
+  body.kuro-mobile-app #view-community .cm .nm{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+  body.kuro-mobile-app #view-community .cm .nm span{font-size:10px;margin-left:5px}
+  body.kuro-mobile-app #view-community .cm .nm .community-role-badge{max-width:125px;margin-left:4px}
+  body.kuro-mobile-app #view-community .cm .tx{font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+  body.kuro-mobile-app #view-community .community-poll-card,
+  body.kuro-mobile-app #view-community .community-event-card{max-width:min(100%,78vw)}
+  body.kuro-mobile-app #view-community .community-reply-preview{padding:8px 11px}
+  body.kuro-mobile-app #view-community .composer2{
+    flex:none;padding:8px 9px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);
+    background:var(--card)
+  }
+  body.kuro-mobile-app #view-community .composer2 .field{
+    height:auto;min-height:48px;gap:1px;padding:2px 3px 2px 11px;border-radius:15px
+  }
+  body.kuro-mobile-app #view-community .composer2 input{min-width:0;font-size:16px}
+  body.kuro-mobile-app #view-community .composer2 .iconbtn{width:40px;height:40px;flex:0 0 40px}
+  body.kuro-mobile-app #view-community .composer2 .send{width:40px;height:40px;min-width:40px;flex:0 0 40px;margin-left:1px;border-radius:12px}
+  body.kuro-mobile-app #view-community>.members{
+    display:none!important;position:absolute;z-index:90;top:0;right:0;bottom:0;left:auto;
+    width:min(360px,calc(100vw - 28px));max-width:none;height:100%;padding:12px;
+    overflow-y:auto;border:0;border-left:1px solid var(--line);border-radius:16px 0 0 16px;
+    background:var(--card);box-shadow:-14px 0 38px rgba(20,20,43,.24)
+  }
+  body.kuro-mobile-app #view-community>.members.show{
+    display:flex!important;flex-direction:column
+  }
+  body.kuro-mobile-app #view-community .community-mobile-members-head{
+    display:flex;flex:none;align-items:center;justify-content:space-between;gap:12px;
+    padding:2px 1px 12px;border-bottom:1px solid var(--line)
+  }
+  body.kuro-mobile-app #view-community .community-mobile-members-head b{font-size:15px}
+  body.kuro-mobile-app #view-community #community-members-close{
+    display:grid;place-items:center;width:40px;height:40px;border:1px solid var(--line);
+    border-radius:10px;background:var(--bg);font-size:22px;color:var(--ink)
+  }
+  body.kuro-mobile-app #view-community .members .search{flex:none;width:100%;margin:10px 0;height:40px}
+  body.kuro-mobile-app #view-community #mlist{flex:1;min-height:0;overflow-y:auto}
+}
+@media(max-width:420px){
+  body.kuro-mobile-app #view-community>.rail{gap:7px;padding-right:9px;padding-left:9px}
+  body.kuro-mobile-app #view-community>.rail .srv{flex-basis:43px;width:43px;height:43px;min-width:43px}
+  body.kuro-mobile-app #view-community .msghead{gap:5px 5px;padding-right:7px;padding-left:7px}
+  body.kuro-mobile-app #view-community #comm-pins{padding:0 6px;font-size:9px}
+  body.kuro-mobile-app #view-community .msghead{grid-template-columns:auto auto minmax(0,1fr) auto auto auto}
+}
+</style>
+
 <!-- KURO SNS Christmas theme copied from Kuro-lab-studio/Kyoyu. Remove this link to disable. -->
 <link rel="stylesheet" href="/christmas.css?v=20261216-light1">
 
-<style id="kuro-sns-chat-filter-styles">
-.chat-list-filters{display:flex;gap:6px;align-items:center;padding:8px 12px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;border-bottom:1px solid var(--line);background:var(--card)}
-.chat-list-filters::-webkit-scrollbar{display:none}
-.chat-list-filter{flex:0 0 auto;min-height:32px;padding:0 12px;border:1px solid var(--line);border-radius:18px;background:var(--bg);color:var(--muted);font:inherit;font-size:12px;font-weight:700;white-space:nowrap}
-.chat-list-filter[aria-selected="true"]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
-.chat-list-filter:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-</style>
-<style id="kuroViewportFix">
-@media (min-width:761px){
-  html body{display:flex;flex-direction:column;height:100%}
-  html body .shell{flex:1;height:auto;min-height:0}
-  html body .main{min-height:0}
-  html body :is(.view,.feedcol,.rightcol,.chpanel,.msgpane,.members,.convlist,.chatpane,.profwrap,.settings-view){height:100%;min-height:0}
+<style id="kuro-sns-mobile-usability-refresh">
+@media(max-width:760px){
+  body.kuro-mobile-app .mobile-home-headline{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-right:9px;min-height:42px}
+  body.kuro-mobile-app .mobile-home-headline h1{padding:13px 15px 0;margin:0;min-width:0}
+  body.kuro-mobile-app .mobile-home-actions{display:flex;align-items:center;gap:5px;margin-top:6px}
+  body.kuro-mobile-app .mobile-home-action{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:32px;padding:0 9px;border:1px solid var(--line);border-radius:18px;background:var(--bg);color:var(--accent);font:inherit;font-size:11px;font-weight:800;white-space:nowrap}
+  body.kuro-mobile-app .mobile-home-action svg{width:15px;height:15px}
+  body.kuro-mobile-app .chat-list-filters{gap:5px;padding:7px 9px}
+  body.kuro-mobile-app .chat-list-filter{min-height:30px;padding:0 10px;font-size:11px}
+  body.kuro-mobile-app #profile-settings-btn:not([hidden]){display:inline-flex}
+  body.kuro-mobile-app #view-community .community-mobile-stage-title{display:none;padding:16px 16px 9px;background:var(--card);font-size:17px;font-weight:900;border-bottom:1px solid var(--line)}
+  body.kuro-mobile-app #view-community.mobile-community-list-open .community-mobile-stage-title{display:block}
+  body.kuro-mobile-app #view-community.mobile-community-list-open>.rail{display:flex!important}
+  body.kuro-mobile-app #view-community.mobile-community-list-open>.chpanel,
+  body.kuro-mobile-app #view-community.mobile-community-list-open>.msgpane{display:none!important}
+  body.kuro-mobile-app #view-community:not(.mobile-community-list-open):not(.mobile-channel-open)>.rail{display:none!important}
+  body.kuro-mobile-app #view-community:not(.mobile-community-list-open):not(.mobile-channel-open)>.chpanel{display:flex!important}
+  body.kuro-mobile-app #view-community .community-mobile-list-back{display:none;align-items:center;justify-content:center;gap:4px;min-height:38px;padding:0 8px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--accent);font-size:11px;font-weight:800;white-space:nowrap}
+  body.kuro-mobile-app #view-community:not(.mobile-community-list-open):not(.mobile-channel-open) .community-mobile-list-back{display:inline-flex}
+  body.kuro-mobile-app #view-community .community-mobile-list-back svg{width:15px;height:15px}
+  body.kuro-mobile-app #view-community .chhead>div{min-width:0}
 }
 </style>
 <style id="kuroGuestBrowseStyles">
@@ -1832,36 +1993,8 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
  .guest-compose-prompt{align-items:flex-start;flex-direction:column;padding:12px}
 }
 </style>
-<style id="kuro-chat-layout-css">
-/* [2026-12-22] サイドバー格納 / チャンネル一覧の格納 / 全画面チャット（PC幅761px以上のみ）。モバイルでは出さない。 */
-.navcollapse,.chpanel-toggle,.chat-fullscreen-btn{display:none}
-@media(min-width:761px){
-  .navcollapse{display:flex;flex:none;align-items:center;justify-content:center;width:32px;height:32px;margin-left:auto;border-radius:10px;color:var(--muted)}
-  .navcollapse:hover{background:var(--bg);color:var(--ink)}
-  .navcollapse svg.i{width:20px;height:20px;transition:transform .2s ease}
-  .chpanel-toggle,.chat-fullscreen-btn{display:flex;flex:none}
-  html.kuro-nav-collapsed .nav{width:76px;padding:20px 10px}
-  html.kuro-nav-collapsed .nav .logo{flex-direction:column;gap:12px;padding:0 0 16px;justify-content:center}
-  html.kuro-nav-collapsed .nav .logo span,
-  html.kuro-nav-collapsed .nav .navitem .l,
-  html.kuro-nav-collapsed .nav .me .t,
-  html.kuro-nav-collapsed .nav .post-btn span{display:none}
-  html.kuro-nav-collapsed .navcollapse{margin-left:0}
-  html.kuro-nav-collapsed .navcollapse svg.i{transform:rotate(180deg)}
-  html.kuro-nav-collapsed .nav .navitem{justify-content:center;padding:0}
-  html.kuro-nav-collapsed .nav .navitem .badge{position:absolute;top:6px;right:8px;margin:0}
-  html.kuro-nav-collapsed .nav .post-btn{margin:16px 0 0;padding:0;font-size:0}
-  html.kuro-nav-collapsed .nav .post-btn::before{content:"+";font-size:26px;line-height:1}
-  html.kuro-nav-collapsed .nav .me{justify-content:center;padding:10px 0}
-  html.kuro-chpanel-collapsed .chpanel,
-  html.kuro-chat-max .nav,
-  html.kuro-chat-max #rail,
-  html.kuro-chat-max .chpanel,
-  html.kuro-chat-max .convlist{display:none!important}
-}
-</style>
 </head>
-<body>
+<body class="kuro-mobile-app">
 <a class="skip-link" href="#main-content">本文へ移動</a>
 <button type="button" id="guest-login-entry" class="guest-login-entry" hidden>ログイン / 新規登録</button>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -1924,19 +2057,21 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
     </section>
     <section id="auth-signup-panel" class="auth-panel" aria-labelledby="auth-tab-signup" hidden>
       <h2>アカウントを作成</h2>
-      <p class="auth-description">ユーザーネームとパスワードを設定してKUROを始めましょう。</p>
+      <p class="auth-description">必要な情報を入力してKURO SNSを始めましょう。</p>
       <div id="signupform" class="auth-form">
+        <label for="signup-name">表示名
+          <input id="signup-name" required maxlength="30" autocomplete="name" placeholder="表示名">
+        </label>
         <label for="signup-email">メールアドレス
-          <input id="signup-email" type="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="name@example.com">
+          <input id="signup-email" type="email" required autocomplete="email" placeholder="name@example.com">
         </label>
-        <label for="signup-username">ユーザーネーム
-          <input id="signup-username" type="text" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]{3,24}" autocomplete="username" placeholder="3〜24文字の半角英数字・_">
+        <label for="signup-password">パスワード（6文字以上）
+          <input id="signup-password" type="password" required minlength="6" autocomplete="new-password" placeholder="パスワード">
         </label>
-        <label for="signup-password">パスワード（8文字以上）
-          <input id="signup-password" type="password" required minlength="8" maxlength="72" autocomplete="new-password" placeholder="パスワード">
+        <label for="signup-password-confirm">パスワード（確認）
+          <input id="signup-password-confirm" type="password" required minlength="6" autocomplete="new-password" placeholder="もう一度入力">
         </label>
-        <p class="auth-description">メールアドレスはアカウントの復旧に使用します。受信できるアドレスを入力してください。</p>
-        <button type="button" class="auth-primary" data-submit>アカウントを作成</button>
+        <button type="button" class="auth-primary" data-submit>メールアドレスで登録</button>
       </div>
       <p class="auth-switch">すでにアカウントをお持ちの方は <button type="button" id="auth-to-login">ログイン</button></p>
     </section>
@@ -1988,22 +2123,19 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
 
 <div class="shell">
 <nav class="nav" aria-label="メインメニュー">
-  <div class="logo"><img class="logo-mark" src="/logo/kurolab_icon_toumei_160.png" alt="" width="160" height="160" decoding="async"><span>KURO SNS</span><button type="button" class="navcollapse" id="navcollapse" aria-label="サイドバーを格納" aria-pressed="false" title="サイドバーを格納"><svg class="i" aria-hidden="true"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg></button></div>
+  <div class="logo"><img class="logo-mark" src="/logo/kurolab_icon_toumei_160.png" alt="" width="160" height="160" decoding="async"><span>KURO SNS</span></div>
     <button type="button" class="navitem active" data-go="home" aria-label="ホーム" title="ホーム" aria-current="page"><svg class="i"><use href="#home"/></svg><span class="l">ホーム</span></button>
-   <button type="button" class="navitem" data-go="search" aria-label="検索" title="検索"><svg class="i"><use href="#search"/></svg><span class="l">検索</span></button>
   <button type="button" class="navitem" data-go="community" aria-label="コミュニティ" title="コミュニティ"><svg class="i"><use href="#hash"/></svg><span class="l">コミュニティ</span></button>
-  <button type="button" class="navitem" data-go="discover" aria-label="つながり" title="つながり"><svg class="i"><use href="#users"/></svg><span class="l">つながり</span></button>
   <button type="button" class="navitem" data-go="chat" aria-label="トーク" title="トーク"><svg class="i"><use href="#reply"/></svg><span class="l">トーク</span><span class="badge" id="navchat" style="display:none"></span></button>
   <button type="button" class="navitem" data-go="notif" aria-label="通知" title="通知"><svg class="i"><use href="#bell"/></svg><span class="l">通知</span><span class="badge" id="navnotif" style="display:none"></span></button>
   <button type="button" class="navitem" data-go="profile" aria-label="プロフィール" title="プロフィール"><svg class="i"><use href="#user"/></svg><span class="l">プロフィール</span></button>
-  <button type="button" class="navitem" id="setbtn" data-go="settings" aria-label="設定" title="設定"><svg class="i"><use href="#settings"/></svg><span class="l">設定</span></button>
   <button class="btn post-btn" data-go="home" data-focus="1"><span>投稿する</span></button>
   <button class="me" data-go="profile"><span id="navav"></span><div class="t"><b id="navname"></b><span id="navid"></span></div></button>
 </nav>
 <main class="main" id="main-content" tabindex="-1">
 <section class="view active" id="view-home">
   <div class="feedcol">
-    <div class="feedhead"><h1>ホーム</h1><div class="tabs" id="feedtabs"><button class="on">最新</button><button>人気</button><button>フォロー中</button><button>保存</button></div><div class="feed-displaybar"><span id="feed-mode-label">最新の投稿を表示中</span><select id="saved-collection-filter" aria-label="保存コレクションで絞り込み" hidden><option value="">すべての保存</option></select><button type="button" id="saved-collections-manage" hidden>コレクション管理</button><button type="button" id="feed-density" aria-pressed="false">表示: 標準</button></div></div>
+    <div class="feedhead"><div class="mobile-home-headline"><h1>ホーム</h1><div class="mobile-home-actions"><button type="button" class="mobile-home-action" id="mobile-search-open" aria-label="KURO SNS全体を検索"><svg class="i"><use href="#search"/></svg><span>検索</span></button><button type="button" class="mobile-home-action" data-go="discover" aria-label="つながりを見つける"><svg class="i"><use href="#users"/></svg><span>つながり</span></button></div></div><div class="tabs" id="feedtabs"><button class="on">最新</button><button>人気</button><button>フォロー中</button><button>保存</button></div><div class="feed-displaybar"><span id="feed-mode-label">最新の投稿を表示中</span><select id="saved-collection-filter" aria-label="保存コレクションで絞り込み" hidden><option value="">すべての保存</option></select><button type="button" id="saved-collections-manage" hidden>コレクション管理</button><button type="button" id="feed-density" aria-pressed="false">表示: 標準</button></div></div>
     <div class="stories" id="stories" aria-label="ストーリー一覧" tabindex="0"></div>
     <div id="guest-compose-prompt" class="guest-compose-prompt" hidden>
       <span>公開投稿を閲覧中です。投稿や交流にはアカウントが必要です。</span>
@@ -2066,16 +2198,17 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
   </div>
 </section>
 <section class="view" id="view-community">
+  <div class="community-mobile-stage-title">コミュニティを選択</div>
   <aside class="rail" id="rail" aria-label="コミュニティ一覧"></aside>
-  <div class="chpanel"><div class="chhead"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><button class="row" id="cheadbtn" aria-label="コミュニティの設定" style="min-width:0"><span id="cname"></span><svg class="i" style="width:18px;height:18px;color:var(--muted)"><use href="#settings"/></svg></button><div style="display:flex;gap:4px"><button type="button" class="post-tool" id="comm-admin-features" hidden>管理</button><button type="button" class="post-tool" id="comm-events-shortcut">作成</button></div></div></div><div class="chlist" id="chlist"></div></div>
+  <div class="chpanel"><div class="chhead"><div style="display:flex;align-items:center;justify-content:space-between;gap:6px"><button type="button" class="community-mobile-list-back" id="community-mobile-list-back" aria-label="コミュニティ一覧に戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg><span>戻る</span></button><button class="row" id="cheadbtn" aria-label="コミュニティの設定" style="min-width:0"><span id="cname"></span><svg class="i" style="width:18px;height:18px;color:var(--muted)"><use href="#settings"/></svg></button><div style="display:flex;gap:4px"><button type="button" class="post-tool" id="comm-admin-features" hidden>管理</button><button type="button" class="post-tool" id="comm-events-shortcut">作成</button></div></div></div><div class="chlist" id="chlist"></div></div>
   <div class="msgpane">
-    <div class="msghead"><button type="button" class="iconbtn chpanel-toggle" id="chpaneltoggle" aria-label="チャンネル一覧を格納" aria-pressed="false" title="チャンネル一覧を格納"><svg class="i" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button><button class="iconbtn backbtn" id="commback" aria-label="チャンネル一覧に戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
+    <div class="msghead"><button type="button" class="community-mobile-back" id="community-mobile-back" aria-label="チャンネル一覧に戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg><span>戻る</span></button><span style="color:var(--muted);font-size:22px;font-weight:500">#</span><span id="chtitle"></span><small id="chtopic" style="display:none"></small><span style="flex:1"></span>
       <label class="search sm"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">KURO SNS統合検索</span><input type="text" id="cq" placeholder="KURO SNS検索（メッセージ）"></label>
-      <button type="button" class="post-tool" id="comm-pins" disabled>固定一覧</button><button type="button" class="iconbtn" id="comm-notif-mute" aria-label="通知をONにする" title="通知をONにする" aria-pressed="false" disabled><svg class="i"><use href="#bell"/></svg></button><button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button><button type="button" class="iconbtn chat-fullscreen-btn" id="commfullscreen" aria-label="全画面チャットにする" aria-pressed="false" title="全画面チャットにする"><svg class="i" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
+      <button type="button" class="post-tool" id="comm-pins" disabled>固定一覧</button><button type="button" class="iconbtn" id="comm-notif-mute" aria-label="通知をONにする" title="通知をONにする" aria-pressed="false" disabled><svg class="i"><use href="#bell"/></svg></button><button class="iconbtn" id="mtoggle" aria-label="メンバー一覧"><svg class="i"><use href="#users"/></svg></button></div>
     <div class="msgs" id="cmsgs"></div><div class="chat-message-menu" id="communitymessagemenu" role="menu" hidden></div>
-    <div class="community-reply-preview" id="communityreplypreview" hidden><div style="min-width:0"><b>返信先</b><span id="communityreplytext"></span></div><button type="button" id="communityreplycancel" aria-label="返信を解除">×</button></div><div class="composer2" id="cform" aria-label="コミュニティのメッセージ入力"><div class="field"><label class="sr" for="cinput">メッセージ</label><textarea id="cinput" rows="1" autocomplete="off" maxlength="1000" placeholder="チャンネルを選択してください" disabled></textarea><button type="button" class="iconbtn" id="cimg" aria-label="写真を送る" disabled><svg class="i"><use href="#image"/></svg></button><button type="button" class="iconbtn" id="csticker" aria-label="スタンプを送る" title="スタンプを送る" disabled>☺</button><button type="button" class="send" id="csend" data-submit aria-label="メッセージを送信" disabled><svg class="i" style="width:18px;height:18px"><use href="#send"/></svg></button></div></div>
+    <div class="community-reply-preview" id="communityreplypreview" hidden><div style="min-width:0"><b>返信先</b><span id="communityreplytext"></span></div><button type="button" id="communityreplycancel" aria-label="返信を解除">×</button></div><div class="composer2" id="cform" aria-label="コミュニティのメッセージ入力"><div class="field"><label class="sr" for="cinput">メッセージ</label><input id="cinput" type="text" autocomplete="off" maxlength="1000" placeholder="チャンネルを選択してください" disabled><button type="button" class="iconbtn" id="cimg" aria-label="写真を送る" disabled><svg class="i"><use href="#image"/></svg></button><button type="button" class="iconbtn" id="csticker" aria-label="スタンプを送る" title="スタンプを送る" disabled>☺</button><button type="button" class="send" id="csend" data-submit aria-label="メッセージを送信" disabled><svg class="i" style="width:18px;height:18px"><use href="#send"/></svg></button></div></div>
   </div>
-  <aside class="members" id="members"><div class="members-head"><b>メンバー・ステータス</b><button type="button" id="community-members-close" aria-label="メンバー一覧を閉じる" title="閉じる">×</button></div><label class="search"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">メンバーを検索</span><input type="text" id="mq" placeholder="メンバーを検索"></label><div id="mlist"></div></aside>
+  <aside class="members" id="members"><div class="community-mobile-members-head"><b>メンバー</b><button type="button" id="community-members-close" aria-label="メンバー一覧を閉じる">×</button></div><label class="search"><svg class="i" style="width:18px;height:18px"><use href="#search"/></svg><span class="sr">メンバーを検索</span><input type="text" id="mq" placeholder="メンバーを検索"></label><div id="mlist"></div></aside>
 </section>
 <section class="view" id="view-chat">
   <div class="convlist">
@@ -2085,14 +2218,13 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
     <div style="flex:1;min-height:0;overflow-y:auto" id="convs"></div>
   </div>
   <div class="chatpane">
-    <header class="chathead"><button class="iconbtn backbtn" id="chback" aria-label="戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span id="chav"></span><div class="who2"><b id="chname">トークを選んでください</b><span id="chstatus"></span></div><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatcallaudio" title="通話方法を選択" aria-label="通話方法を選択" aria-expanded="false" aria-controls="chatcallchoices" hidden><svg class="i" aria-hidden="true"><use href="#phone"/></svg></button><div class="chat-call-choices" id="chatcallchoices" hidden><button type="button" id="chatcallvoice" aria-label="音声通話"><svg class="i" aria-hidden="true"><use href="#phone"/></svg><span>音声通話</span></button><button type="button" id="chatcallvideo" aria-label="ビデオ通話"><svg class="i" aria-hidden="true"><path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg><span>ビデオ通話</span></button></div><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatgroupinfo" title="グループチャット設定" aria-label="グループチャット設定" hidden><svg class="i" aria-hidden="true"><use href="#settings"/></svg></button><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatsearchtoggle" title="トーク内検索" aria-label="トーク内検索" aria-expanded="false" hidden><svg class="i" aria-hidden="true"><use href="#search"/></svg></button><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatmutebtn" title="このトークの通知をミュート" aria-label="このトークの通知をミュート" aria-pressed="false" hidden></button><button type="button" class="iconbtn chat-head-action chat-head-icon chat-fullscreen-btn" id="chatfullscreen" aria-label="全画面チャットにする" aria-pressed="false" title="全画面チャットにする"><svg class="i" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button type="button" class="iconbtn chat-head-action chat-head-icon" id="chatsettings" title="トーク設定" aria-label="トーク設定" aria-haspopup="menu" aria-expanded="false" hidden><svg class="i" aria-hidden="true"><path d="M12 5h.01M12 12h.01M12 19h.01" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button></header>
-    <div class="chat-settings-menu" id="chatsettingsmenu" role="menu" hidden></div>
+    <header class="chathead"><button class="iconbtn backbtn" id="chback" aria-label="戻る"><svg class="i" style="transform:rotate(90deg)"><use href="#chev"/></svg></button><span id="chav"></span><div class="who2"><b id="chname">トークを選んでください</b><span id="chstatus"></span></div><button type="button" class="iconbtn chat-head-action" id="chatcallaudio" title="音声通話" aria-label="音声通話" hidden style="width:38px;height:38px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center"><svg class="i" aria-hidden="true"><use href="#phone"/></svg></button><button type="button" class="chat-head-action" id="chatcallvideo" title="ビデオ通話" aria-label="ビデオ通話" hidden>▣ ビデオ</button><button type="button" class="chat-head-action" id="chatgroupinfo" title="グループチャット設定" aria-label="グループチャット設定" hidden>⚙ 設定</button><button type="button" class="chat-head-action" id="chatsearchtoggle" aria-expanded="false" hidden>検索</button><button type="button" class="chat-head-action" id="chatmutebtn" aria-pressed="false" hidden>ミュート</button></header>
     <div class="chat-searchbar" id="chatsearchbar" hidden><input type="search" id="msgsearch" maxlength="80" placeholder="検索結果の会話内表示"><button type="button" id="msgsearchclear">クリア</button><span id="msgsearchcount"></span></div>
     <div class="chatbody" id="chatbody"><div class="chat-empty"><strong>トークを選んでください</strong><span>左側の一覧から会話を選ぶと、ここにメッセージが表示されます。</span></div></div>
     <div class="chat-reply-preview" id="chatreplypreview" hidden><div><small>返信先</small><span id="chatreplytext"></span></div><button type="button" id="chatreplycancel" aria-label="返信を解除">×</button></div>
     <div class="chat-message-menu" id="chatmessagemenu" role="menu" hidden></div>
-    <div class="inputbar" id="chatform" hidden><button type="button" class="iconbtn" id="chimg" aria-label="ファイル・動画・音声を添付" title="ファイル・動画・音声を添付"><svg class="i"><use href="#image"/></svg></button><button type="button" class="iconbtn" id="chsticker" aria-label="スタンプを送る" title="スタンプを送る">☺</button><button type="button" class="iconbtn" id="chprofileshare" aria-label="プロフィールを送信" title="プロフィールを送信">👤</button>
-      <div class="field"><label class="sr" for="msg">メッセージ</label><textarea id="msg" rows="1" placeholder="メッセージを入力" autocomplete="off"></textarea></div>
+    <div class="inputbar" id="chatform" hidden><button type="button" class="iconbtn" id="chimg" aria-label="ファイル・動画・音声を添付" title="ファイル・動画・音声を添付"><svg class="i"><use href="#image"/></svg></button><button type="button" class="iconbtn" id="chsticker" aria-label="スタンプを送る" title="スタンプを送る">☺</button><button type="button" class="iconbtn" id="chprofileshare" aria-label="プロフィールを送信" title="プロフィールを送信"><svg class="i" aria-hidden="true"><use href="#user"/></svg></button>
+      <div class="field"><label class="sr" for="msg">メッセージ</label><input id="msg" type="text" placeholder="メッセージを入力" autocomplete="off"></div>
       <button type="button" class="send" data-submit aria-label="送信"><svg class="i" style="width:20px;height:20px"><use href="#send"/></svg></button></div>
   </div>
 </section>
@@ -2123,7 +2255,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
     <div class="banner"><i style="left:6%;top:30%;width:120px;height:120px;border-radius:50%;background:#FFD9A8"></i><i style="left:30%;top:-30px;width:200px;height:200px;border-radius:50%;background:#4B5BFF;opacity:.9"></i><i style="right:12%;top:36px;width:140px;height:140px;border-radius:24px;background:#FFC9D9"></i></div>
     <div class="pmain">
       <div class="pav" id="pavatar"></div>
-      <div class="pactions"><button class="btn" id="editbtn">プロフィールを編集</button><button class="btn ghost" id="logoutbtn">ログアウト</button><button class="btn" id="followbtn" style="display:none"></button><button class="btn ghost" id="dmbtn" style="display:none">メッセージ</button></div>
+      <div class="pactions"><button class="btn ghost" id="profile-settings-btn" data-go="settings" hidden>設定</button><button class="btn" id="editbtn">プロフィールを編集</button><button class="btn ghost" id="logoutbtn">ログアウト</button><button class="btn" id="followbtn" style="display:none"></button><button class="btn ghost" id="dmbtn" style="display:none">メッセージ</button></div>
       <div class="pname" id="pname"></div><div class="pid" id="pid"></div>
       <p id="pbio" style="white-space:pre-wrap"></p><div id="plink" style="margin-top:10px;font-size:13px;color:#44445C"></div>
       <div class="pstats" id="pstats"></div><div id="prelation" class="profile-relation-info"></div>
@@ -2231,22 +2363,9 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
     <div class="workspace-scroll"><div id="workspace-content" class="workspace-content" role="region" aria-live="polite"></div></div>
   </div>
 </section>
-</main><header class="mobile-topbar" aria-label="KURO SNS">
-  <button type="button" class="mobile-topbar-logo" data-go="home" aria-label="ホームへ"><img src="/logo/kurolab_icon_toumei_160.png" alt="" width="32" height="32" decoding="async"><span>KURO SNS</span></button>
-  <div class="mobile-topbar-actions">
-    <div class="mobile-account-wrap">
-      <button type="button" class="mobile-topbar-btn mobile-account-btn" id="mobile-account-toggle" aria-label="アカウントメニュー" aria-haspopup="menu" aria-expanded="false" aria-controls="mobile-account-menu">
-        <span class="mobile-account-avatar" id="mobile-account-avatar"><svg class="i" aria-hidden="true"><use href="#user"/></svg></span>
-      </button>
-      <div class="mobile-account-menu" id="mobile-account-menu" role="menu" aria-label="アカウントメニュー" hidden>
-        <button type="button" role="menuitem" data-go="profile"><svg class="i" aria-hidden="true"><use href="#user"/></svg><span>プロフィール</span></button>
-        <button type="button" role="menuitem" data-go="settings"><svg class="i" aria-hidden="true"><use href="#settings"/></svg><span>設定</span></button>
-      </div>
-    </div>
-  </div>
-</header></div>
+</main></div>
 
-<script src="/kuro-sns-config.js?v=20261214-kuro2-same-origin3"></script>
+<script src="/kuro-sns-config.js?v=20261214-kuro2-same-origin3-mobile"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
 
 <div class="kuro-call-overlay" id="kuroCallOverlay" role="dialog" aria-modal="true" aria-labelledby="kuroCallTitle" hidden>
@@ -2283,8 +2402,8 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
   <button type="button" class="end" id="kuroCallMiniEnd">終了</button>
  </div>
 </div>
-<script src="/assets/js/kuro-sns-feature-loader.js?v=20261222-menufix3"></script>
-<script src="/assets/js/core.js?v=20261222-pushstatefix1"></script>
+<script src="./assets/js/kuro-sns-feature-loader.js?v=20261222-menufix1"></script>
+<script src="./assets/js/core.js?v=20261222-notifyreadfix1"></script>
 
 
 
@@ -2292,590 +2411,11 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
 
 
 
-
-<style id="kuroDarkThemeColorFix">
-html.dark{
-  color-scheme:dark;
-  --accent:#8b86ff;
-  --accent-solid:#514bc2;
-  --accent-soft:#292744;
-  --ink:#f0f1fa;
-  --muted:#a6a9bf;
-  --line:#35374b;
-  --bg:#11121b;
-  --card:#1b1d2a;
-  --danger:#ff747c;
-  --online:#39c98b;
-  background:var(--bg);
+<script type="module">
+import { registerPlugin } from "https://esm.sh/@capacitor/core@7.4.3";
+if (window.Capacitor?.isNativePlatform?.()) {
+  window.KuroCallBackground = registerPlugin("KuroCallBackground");
 }
-html.dark .story-bubble{color:var(--ink);border-color:var(--line)}
-html.dark .story-bubble::after{background:var(--card);border-color:var(--line)}
-html.dark .story-reply-row button,
-html.dark .auth-form label,
-html.dark .auth-social-btn{color:var(--ink)}
-html.dark .datechip,
-html.dark .relationship-tab,
-html.dark .relationship-badge{background:var(--card);color:var(--ink);border-color:var(--line)}
-html.dark #login.auth-screen{
-  background:radial-gradient(ellipse at 15% 10%,rgba(112,105,255,.18),transparent 42%),radial-gradient(ellipse at 90% 90%,rgba(74,92,210,.12),transparent 40%),var(--bg);
-}
-
-html.dark .chatpane{background:var(--bg)}
-html.dark .relationship-follow.following:hover{background:var(--bg)}
-html.dark .relationship-badge.mutual{background:#153529;color:#82e0ad;border-color:#245842}
-html.dark .story-progress i.done,
-html.dark .story-progress i.current{background:#fff}
-</style>
-
-<style id="kuroMobileInstagram">
-/* ===== Mobile Instagram-style layout (<=760px only; desktop untouched) ===== */
-.mobile-topbar{display:none}
-@media(max-width:760px){
-  html,body{overflow-x:hidden}
-  .shell{height:100dvh}
-  .main{flex:1;min-height:0;min-width:0}
-  .view{min-width:0}
-  img,video{max-width:100%}
-  input,textarea,select{font-size:16px}
-
-  /* top bar: logo + notifications / DM / settings */
-  .mobile-topbar{
-    display:flex;flex:none;align-items:center;justify-content:space-between;gap:8px;
-    min-height:calc(52px + env(safe-area-inset-top));
-    padding:env(safe-area-inset-top) 8px 0 14px;
-    background:var(--card);border-bottom:1px solid var(--line);z-index:40;
-  }
-  .mobile-topbar-logo{display:flex;align-items:center;gap:8px;min-height:44px;font-size:20px;font-weight:900;letter-spacing:.01em}
-  .mobile-topbar-logo img{width:30px;height:30px;object-fit:contain;border-radius:8px;display:block}
-  html.dark .mobile-topbar-logo img{filter:invert(1)}
-  .mobile-topbar-actions{display:flex;align-items:center;gap:2px}
-  .mobile-topbar-btn{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border-radius:50%}
-  .mobile-topbar-btn:active{background:var(--bg)}
-  .mobile-topbar-btn svg.i{width:25px;height:25px}
-
-  /* five primary tabs: Home / Connections / Community / Chat / Notifications */
-  .nav{height:calc(66px + env(safe-area-inset-bottom));padding:0 3px env(safe-area-inset-bottom);z-index:40}
-  .navitem[data-go="profile"],.navitem[data-go="settings"]{display:none!important}
-  .navitem[data-go="home"]{order:1}
-  .navitem[data-go="discover"]{order:2}
-  .navitem[data-go="community"]{order:3}
-  .navitem[data-go="chat"]{order:4}
-  .navitem[data-go="notif"]{order:5}
-  .navitem{height:64px;max-width:none;border-radius:0;flex-direction:column;gap:3px;padding:3px 0 2px}
-  .navitem span.l{display:block!important;max-width:100%;font-size:clamp(10px,2.8vw,11px);font-weight:600;line-height:1.15;letter-spacing:-.03em;white-space:nowrap}
-  .navitem svg.i{width:23px;height:23px}
-  .navitem.active{background:transparent;color:var(--accent)}
-  .navitem.active svg.i{stroke-width:2.6}
-  .navitem .badge{top:2px;right:calc(50% - 20px)}
-
-  /* account menu from the avatar; profile and settings are grouped here */
-  .mobile-account-wrap{position:relative}
-  .mobile-account-btn{width:42px;height:42px;padding:3px}
-  .mobile-account-avatar{display:grid;width:35px;height:35px;place-items:center;overflow:hidden;border:1px solid var(--line);border-radius:50%;background:var(--accent-soft);color:var(--accent)}
-  .mobile-account-avatar>.avatar{width:35px!important;height:35px!important;max-width:none!important;font-size:14px!important}
-  .mobile-account-avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%}
-  .mobile-account-menu[hidden]{display:none!important}
-  .mobile-account-menu{position:absolute;top:calc(100% + 7px);right:0;z-index:300;display:flex;min-width:184px;flex-direction:column;gap:3px;padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--card);box-shadow:0 12px 34px rgba(20,20,43,.2)}
-  .mobile-account-menu button{display:flex;min-height:44px;align-items:center;gap:10px;padding:0 12px;border:0;border-radius:10px;background:transparent;color:var(--ink);font:inherit;font-size:14px;font-weight:700;text-align:left}
-  .mobile-account-menu button:active,.mobile-account-menu button:hover{background:var(--bg)}
-  .mobile-account-menu button svg.i{width:19px;height:19px;color:var(--muted)}
-
-  /* compose FAB sits above the taller tab bar */
-  .compose-fab{right:16px;bottom:calc(66px + env(safe-area-inset-bottom) + 16px);width:56px;height:56px}
-  #toast{bottom:calc(66px + env(safe-area-inset-bottom) + 18px);max-width:calc(100vw - 32px)}
-
-  /* feed */
-  .feedcol{max-width:none;width:100%}
-  .feedhead{max-height:96px}
-  .tabs button{height:44px}
-  .stories{gap:14px;min-height:0;padding:12px 14px 10px}
-  .story{width:68px;flex-basis:68px;font-size:11px}
-  .story-bubble-slot{height:34px}
-  .story-bubble{width:72px}
-  .ring{width:62px;height:62px}
-  .ring .avatar{width:56px!important;height:56px!important}
-  .story .story-label{max-width:66px}
-  .post{margin-top:0;border-top:0}
-  .post.text{padding:14px 16px;gap:12px}
-  .photohead{padding:10px 12px}
-  .caption{padding:2px 14px 14px}
-  .photobar{padding:4px 6px 0}
-  .pimg,.post-video{width:100%;border-radius:0;border-left:0;border-right:0;max-height:70dvh;object-fit:cover}
-  .kuro-gallery{gap:2px}
-  .kuro-gallery img{border-radius:0;border:0}
-  .actions{gap:16px}
-  .act{min-width:44px}
-  .act svg{width:23px;height:23px}
-
-  /* profile */
-  .prof{border-left:0;border-right:0}
-  .banner{height:118px}
-  .pmain{padding:0 16px}
-  .pav{width:88px;height:88px;margin-top:-44px}
-  .pname{font-size:19px}
-  .pstats{gap:22px;flex-wrap:wrap}
-  .hl{gap:16px;padding:16px 16px 12px}
-  .ptabs button{height:48px}
-  .grid{gap:2px;padding:2px 0}
-
-  /* chat / DM: full-screen panes */
-  .convlist,.chatpane{width:100%}
-  .conv{padding:12px 16px;min-height:72px}
-  .chathead{min-height:56px;height:auto;padding:6px 8px 6px 12px}
-  .chatbody{padding:14px 12px;gap:10px}
-  .bubble{max-width:78%}
-  .inputbar{padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
-  .inputbar .field{min-height:46px;height:auto} /* [2026-12-15] 複数行で伸びる */
-  .send{width:46px;height:46px}
-
-  /* community: one pane at a time (channel list <-> chat) */
-  #view-community:not(.chopen) .msgpane{display:none}
-  #view-community.chopen .rail,#view-community.chopen .chpanel{display:none}
-  .rail{width:64px;padding:12px 0}
-  .srv{width:48px;height:48px}
-  .chpanel{flex:1;width:auto;min-width:0}
-  .chhead{padding:14px 16px}
-  .chhead .post-tool{white-space:nowrap;padding:8px 10px;font-size:13px}
-  .chlist{padding:10px 12px}
-  .ch{height:50px;font-size:15px;padding:0 12px}
-  .ch .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
-  .msgpane{width:100%}
-  .msghead{height:56px;padding:0 6px;gap:4px}
-  #chtitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-  .msghead .search.sm{width:44px;padding:0 10px;transition:width .2s}
-  .msghead .search.sm:focus-within{width:150px}
-  .msghead .post-tool{white-space:nowrap;padding:8px 6px}
-  .msgs{padding:16px 14px;gap:14px}
-  .cm{gap:10px}
-  .cm .tx{overflow-wrap:anywhere}
-  .msg-system span{max-width:100%!important;font-size:12.5px!important}
-  .composer2{padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
-  .composer2 .field{min-height:50px;height:auto;padding:4px 4px 4px 14px} /* [2026-12-15] 複数行で伸びる */
-  .members.show{width:min(280px,85vw)}
-
-  /* notifications / discover rows */
-  .notif{padding:14px 16px;min-height:64px}
-  .discover-card{padding:14px 16px}
-
-  /* bottom-sheet modals (auth screen keeps its own layout) */
-  .modal:not(.auth-screen){align-items:flex-end}
-  .modal:not(.auth-screen)>div{
-    width:100%;max-height:92dvh;border-radius:20px 20px 0 0;
-    padding:22px 20px calc(22px + env(safe-area-inset-bottom));
-  }
-  .kuro-modal{align-items:flex-end;padding:0}
-  .kuro-modal-card{width:100%;max-height:92dvh;border-radius:20px 20px 0 0;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
-  .story-modal>div.story-stage{width:100vw;height:100dvh;max-height:100dvh;border:0;border-radius:0;padding:calc(14px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom))}
-}
-  /* [2026-12-15] chat header: keep title/subtitle on one line (was wrapping
-     into a tall header). Search / mute / group-settings icons are hidden on
-     mobile because the "..." menu already contains those actions.
-     [2026-12-21] These rules were outside the media query and leaked to
-     desktop (hiding the buttons there); scoped to <=760px again. */
-@media(max-width:760px){
-  .chathead{gap:4px;padding:6px 6px 6px 2px}
-  .chathead .backbtn{width:36px;height:36px;flex:none}
-  #chav{flex:none;display:flex}
-  #chav .avatar{width:38px!important;height:38px!important}
-  .chathead .who2{flex:1;min-width:0}
-  .chathead .who2 b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;line-height:1.3}
-  .chathead .who2 span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}
-  .chathead .chat-head-icon{width:36px;height:36px;flex:none}
-  .chathead .chat-head-icon svg.i{width:20px;height:20px}
-  #chatgroupinfo,#chatsearchtoggle,#chatmutebtn{display:none!important}
-  .chat-call-choices button{padding:0 8px}
-  .chat-call-choices button span{display:none}
-}
-
-  /* [2026-12-15] other headers: one-line titles with ellipsis */
-  .msghead #chtopic{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-  .feedhead h1,.workspace-header h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .pname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .story-head>div{min-width:0}
-  .story-head b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-
-  /* [2026-12-15] toast: in dark mode --ink is near-white, so white text on
-     var(--ink) was unreadable. Pair ink background with card text color. */
-  #toast{background:var(--ink);color:var(--card);text-align:center;overflow-wrap:anywhere}
-
-  /* [2026-12-15] message wrapping: .bubble{max-width:78%} was a percentage of
-     .msg-content, which shrink-to-fits the bubble itself, so every bubble was
-     forced to 78% of its own natural width and Japanese text wrapped early
-     (e.g. short messages broke into two lines, long-vowel marks landed at
-     line starts). Cap the column at 78% of the row instead, let the bubble
-     use all of it, and use strict Japanese line breaking (kinsoku) with
-     overflow-wrap only for long URLs / latin words. */
-@media(max-width:760px){
-  .msg-content{max-width:78%}
-  .msg .bubble{max-width:100%;word-break:normal;overflow-wrap:break-word;line-break:strict}
-  .cm .tx{word-break:normal;overflow-wrap:break-word;line-break:strict}
-  .post .body,.caption{word-break:normal;overflow-wrap:break-word;line-break:strict}
-}
-
-  /* [2026-12-15] mobile call screen: full-screen, big centered avatar/name,
-     readable status/clock, large round buttons (green answer / red reject
-     and end). Display only; call logic untouched. No speaker button exists
-     in the app, so none is added. */
-@media(max-width:760px){
-  #kuroCallOverlay{padding:0}
-  #kuroCallOverlay .kuro-call-panel{position:relative;width:100%;height:100dvh;max-height:100dvh;gap:10px;padding:calc(18px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));border:0;border-radius:0}
-  #kuroCallOverlay .kuro-call-head{flex-direction:column;align-items:center;justify-content:center;padding:0;border-bottom:0;text-align:center}
-  #kuroCallOverlay .kuro-call-heading{flex-direction:column;align-items:center;gap:12px}
-  #kuroCallOverlay .kuro-call-brand-avatar{width:96px;height:96px;border-radius:50%}
-  #kuroCallOverlay .kuro-call-heading-copy{align-items:center;gap:6px}
-  #kuroCallOverlay .kuro-call-title-row{justify-content:center}
-  #kuroCallOverlay .kuro-call-head b{font-size:23px;line-height:1.3}
-  #kuroCallOverlay #kuroCallStatus{font-size:15px}
-  #kuroCallOverlay #kuroCallClock{font-size:19px;font-weight:700}
-  #kuroCallOverlay .kuro-call-head-actions{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px}
-  #kuroCallOverlay .kuro-call-head-actions button{min-height:40px;padding:0 14px;border-radius:20px;font-size:12px}
-  #kuroCallOverlay .kuro-call-stage-head{display:none}
-  #kuroCallOverlay .kuro-call-videos{flex:1;min-height:0;padding:8px;border:0;border-radius:0;background:transparent}
-  html.dark #kuroCallOverlay .kuro-call-videos{background:transparent}
-  #kuroCallOverlay .kuro-call-tile{min-height:0;border-radius:18px}
-  #kuroCallOverlay[data-mode="audio"] .kuro-call-videos{align-content:center;gap:16px;padding:8px}
-  #kuroCallOverlay[data-mode="audio"] .kuro-call-tile{flex:0 1 46%;min-width:140px;min-height:0;background:transparent;box-shadow:none}
-  #kuroCallOverlay[data-mode="audio"] .kuro-call-avatar{width:128px!important;height:128px!important;font-size:42px!important}
-  #kuroCallOverlay[data-mode="audio"] .kuro-call-tile-caption{left:50%;bottom:0;font-size:17px;font-weight:850}
-  #kuroCallOverlay .kuro-call-avatar{width:104px!important;height:104px!important;font-size:36px!important}
-  #kuroCallOverlay .kuro-call-incoming{flex-direction:column;align-items:stretch;gap:12px;padding:14px;border-radius:20px;text-align:center}
-  #kuroCallOverlay .kuro-call-incoming>b{font-size:16px}
-  #kuroCallOverlay .kuro-call-incoming>div{display:flex;gap:14px}
-  #kuroCallOverlay .kuro-call-incoming button{flex:1;min-height:64px;padding:0 10px;border-radius:32px;font-size:17px;font-weight:900}
-  #kuroCallOverlay .kuro-call-incoming button:first-child{border-color:#14986b;background:#16a875;color:#fff}
-  #kuroCallOverlay .kuro-call-incoming button:last-child{border-color:#df3c50;background:#e44758;color:#fff}
-  #kuroCallOverlay .kuro-call-controls{gap:20px;min-height:0;padding:8px 0 2px}
-  #kuroCallOverlay .kuro-call-controls button{flex:0 0 72px;width:72px;min-width:72px;max-width:72px;height:72px;min-height:72px;border-radius:50%;padding:6px 2px;gap:3px}
-  #kuroCallOverlay .kuro-call-control-icon{width:28px;height:28px}
-  #kuroCallOverlay .kuro-call-control-label{font-size:10px}
-  #kuroCallOverlay .kuro-call-controls button.end{flex:0 0 80px;width:80px;min-width:80px;max-width:80px;height:80px;min-height:80px;border-radius:50%}
-  #kuroCallMiniBar .kuro-call-mini-controls button{min-height:44px;font-size:11px}
-}
-
-  /* [2026-12-15] long-press message menu: no text selection / iOS callout
-     while holding a message. */
-@media(max-width:760px){
-  .msg .bubble,.cm{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;cursor:default}
-
-  /* [2026-12-15] message long-press menu as a bottom sheet on mobile:
-     full width above the tab bar, dimmed backdrop, reaction row fits,
-     tall tap targets, scrolls inside the sheet when items are many. */
-  .message-menu-backdrop{position:fixed;inset:0;z-index:1190;background:rgba(10,10,20,.45)}
-  .message-menu-backdrop[hidden]{display:none}
-  .chat-message-menu.sheet{left:8px!important;right:8px;top:auto!important;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;min-width:0;max-width:none;max-height:72dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;border-radius:20px;padding:10px 8px calc(10px + env(safe-area-inset-bottom));z-index:1200;animation:kuroSheetUp .18s ease-out}
-  @keyframes kuroSheetUp{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
-  .chat-message-menu.sheet::before{content:'';display:block;width:40px;height:4px;border-radius:2px;background:var(--line);margin:2px auto 8px}
-  .chat-message-menu.sheet .emoji-options{gap:2px;padding:6px 2px 10px;overflow-x:auto;scrollbar-width:none}
-  .chat-message-menu.sheet .emoji-options::-webkit-scrollbar{display:none}
-  .chat-message-menu.sheet .emoji-options button{flex:1 0 40px;width:auto;height:48px;font-size:25px;border-radius:12px}
-  .chat-message-menu.sheet>button{min-height:52px;padding:12px 14px;font-size:15px;border-radius:12px}
-}
-
-</style>
-<!-- [2026-12-15] LINE-style mobile chat: "+" attach panel + hamburger (☰) info drawer.
-     Mobile (<=760px) only; desktop keeps the existing buttons/menus.
-     Existing features are reused by clicking the original (hidden on mobile) buttons,
-     so no feature is removed. -->
-<style id="kuroLineMobile">
-.line-plus-btn,.line-menu-btn{display:none}
-.line-plus-panel,.line-drawer-backdrop,.line-drawer{display:none}
-@media(max-width:760px){
-  /* input bar: original tool buttons move into the "+" panel */
-  #chimg,#chprofileshare,#cimg{display:none!important}
-  /* [2026-12-15] sticker button stays visible next to "+" (used often) */
-  #chsticker,#csticker{display:flex;width:44px;height:44px;flex:none;align-items:center;justify-content:center;font-size:24px;color:var(--muted)}
-  #chsticker:disabled,#csticker:disabled{opacity:.4}
-  .line-plus-btn{display:flex;width:44px;height:44px;flex:none;align-items:center;justify-content:center;border-radius:50%;color:var(--muted);transition:transform .18s}
-  .line-plus-btn svg.i{width:26px;height:26px}
-  .line-plus-btn.open{transform:rotate(45deg)}
-  .composer2{display:flex;align-items:flex-end;gap:4px}
-  .composer2 .field{flex:1;min-width:0;padding-left:4px}
-  .line-plus-panel{display:none;flex:none;background:var(--card);border-top:1px solid var(--line);padding:14px 12px calc(14px + env(safe-area-inset-bottom))}
-  .line-plus-panel.open{display:block;animation:kuroSheetUp .18s ease-out}
-  .line-plus-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-  .line-plus-item{display:flex;flex-direction:column;align-items:center;gap:7px;padding:6px 2px;border-radius:14px;font-size:12px;color:var(--ink)}
-  .line-plus-item:active{background:var(--bg)}
-  .line-plus-item:disabled{opacity:.4}
-  .line-plus-icon{width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:25px;background:var(--bg);border:1px solid var(--line)}
-  .line-plus-icon svg.i{width:26px;height:26px}
-
-  /* [2026-12-15] chat photos: small thumbnail, tap opens fullscreen viewer (#lb) */
-  .bubble .pimg,.cm .pimg{width:auto;max-width:min(56vw,240px);max-height:240px;border-radius:14px;border:1px solid var(--line);cursor:zoom-in}
-  #lbi{max-width:100vw!important;max-height:100dvh!important;border-radius:0!important}
-
-  /* header: hamburger replaces "..." (chat) and pins/mute/members (community) */
-  #chatsettings{display:none!important}
-  .msghead #comm-pins,.msghead #comm-notif-mute,.msghead #mtoggle{display:none!important}
-  .line-menu-btn{display:flex;width:36px;height:36px;flex:none;align-items:center;justify-content:center;border-radius:50%}
-  .line-menu-btn svg.i{width:22px;height:22px}
-  .line-menu-btn[hidden]{display:none!important}
-
-  /* info drawer from the right, like LINE's ☰ panel */
-  .line-drawer-backdrop{display:block;position:fixed;inset:0;z-index:1180;background:rgba(10,10,20,.45);opacity:0;pointer-events:none;transition:opacity .2s}
-  .line-drawer-backdrop.open{opacity:1;pointer-events:auto}
-  .line-drawer{display:flex;flex-direction:column;position:fixed;top:0;right:0;bottom:0;z-index:1190;width:min(320px,86vw);background:var(--card);box-shadow:-12px 0 32px rgba(10,10,25,.25);transform:translateX(105%);visibility:hidden;transition:transform .22s ease-out,visibility 0s .22s;padding-top:env(safe-area-inset-top)}
-  .line-drawer.open{transform:none;visibility:visible;transition:transform .22s ease-out}
-  .line-drawer-head{display:flex;flex-direction:column;align-items:center;gap:6px;padding:26px 18px 16px;text-align:center;border-bottom:1px solid var(--line)}
-  .line-drawer-head .avatar{width:76px!important;height:76px!important;font-size:30px!important}
-  .line-drawer-head b{font-size:18px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .line-drawer-head small{color:var(--muted);font-size:12.5px;max-width:100%;overflow-wrap:anywhere}
-  .line-drawer-body{flex:1;min-height:0;overflow-y:auto;padding:8px 10px calc(14px + env(safe-area-inset-bottom))}
-  .line-drawer-item{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:10px 12px;border-radius:12px;font-size:15px;color:var(--ink);text-align:left}
-  .line-drawer-item:active{background:var(--bg)}
-  .line-drawer-item .ic{width:24px;text-align:center;font-size:18px;flex:none}
-  .line-drawer-sect{margin:14px 12px 4px;font-size:12px;font-weight:800;color:var(--muted)}
-  .line-drawer-member{display:flex;align-items:center;gap:11px;width:100%;min-height:50px;padding:7px 12px;border-radius:12px;text-align:left;color:var(--ink)}
-  .line-drawer-member:active{background:var(--bg)}
-  .line-drawer-member .nm{min-width:0}
-  .line-drawer-member .nm b{display:block;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .line-drawer-member .nm small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .line-drawer-empty{padding:10px 12px;color:var(--muted);font-size:13px}
-}
-</style>
-<script>
-/* [2026-12-15] LINE-style mobile chat ("+" panel / ☰ drawer). Reuses existing
-   buttons and data; adds no new backend features. */
-(function(){
-  const svgUse=id=>'<svg class="i" aria-hidden="true"><use href="#'+id+'"/></svg>';
-
-  /* ---------- "+" attach panel ---------- */
-  function buildPlusPanel(bar,items){
-    const panel=h('div','line-plus-panel');
-    const grid=h('div','line-plus-grid');
-    const entries=items.map(item=>{
-      const b=h('button','line-plus-item');b.type='button';
-      const ic=h('span','line-plus-icon');ic.innerHTML=item.icon;
-      b.append(ic,h('span',null,item.label));
-      b.onclick=()=>{closePanel();const target=$(item.target);if(target&&!target.disabled)target.click()};
-      grid.appendChild(b);
-      return{b,target:item.target};
-    });
-    panel.appendChild(grid);
-    bar.after(panel);
-    const plus=h('button','iconbtn line-plus-btn');plus.type='button';
-    plus.setAttribute('aria-label','添付メニューを開く');plus.setAttribute('aria-expanded','false');
-    plus.innerHTML=svgUse('plus');
-    bar.insertBefore(plus,bar.firstChild);
-    function closePanel(){panel.classList.remove('open');plus.classList.remove('open');plus.setAttribute('aria-expanded','false')}
-    plus.onclick=()=>{
-      const open=!panel.classList.contains('open');
-      document.querySelectorAll('.line-plus-panel.open').forEach(p=>{if(p!==panel)p.classList.remove('open')});
-      document.querySelectorAll('.line-plus-btn.open').forEach(p=>{if(p!==plus)p.classList.remove('open')});
-      if(open)entries.forEach(({b,target})=>{const t=$(target);b.disabled=!t||!!t.disabled});
-      panel.classList.toggle('open',open);plus.classList.toggle('open',open);
-      plus.setAttribute('aria-expanded',String(open));
-    };
-    return{panel,plus,closePanel};
-  }
-  const chatPlus=buildPlusPanel($('#chatform'),[
-    {label:'写真・ファイル',icon:svgUse('image'),target:'#chimg'},
-    {label:'プロフィール',icon:'👤',target:'#chprofileshare'}
-  ]);
-  const commPlus=buildPlusPanel($('#cform'),[
-    {label:'写真',icon:svgUse('image'),target:'#cimg'}
-  ]);
-  /* [2026-12-15] community sticker button sits next to "+" on mobile;
-     restore its original place inside the field on desktop */
-  (function(){
-    const sticker=$('#csticker'),field=$('#cform .field'),send=$('#csend');
-    if(!sticker||!field)return;
-    const mq=window.matchMedia('(max-width:760px)');
-    const place=()=>{if(mq.matches)commPlus.plus.after(sticker);else field.insertBefore(sticker,send)};
-    place();if(mq.addEventListener)mq.addEventListener('change',place);
-  })();
-  /* close the panel when the message field is focused (keyboard takes its place) */
-  ['#msg','#cinput'].forEach(sel=>{const el=$(sel);if(el)el.addEventListener('focus',()=>{chatPlus.closePanel();commPlus.closePanel()})});
-
-  /* ---------- ☰ info drawer ---------- */
-  const backdrop=h('div','line-drawer-backdrop');
-  const drawer=h('aside','line-drawer');drawer.setAttribute('aria-label','トーク情報');
-  document.body.append(backdrop,drawer);
-  function closeDrawer(){drawer.classList.remove('open');backdrop.classList.remove('open')}
-  backdrop.onclick=closeDrawer;
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeDrawer();chatPlus.closePanel();commPlus.closePanel()}});
-
-  function drawerHead(name,avatarUrl,sub){
-    const head=h('div','line-drawer-head');
-    head.append(av(name||'ユーザー',76,avatarUrl||''),h('b',null,name||''));
-    if(sub)head.appendChild(h('small',null,sub));
-    return head;
-  }
-  function drawerItem(body,icon,label,handler){
-    const b=h('button','line-drawer-item');b.type='button';
-    b.append(h('span','ic',icon),h('span',null,label));
-    b.onclick=()=>{closeDrawer();handler()};
-    body.appendChild(b);return b;
-  }
-  function drawerMembers(body,members,onTap){
-    body.appendChild(h('div','line-drawer-sect','メンバー'+(members.length?'（'+members.length+'人）':'')));
-    if(!members.length){body.appendChild(h('div','line-drawer-empty','メンバー情報を取得できませんでした'));return}
-    members.forEach(m=>{
-      const b=h('button','line-drawer-member');b.type='button';
-      const nm=h('span','nm');
-      nm.append(h('b',null,m.name||'ユーザー'));
-      if(m.handle)nm.appendChild(h('small',null,'@'+String(m.handle).replace(/^@/,'')));
-      b.append(av(m.name||'ユーザー',40,m.avatar||''),nm);
-      b.onclick=()=>{closeDrawer();onTap(m)};
-      body.appendChild(b);
-    });
-  }
-  function openDrawer(head,fill){
-    drawer.replaceChildren(head);
-    const body=h('div','line-drawer-body');
-    drawer.appendChild(body);fill(body);
-    backdrop.classList.add('open');drawer.classList.add('open');
-  }
-
-  /* chat (DM / group) ☰ */
-  const chatMenuBtn=h('button','iconbtn line-menu-btn');chatMenuBtn.type='button';
-  chatMenuBtn.setAttribute('aria-label','トーク情報メニュー');chatMenuBtn.hidden=true;
-  chatMenuBtn.innerHTML='<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
-  $('.chathead').appendChild(chatMenuBtn);
-  /* keep ☰ visibility in sync with the existing "..." button */
-  const syncChatMenuBtn=()=>{chatMenuBtn.hidden=$('#chatsettings').hidden||!conv};
-  new MutationObserver(syncChatMenuBtn).observe($('#chatsettings'),{attributes:true,attributeFilter:['hidden']});
-  syncChatMenuBtn();
-  chatMenuBtn.onclick=()=>{
-    if(!conv)return;
-    const current=conv;
-    const sub=current.group
-      ?'グループチャット'+(Array.isArray(current.participants)&&current.participants.length?' · '+current.participants.length+'人':'')+(current.description?' · '+current.description:'')
-      :(current.handle?'@'+String(current.handle).replace(/^@/, ''):'');
-    openDrawer(drawerHead(current.name,current.avatar,sub),body=>{
-      if(!current.group&&current.handle)
-        drawerItem(body,'👤','プロフィールを見る',()=>openUser(String(current.handle).replace(/^@/,'')));
-      drawerItem(body,'⌕','トーク内検索',()=>$('#chatsearchtoggle').click());
-      drawerItem(body,'🔔',current.muted?'通知をオンにする':'通知をオフにする',()=>$('#chatmutebtn').click());
-      if(current.group){
-        drawerItem(body,'⚙','グループチャット設定',()=>$('#chatgroupinfo').click());
-        const members=Array.isArray(current.members)&&current.members.length?current.members
-          :(Array.isArray(current.participants)?current.participants.filter(p=>p&&typeof p==='object'):[]);
-        drawerMembers(body,members,m=>{if(m.handle)openUser(String(m.handle).replace(/^@/,''))});
-      }else{
-        drawerItem(body,'…','その他の設定',()=>$('#chatsettings').click());
-      }
-    });
-  };
-
-  /* community ☰ */
-  const commMenuBtn=h('button','iconbtn line-menu-btn');commMenuBtn.type='button';
-  commMenuBtn.setAttribute('aria-label','コミュニティ情報メニュー');
-  commMenuBtn.innerHTML='<svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
-  $('.msghead').appendChild(commMenuBtn);
-  commMenuBtn.onclick=()=>{
-    const community=cur();
-    if(!community)return;
-    const channel=(C.chs||[]).find(x=>String(x.id)===String(C.chid));
-    const sub=channel?('# '+channel.name):'';
-    openDrawer(drawerHead(community.name,/^https?:/.test(community.avatar||'')?community.avatar:'',sub),body=>{
-      drawerItem(body,'📌','固定一覧',()=>{const b=$('#comm-pins');if(b&&!b.disabled)b.click()});
-      drawerItem(body,'🔔','通知のON/OFF',()=>{const b=$('#comm-notif-mute');if(b&&!b.disabled)b.click()});
-      drawerItem(body,'⌕','メッセージを検索',()=>{const q=$('#cq');if(q){q.focus()}});
-      drawerItem(body,'⚙','コミュニティの設定',()=>$('#cheadbtn').click());
-      drawerMembers(body,Array.isArray(C.mem)?C.mem:[],m=>openMember(m));
-    });
-  };
-})();
-</script>
-
-<script id="kuroMobileAccountMenu">
-/* Mobile-only account menu. Keep its avatar in sync with the existing signed-in nav avatar. */
-(function(){
-  const toggle=document.getElementById('mobile-account-toggle');
-  const menu=document.getElementById('mobile-account-menu');
-  const target=document.getElementById('mobile-account-avatar');
-  const source=document.getElementById('navav');
-  if(!toggle||!menu)return;
-  const syncAvatar=()=>{
-    if(!target||!source)return;
-    const children=Array.from(source.childNodes).map(node=>{
-      const clone=node.cloneNode(true);
-      if(clone.nodeType===1){
-        clone.removeAttribute('id');
-        clone.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'));
-      }
-      return clone;
-    });
-    if(children.length)target.replaceChildren(...children);
-  };
-  syncAvatar();
-  if(source&&typeof MutationObserver!=='undefined'){
-    new MutationObserver(syncAvatar).observe(source,{childList:true,subtree:true,attributes:true});
-  }
-  const close=()=>{
-    menu.hidden=true;
-    toggle.setAttribute('aria-expanded','false');
-  };
-  toggle.addEventListener('click',event=>{
-    event.preventDefault();
-    event.stopPropagation();
-    const open=menu.hidden;
-    menu.hidden=!open;
-    toggle.setAttribute('aria-expanded',String(open));
-    if(open){
-      const first=menu.querySelector('button');
-      if(first)first.focus();
-    }
-  });
-  menu.addEventListener('click',event=>{
-    if(event.target.closest('[data-go]'))close();
-  });
-  document.addEventListener('click',event=>{
-    if(!menu.hidden&&!menu.contains(event.target)&&!toggle.contains(event.target))close();
-  });
-  document.addEventListener('keydown',event=>{
-    if(event.key==='Escape'&&!menu.hidden){
-      close();
-      toggle.focus();
-    }
-  });
-})();
-</script>
-<script>
-/* [2026-12-22] サイドバー格納 / チャンネル一覧の格納 / 全画面チャット。見た目だけを切り替える（既存のデータ処理には触れない）。 */
-(function(){
-  var root=document.documentElement,NAVKEY='kuro-nav-collapsed',PANELKEY='kuro-chpanel-collapsed';
-  function store(k,v){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}}
-  function load(k){try{return localStorage.getItem(k)}catch(e){return null}}
-  function label(id,on,textOn,textOff){
-    var b=document.getElementById(id);if(!b)return;
-    var t=on?textOn:textOff;b.setAttribute('aria-pressed',on?'true':'false');b.setAttribute('aria-label',t);b.title=t;
-  }
-  function setNav(on,save){
-    root.classList.toggle('kuro-nav-collapsed',on);
-    label('navcollapse',on,'サイドバーを開く','サイドバーを格納');
-    if(save)store(NAVKEY,on?'1':null);
-  }
-  function setPanel(on,save){
-    root.classList.toggle('kuro-chpanel-collapsed',on);
-    label('chpaneltoggle',on,'チャンネル一覧を開く','チャンネル一覧を格納');
-    if(save)store(PANELKEY,on?'1':null);
-  }
-  function chatViewActive(){return !!document.querySelector('#view-community.active,#view-chat.active')}
-  function setMax(on){
-    if(on&&!chatViewActive())on=false;
-    root.classList.toggle('kuro-chat-max',on);
-    ['commfullscreen','chatfullscreen'].forEach(function(id){label(id,on,'全画面チャットを終了','全画面チャットにする')});
-  }
-  setNav(load(NAVKEY)==='1',false);
-  setPanel(load(PANELKEY)==='1',false);
-  document.addEventListener('click',function(e){
-    var t=e.target.closest&&e.target.closest('#navcollapse,#chpaneltoggle,#commfullscreen,#chatfullscreen');
-    if(!t)return;
-    if(t.id==='navcollapse')setNav(!root.classList.contains('kuro-nav-collapsed'),true);
-    else if(t.id==='chpaneltoggle')setPanel(!root.classList.contains('kuro-chpanel-collapsed'),true);
-    else setMax(!root.classList.contains('kuro-chat-max'));
-  });
-  document.addEventListener('keydown',function(e){
-    if(e.key==='Escape'&&root.classList.contains('kuro-chat-max')&&!document.querySelector('.modal:not([hidden]),.kuro-modal:not([hidden])'))setMax(false);
-  });
-  /* 別の画面に移ったら（通知から移動した場合など）全画面を自動で解除する */
-  var main=document.getElementById('main-content');
-  if(main&&window.MutationObserver){
-    new MutationObserver(function(){if(root.classList.contains('kuro-chat-max')&&!chatViewActive())setMax(false)})
-      .observe(main,{subtree:true,attributes:true,attributeFilter:['class']});
-  }
-})();
 </script>
 </body>
 </html>

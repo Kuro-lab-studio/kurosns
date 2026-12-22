@@ -85,4 +85,5 @@ test("Bot Portal groups eligible destination channels by community", () => {
   assert.match(script, /document\.createElement\("optgroup"\)/);
   assert.match(script, /送信権限があるBot追加済みチャンネルがありません/);
   assert.match(script, /Bot所有者が後からコミュニティを退出していても設定できます/);
+  assert.match(script, /先にBotをコミュニティへ追加/);
 });

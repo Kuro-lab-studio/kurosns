@@ -97,7 +97,7 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    assert.match(html,/core\.js\?v=20261222-notifyreadfix1/,htmlPath+" must request the notification-recovery core bundle");
+    assert.match(html,/core\.js\?v=20261222-pushpermission1/,htmlPath+" must request the notification-recovery core bundle");
   }
   for(const path of ["sw.js","mobile/mobile-sw.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");

@@ -365,7 +365,7 @@ export function msgEl(m,ch){
   }
   const d=h('div','cm'),w=h('div');d.dataset.communityMessageId=String(m.id||'');d.dataset.channelId=String(ch.id||'');w.style.cssText='flex:1;min-width:0';
   const nm=h('div','nm'),n=h('b',null,m.name);n.style.cursor='pointer';n.onclick=()=>{if(m.handle)openUser(m.handle)};
-  nm.appendChild(n);if(m.communityRoleBadge)appendCommunityRoleBadge(nm,m.communityRoleBadge,'community-role-badge');
+  nm.appendChild(n);if(m.isBot){const botBadge=h('span','community-bot-badge','BOT');botBadge.style.cssText='display:inline-flex;align-items:center;margin-left:6px;padding:1px 6px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font-size:9px;font-weight:800;letter-spacing:.04em;vertical-align:middle';nm.appendChild(botBadge)}if(m.communityRoleBadge)appendCommunityRoleBadge(nm,m.communityRoleBadge,'community-role-badge');
   nm.appendChild(h('span',null,formatMessageDateTime(m.ts)+(m.edited?' (編集済み)':'')));
   if(m.mine&&m.delivery==='sending')nm.appendChild(h('small','msg-stamp-status','送信中…'));
   else if(m.mine&&m.delivery==='failed'){const retry=h('button','msg-stamp-status','送信失敗 · 再送信');retry.type='button';retry.onclick=event=>{event.stopPropagation();retryCommunityMessage(String(m.clientId||m.id))};nm.appendChild(retry)}
@@ -456,7 +456,7 @@ export async function notifyCommunityMessageUpdates(messages,community,channel,m
 }
 
 export function communityMessageSignature(messages){
-  return JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.avatar||message.avatar_url||'',message.communityRoleBadge&&message.communityRoleBadge.name||'',message.communityRoleBadge&&message.communityRoleBadge.color||'',Number(message.readCount)||0,Number(message.readTotal)||0,(Array.isArray(message.readBy)?message.readBy:[]).map(person=>String(person&&person.id||'')).sort().join(',')]));
+  return JSON.stringify(messages.map(message=>[message.id,message.ts,message.text,message.edited,message.reactions,message.replyTo,message.avatar||message.avatar_url||'',!!message.isBot,message.botId||'',message.communityRoleBadge&&message.communityRoleBadge.name||'',message.communityRoleBadge&&message.communityRoleBadge.color||'',Number(message.readCount)||0,Number(message.readTotal)||0,(Array.isArray(message.readBy)?message.readBy:[]).map(person=>String(person&&person.id||'')).sort().join(',')]));
 }
 
 export function renderCommunityMessageList(messages,ch,previousLastReadAt,previousUnreadCount){

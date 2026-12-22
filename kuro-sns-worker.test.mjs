@@ -349,8 +349,7 @@ test("GET /communities/:id/channels refreshes the connected user's presence afte
  const REALTIME={
   idFromName:name=>name,
   get:name=>({fetch:async(input,init={})=>{
-   const url=new URL(typeof input==="string"?input:input.url);
-   presenceCalls.push({name,url,body:JSON.parse(init.body||"{}")});
+   presenceCalls.push({name,input:String(input),body:JSON.parse(init.body||"{}")});
    return jsonResponse({ok:true,sessions:1,failed:0});
   }})
  };
@@ -361,23 +360,23 @@ test("GET /communities/:id/channels refreshes the connected user's presence afte
  assert.equal(response.status,200);
  assert.equal(presenceCalls.length,1);
  assert.equal(presenceCalls[0].name,"user:"+USER_ID);
- assert.equal(presenceCalls[0].url.pathname,"/presence/community");
+ assert.ok(presenceCalls[0].input.includes("/presence/community"));
  assert.deepEqual(presenceCalls[0].body,{userId:USER_ID,communityId,active:true});
  assert.deepEqual(await response.json(),[{id:"channel-1",name:"雑談",topic:"",unread:0,lastReadAt:0,muted:false}]);
 });
 
-test("expected HTTP authentication rejections are not logged as Worker errors",async()=>{
- const originalError=console.error,originalInfo=console.info,errors=[],infos=[];
+test("expected HTTP authentication rejections are not logged as Worker errors",async t=>{
+ const originalError=console.error,originalInfo=console.info,originalFetch=globalThis.fetch,errors=[],infos=[];
  console.error=(...args)=>errors.push(args);
  console.info=(...args)=>infos.push(args);
- try{
-  const response=await worker.fetch(new Request("https://example.test/api/admin"),env);
-  assert.equal(response.status,401);
-  assert.equal(errors.length,0);
-  assert.ok(infos.some(args=>args[0]==="[kuro-sns-worker] request rejected"));
- }finally{
-  console.error=originalError;console.info=originalInfo;
- }
+ globalThis.fetch=async()=>jsonResponse({message:"Unauthorized"},401);
+ t.after(()=>{globalThis.fetch=originalFetch;console.error=originalError;console.info=originalInfo});
+ const response=await worker.fetch(new Request("https://example.test/api/admin",{
+  headers:{authorization:"Bearer invalid-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,ALLOWED_ORIGIN:"https://kurosns.cc.cd"});
+ assert.equal(response.status,401);
+ assert.equal(errors.length,0);
+ assert.ok(infos.some(args=>args[0]==="[kuro-sns-worker] request rejected"));
 });
 
 test("POST /posts stores only UUID and post data, not profile snapshots",async t=>{

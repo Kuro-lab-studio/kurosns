@@ -110,7 +110,7 @@ test("desktop and mobile realtime clients fail over from kuro2 to the canonical 
   const end=source.indexOf("\nlet eventsSocketBaseIndex=0;",start);
   assert.ok(start>=0&&end>start,path+" must define realtime socket candidates");
   const helper=source.slice(start,end);
-  const sandbox={API_BASE:"/api",window:{location:{href:"https://kuro2.cc.cd/"}}};
+  const sandbox={API_BASE:"/api",URL,window:{location:{href:"https://kuro2.cc.cd/"}}};
   vm.runInNewContext(helper+"\nresult=realtimeSocketBaseCandidates();",sandbox);
   assert.deepEqual(Array.from(sandbox.result),[
    "wss://kuro2.cc.cd/api",

@@ -101,3 +101,12 @@ test("Bot profiles use isolated handles and share the normal profile experience"
     assert.match(read(path), /item\.isBot/);
   }
 });
+
+test("Private Bot profile visibility is checked against the separate community database", () => {
+  const worker = read("kuro-sns-worker.js");
+  assert.match(worker, /SELECT community_id FROM bot_installations WHERE bot_id=\? AND status='active'/);
+  assert.match(worker, /SELECT 1 AS ok FROM community_members WHERE user_id=\? AND community_id IN \(/);
+  assert.doesNotMatch(worker, /JOIN community_members cm ON cm\.community_id=bi\.community_id/);
+  assert.match(worker, /items:rows\.map\(row=>\(\{\.\.\.row,iconUrl:row\.icon_url\|\|\"\",bannerUrl:row\.banner_url\|\|\"\",websiteUrl:row\.website_url\|\|\"\",socialLinks:botSocialLinksFromRow\(row\)\}\)\)/);
+  assert.match(worker, /permissions:botPermissionSet\(JSON\.parse\(row\.permissions_json\|\|\"\{\}\"\)\)/);
+});

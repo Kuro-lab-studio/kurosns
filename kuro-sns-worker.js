@@ -2293,7 +2293,7 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
  if(!env.DB_SOCIAL)return bad("Bot database is unavailable",503);
  if(path==="/bots"&&method==="GET"){
   const rows=await all(stmt(env.DB_SOCIAL,"SELECT id,bot_user_id,handle,name,description,icon_url,banner_url,website_url,social_links_json,category,visibility,status,created_at,updated_at,submitted_at,review_note FROM bots WHERE owner_user_id=? AND status<>'deleted' ORDER BY updated_at DESC LIMIT 100",user.id));
-  return json({items:rows});
+  return json({items:rows.map(row=>({...row,iconUrl:row.icon_url||"",bannerUrl:row.banner_url||"",websiteUrl:row.website_url||"",socialLinks:botSocialLinksFromRow(row)}))});
  }
  if(path==="/bots"&&method==="POST"){
   const b=await body(request),name=String(b.name||"").trim().slice(0,32),description=String(b.description||"").trim().slice(0,500);
@@ -2311,7 +2311,7 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
   const rows=q
    ?await all(stmt(env.DB_SOCIAL,"SELECT id,bot_user_id,handle,name,description,icon_url,banner_url,website_url,social_links_json,category,created_at FROM bots WHERE visibility='public' AND status='approved' AND (handle LIKE ? OR name LIKE ? OR description LIKE ? OR category LIKE ?) ORDER BY created_at DESC LIMIT 60","%"+q+"%","%"+q+"%","%"+q+"%","%"+q+"%"))
    :await all(stmt(env.DB_SOCIAL,"SELECT id,bot_user_id,handle,name,description,icon_url,banner_url,website_url,social_links_json,category,created_at FROM bots WHERE visibility='public' AND status='approved' ORDER BY created_at DESC LIMIT 60"));
-  return json({items:rows});
+  return json({items:rows.map(row=>({...row,iconUrl:row.icon_url||"",bannerUrl:row.banner_url||"",websiteUrl:row.website_url||"",socialLinks:botSocialLinksFromRow(row)}))});
  }
  if(path==="/bots/review/queue"&&method==="GET"){
   if(!await isBotReviewer(user,env))return bad("Bot審査権限がありません",403);
@@ -2338,7 +2338,7 @@ async function handleUserBotRoute(request,env,user,ctx,path,method,url){
   const member=await first(stmt(env.DB_COMMUNITY,"SELECT 1 FROM community_members WHERE community_id=? AND user_id=?",communityId,user.id));
   if(!member&&!isSuperAdmin(user))return bad("コミュニティに参加していません",403);
   const rows=await all(stmt(env.DB_SOCIAL,"SELECT b.id,b.bot_user_id,b.handle,b.name,b.description,b.icon_url,b.banner_url,b.website_url,b.social_links_json,b.category,b.status,bi.permissions_json,bi.installed_at FROM bot_installations bi JOIN bots b ON b.id=bi.bot_id WHERE bi.community_id=? AND bi.status='active' ORDER BY bi.installed_at DESC",communityId));
-  return json({items:rows.map(row=>({...row,permissions:botPermissionSet(JSON.parse(row.permissions_json||"{}"))}))});
+  return json({items:rows.map(row=>({...row,iconUrl:row.icon_url||"",bannerUrl:row.banner_url||"",websiteUrl:row.website_url||"",socialLinks:botSocialLinksFromRow(row),permissions:botPermissionSet(JSON.parse(row.permissions_json||"{}"))}))});
  }
  const uninstallMatch=path.match(/^\/communities\/([^/]+)\/bots\/([^/]+)$/);
  if(uninstallMatch&&method==="DELETE"){

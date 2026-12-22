@@ -3957,6 +3957,7 @@ async function route(request,env,u,ctx){
   `,x[1],u.id,u.id,x[1],u.id,u.id));
   const member=Number(rows[0]?.is_member||0)===1;
   if(!member&&!isSuperAdmin(u))return bad("コミュニティに参加していません",403); // [2026-12-15] スーパー管理者は未参加でも閲覧可
+  if(member)await syncConnectedCommunityPresence(env,u.id,x[1],true);
   return json(rows.filter(channel=>channel.id).map(channel=>({
    id:channel.id,name:channel.name,topic:channel.topic,
    unread:Number(channel.unread||0),
@@ -5274,8 +5275,11 @@ export default {async fetch(request,env,ctx){
   }
   return cors(await route(request,env,user,ctx),request,env);
  }catch(e){
-  console.error("[kuro-sns-worker] request failed",{path:url.pathname,method:request.method,error:String(e?.message||e),stack:String(e?.stack||"").slice(0,1800)});
-  try{return cors(json({error:e.message||"Internal Server Error"},e.status||500),request,env);}
+  const status=Number(e?.status)||500;
+  const details={path:url.pathname,method:request.method,status,error:String(e?.message||e),...(status>=500?{stack:String(e?.stack||"").slice(0,1800)}:{})};
+  if(status>=500)console.error("[kuro-sns-worker] request failed",details);
+  else console.info("[kuro-sns-worker] request rejected",details);
+  try{return cors(json({error:e.message||"Internal Server Error"},status),request,env);}
   catch(corsError){console.error("[kuro-sns-worker] error response failed",String(corsError?.message||corsError));return json({error:"Internal Server Error"},500);}
  }
  },

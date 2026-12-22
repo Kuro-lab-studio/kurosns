@@ -83,9 +83,13 @@ test("Bot Portal groups eligible destination channels by community", () => {
   const script = read("bots/bots.js");
   assert.match(html, /20261222-github3/);
   assert.match(script, /document\.createElement\("optgroup"\)/);
-  assert.match(script, /送信権限があるBot追加済みチャンネルがありません/);
-  assert.match(script, /Bot所有者が後からコミュニティを退出していても設定できます/);
+  assert.match(script, /Botをコミュニティに追加すると選択できます/);
   assert.match(script, /先にBotをコミュニティへ追加/);
+  assert.match(script, /Botを追加してチャンネルを読み込む/);
+  assert.match(script, /function canInstallBotToCommunity/);
+  assert.match(script, /permissions\.manageMembers===true/);
+  assert.match(script, /permissions:\{readMessages:false,sendMessages:true,useCommands:false\}/);
+  assert.match(script, /await selectBot\(selectedBotId\)/);
   assert.match(script, /Botを追加してチャンネルを読み込む/);
   assert.match(script, /canInstallBotToCommunity/);
   assert.match(script, /permissions:\{readMessages:false,sendMessages:true,useCommands:false\}/);

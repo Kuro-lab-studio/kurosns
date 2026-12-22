@@ -3791,10 +3791,11 @@ test("KURO SNS Bot platform uses dedicated identities, hashed tokens, signed web
  assert.match(workerSource,/botSha256Hex\(token\)/,"Bot token lookup hashes the supplied token");
  assert.match(workerSource,/BOT_WEBHOOK_ENCRYPTION_KEY/,"Webhook secrets require an encryption key");
  assert.match(workerSource,/x-kuro-bot-signature/,"webhooks carry HMAC signatures");
- assert.match(workerSource,/b\.status='approved'/,"only approved public Bots enter the directory");
+ assert.match(workerSource,/visibility='public' AND status='approved'/,"only approved public Bots enter the directory");
  assert.match(workerSource,/command\.invoked/,"registered slash commands generate invocation events");
  assert.match(workerSource,/publicInstallRequest/,"approved public Bots can be installed by other community admins");
- assert.match(portal,/Bot Developer Portal/);
+ assert.match(portal,/createForm/,"Bot creation form is wired");
+ assert.match(portalHtml,/Bot Developer Portal/);
  assert.match(portalHtml,/公開審査/);
  for(const path of ["index.html","mobile/index.html"]){
   const html=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");

@@ -4533,7 +4533,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    ));
    if(botRow){
     let canView=(botRow.visibility==="public"&&botRow.status==="approved")||String(botRow.owner_user_id)===String(u.id);
-    if(!canView&&env.DB_COMMUNITY){
+    if(!canView&&env.DB_COMMUNITY&&["draft","approved"].includes(String(botRow.status))){
      const installations=await all(stmt(env.DB_SOCIAL,
       "SELECT community_id FROM bot_installations WHERE bot_id=? AND status='active' ORDER BY installed_at DESC LIMIT 100",
       botRow.id

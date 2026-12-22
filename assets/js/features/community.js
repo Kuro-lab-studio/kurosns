@@ -1,4 +1,18 @@
 /* KURO SNS desktop community module. Uses shared runtime state from core.js. */
+function syncCommunityChannelUnreadDisplay(channelId,unread,readAt){
+ const id=String(channelId||'');if(!id)return;
+ const count=Math.max(0,Number(unread)||0),channel=(C.chs||[]).find(item=>String(item.id)===id);
+ if(channel){channel.unread=count;if(Number(readAt)>0)channel.lastReadAt=Math.max(Number(channel.lastReadAt)||0,Number(readAt))}
+ const list=$('#chlist');if(!list)return;
+ const button=Array.from(list.querySelectorAll('.ch[data-channel-id]')).find(item=>String(item.dataset.channelId)===id);
+ if(!button)return;
+ const visible=count>0&&String(C.chid)!==id;
+ button.classList.toggle('unread',visible);
+ const badge=button.querySelector('.badge');
+ if(visible){const label=count>99?'99+':String(count);if(badge)badge.textContent=label;else button.appendChild(h('span','badge',label))}
+ else if(badge)badge.remove();
+}
+
 function observeKuroPagination(button,root,edge,load){
   if(!button||typeof IntersectionObserver!=='function')return;
   if(button._kuroPageObserver)button._kuroPageObserver.disconnect();
@@ -152,7 +166,7 @@ export async function loadChs(){
     button.type='button';button.dataset.channelId=String(x.id);button.setAttribute('aria-pressed',String(active));button.setAttribute('aria-label','#'+x.name+(active?'（選択中）':''));
     const typeIcon=({chat:'💬',game:'🎮',development:'🛠️',question:'❔',design:'🎨',announcement:'📢'})[x.type]||'#';
     button.append(h('span','h',typeIcon),h('span','n',x.name));if(un)button.appendChild(h('span','badge',x.unread>99?'99+':x.unread));
-    button.onclick=()=>{ /* [2026-12-15] 高速化: 同じコミュニティ内の切替はチャンネル一覧・メンバーを再取得しない */ $('#view-community').classList.add('chopen');if(String(C.chid)===String(x.id))return;C.chid=x.id;$('#cq').value='';document.querySelectorAll('#chlist .ch').forEach(b=>{const on=String(b.dataset.channelId)===String(x.id);b.classList.toggle('sel',on);if(on)b.classList.remove('unread');b.setAttribute('aria-pressed',String(on))});updateCommunityNotificationButton($('#comm-notif-mute'),x);const pb=$('#comm-pins');if(pb)pb.disabled=false;updateCommunityComposer(x);loadChMsgs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};w.appendChild(button);
+    button.onclick=()=>{ /* [2026-12-15] 高速化: 同じコミュニティ内の切替はチャンネル一覧・メンバーを再取得しない */ $('#view-community').classList.add('chopen');if(String(C.chid)===String(x.id))return;C.chid=x.id;$('#cq').value='';document.querySelectorAll('#chlist .ch').forEach(b=>{const on=String(b.dataset.channelId)===String(x.id);b.classList.toggle('sel',on);if(on)syncCommunityChannelUnreadDisplay(x.id,x.unread);b.setAttribute('aria-pressed',String(on))});updateCommunityNotificationButton($('#comm-notif-mute'),x);const pb=$('#comm-pins');if(pb)pb.disabled=false;updateCommunityComposer(x);loadChMsgs().catch(error=>toast(error.message||'チャンネルを開けませんでした'))};w.appendChild(button);
     if(canManageChannels(community)){const gear=h('button','gear iconbtn');gear.type='button';gear.setAttribute('aria-label',x.name+'の設定');gear.appendChild(ic('settings'));gear.onclick=e=>{e.stopPropagation();openChSettings(x)};w.appendChild(gear)}
     group.appendChild(w);
     });
@@ -518,8 +532,15 @@ export async function loadChMsgs(options={}){
         }
       });
       if(ch){ch.unread=0;ch.lastReadAt=Math.max(Number(ch.lastReadAt)||0,readAt)}
+      syncCommunityChannelUnreadDisplay(channelId,0,readAt);
       const muteButton=$('#comm-notif-mute');if(muteButton&&ch)updateCommunityNotificationButton(muteButton,ch);
-      API.markChannelRead(channelId).catch(error=>console.warn('コミュニティの既読更新に失敗しました',error));
+      API.markChannelRead(channelId).then(result=>{
+        const confirmedReadAt=Number(result&&result.lastReadAt)||readAt;
+        syncCommunityChannelUnreadDisplay(channelId,0,confirmedReadAt);
+      }).catch(error=>{
+        syncCommunityChannelUnreadDisplay(channelId,previousUnreadCount,previousLastReadAt);
+        console.warn('コミュニティの既読更新に失敗しました',error);
+      });
     }
     if(!olderPage)markChatNotificationsRead({kind:'community',id:String(channelId),communityId:String(communityId)},!silent).catch(error=>console.warn(error)); /* [2026-12-15] 高速化: 描画を待たせない */
     const signature=communityMessageSignature(messages); /* [2026-12-15] 既読数の変化でも再描画する */

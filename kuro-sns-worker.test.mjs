@@ -342,6 +342,44 @@ function mockSupabaseProfiles(t){
  return calls;
 }
 
+test("GET /communities/:id/channels refreshes the connected user's presence after membership changes",async t=>{
+ mockSupabaseProfiles(t);
+ const communityDb=new FakeD1({allRows:sql=>sql.includes("WITH scoped_channels")?[{is_member:1,id:"channel-1",name:"雑談",topic:"",muted:0,last_read_at:0,unread:0}]:[]});
+ const presenceCalls=[];
+ const REALTIME={
+  idFromName:name=>name,
+  get:name=>({fetch:async(input,init={})=>{
+   const url=new URL(typeof input==="string"?input:input.url);
+   presenceCalls.push({name,url,body:JSON.parse(init.body||"{}")});
+   return jsonResponse({ok:true,sessions:1,failed:0});
+  }})
+ };
+ const communityId="33333333-3333-4333-8333-333333333333";
+ const response=await worker.fetch(new Request("https://example.test/api/communities/"+communityId+"/channels",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_COMMUNITY:communityDb,REALTIME});
+ assert.equal(response.status,200);
+ assert.equal(presenceCalls.length,1);
+ assert.equal(presenceCalls[0].name,"user:"+USER_ID);
+ assert.equal(presenceCalls[0].url.pathname,"/presence/community");
+ assert.deepEqual(presenceCalls[0].body,{userId:USER_ID,communityId,active:true});
+ assert.deepEqual(await response.json(),[{id:"channel-1",name:"雑談",topic:"",unread:0,lastReadAt:0,muted:false}]);
+});
+
+test("expected HTTP authentication rejections are not logged as Worker errors",async()=>{
+ const originalError=console.error,originalInfo=console.info,errors=[],infos=[];
+ console.error=(...args)=>errors.push(args);
+ console.info=(...args)=>infos.push(args);
+ try{
+  const response=await worker.fetch(new Request("https://example.test/api/admin"),env);
+  assert.equal(response.status,401);
+  assert.equal(errors.length,0);
+  assert.ok(infos.some(args=>args[0]==="[kuro-sns-worker] request rejected"));
+ }finally{
+  console.error=originalError;console.info=originalInfo;
+ }
+});
+
 test("POST /posts stores only UUID and post data, not profile snapshots",async t=>{
  mockSupabaseProfiles(t);
  const db=new FakeD1();

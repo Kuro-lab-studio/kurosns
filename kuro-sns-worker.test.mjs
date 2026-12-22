@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import worker, {RealtimeHub,stickerAssetGatewayUrl,cloudinaryMediaFromUrl,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds,isGuestPublicReadRequest} from "./kuro-sns-worker.js";
+import worker, {RealtimeHub,stickerAssetGatewayUrl,cloudinaryMediaFromUrl,deleteCloudinaryMediaAfterContentRemoval,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds,isGuestPublicReadRequest} from "./kuro-sns-worker.js";
 const FRONTEND_FEATURES = ["home", "posts", "search", "community", "settings", "chat", "notifications", "profile", "calls"];
 
 test("guest browsing only bypasses auth for public read-only routes",()=>{
@@ -3886,4 +3886,52 @@ test("KURO SNS Bot platform uses dedicated identities, hashed tokens, signed web
   const feature=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
   assert.match(feature,/community-bot-badge/,path+" renders the Bot marker");
  }
+});
+
+test("manual Cloudinary media deletion queues and deletes the asset immediately",async t=>{
+ const publicId="kurosns/user-media-30d/manual-delete";
+ const asset={asset_key:"image:"+publicId,public_id:publicId,resource_type:"image"};
+ const socialDb=new FakeD1({
+  allRows:sql=>sql.includes("FROM kurosns_media_retention_queue")?[asset]:[],
+  firstValue:sql=>sql.includes("COUNT(*)")?{total:0}:null
+ });
+ const dbs={DB_SOCIAL:socialDb,DB_POSTS:new FakeD1(),DB_DM:new FakeD1(),DB_GROUP:new FakeD1(),DB_COMMUNITY:new FakeD1(),
+  CLOUDINARY_CLOUD_NAME:"obh7ipic",CLOUDINARY_API_KEY:"test-api-key",CLOUDINARY_API_SECRET:"test-api-secret"};
+ const originalFetch=globalThis.fetch,calls=[];
+ globalThis.fetch=async(input,init={})=>{
+  const url=new URL(typeof input==="string"?input:input.url);
+  calls.push({url,init});
+  return jsonResponse({deleted:{[publicId]:"deleted"}});
+ };
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const result=await deleteCloudinaryMediaAfterContentRemoval(dbs,
+  JSON.stringify([{url:"https://res.cloudinary.com/obh7ipic/image/upload/v1797648000/"+publicId+".png",type:"image"}]),
+  "manual-delete"
+ );
+ assert.equal(result.queued,1);
+ assert.equal(result.deleted,1);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].init.method,"DELETE");
+ const form=new URLSearchParams(String(calls[0].init.body||""));
+ assert.deepEqual(form.getAll("public_ids[]"),[publicId]);
+ const insert=socialDb.calls.find(call=>call.sql.includes("INSERT INTO kurosns_media_retention_queue"));
+ assert.ok(insert);
+ assert.equal(insert.args[1],publicId);
+ assert.equal(insert.args[5],"manual-delete");
+});
+
+test("manual Cloudinary media deletion keeps assets still referenced by another post",async t=>{
+ const publicId="kurosns/user-media-30d/shared-media";
+ const socialDb=new FakeD1();
+ const postsDb=new FakeD1({firstValue:sql=>sql.includes("FROM posts WHERE media_json LIKE")?{found:1}:null});
+ const originalFetch=globalThis.fetch;
+ globalThis.fetch=async()=>{throw new Error("Cloudinary must not be called for shared media")};
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const result=await deleteCloudinaryMediaAfterContentRemoval({
+  DB_SOCIAL:socialDb,DB_POSTS:postsDb,DB_DM:new FakeD1(),DB_GROUP:new FakeD1(),DB_COMMUNITY:new FakeD1(),
+  CLOUDINARY_CLOUD_NAME:"obh7ipic",CLOUDINARY_API_KEY:"test-api-key",CLOUDINARY_API_SECRET:"test-api-secret"
+ },["https://res.cloudinary.com/obh7ipic/image/upload/v1797648000/"+publicId+".png"],"manual-delete");
+ assert.equal(result.queued,0);
+ assert.equal(result.retained,1);
+ assert.equal(socialDb.calls.some(call=>call.sql.includes("INSERT INTO kurosns_media_retention_queue")),false);
 });

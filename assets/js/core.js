@@ -4005,6 +4005,13 @@ async function refreshKuroPushStatus(){
     if(settingsControls)settingsControls.hidden=true;
   };
 
+  // Browser permission is the user's on/off choice. Once granted, remove
+  // the enable button from both the main screen and settings, even if a
+  // background subscription check is temporarily unavailable.
+  if(permission==='granted'){
+    hideActions();
+    return;
+  }
   if(!supported){
     showAction(permission==='denied'?'ブラウザ設定で通知を許可してください':'通知を許可',true);
     return;

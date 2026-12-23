@@ -114,8 +114,8 @@ function versionsFromFeatureDependencies(root,features){
 
 test("desktop and mobile Service Worker precache URLs match their lazy module versions and local imports",()=>{
  const targets=[
-  {loader:"assets/js/kuro-sns-feature-loader.js",root:"assets/js",worker:"sw.js",generation:"20261222-pushstatefix1"},
-  {loader:"mobile/assets/js/kuro-sns-feature-loader.js",root:"mobile/assets/js",worker:"mobile/mobile-sw.js",generation:"20261222-pushstatefix1"}
+  {loader:"assets/js/kuro-sns-feature-loader.js",root:"assets/js",worker:"sw.js",generation:"20261223-discovercleanup1"},
+  {loader:"mobile/assets/js/kuro-sns-feature-loader.js",root:"mobile/assets/js",worker:"mobile/mobile-sw.js",generation:"20261223-discovercleanup1"}
  ];
  for(const target of targets){
   const loader=fs.readFileSync(new URL("./"+target.loader,import.meta.url),"utf8");

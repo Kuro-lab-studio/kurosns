@@ -3965,43 +3965,72 @@ async function refreshKuroPushStatus(){
   const settingsControls=$('#settings-push-controls');
   const settingsEnable=$('#settings-push-enable');
   if(!controls||!enable)return;
-  const notificationSupported='Notification'in window;
+
+  const notificationSupported=typeof window.Notification==='function';
+  const permission=notificationSupported?window.Notification.permission:'unsupported';
   const supported=!!(REMOTE&&supabaseAuth&&'serviceWorker'in navigator&&'PushManager'in window&&notificationSupported);
-  const showPermissionButton=()=>{
+  const showAction=(label,disabled=false)=>{
     controls.hidden=false;
     enable.hidden=false;
-    enable.disabled=!supported;
-    enable.textContent='通知を許可';
+    enable.disabled=disabled||!supported;
+    enable.textContent=label;
     if(settingsControls)settingsControls.hidden=false;
     if(settingsEnable){
       settingsEnable.hidden=false;
-      settingsEnable.disabled=!supported;
-      settingsEnable.textContent='通知を許可';
+      settingsEnable.disabled=disabled||!supported;
+      settingsEnable.textContent=label;
     }
   };
+  const hideActions=()=>{
+    controls.hidden=true;
+    if(settingsControls)settingsControls.hidden=true;
+  };
+
   if(!supported){
-    showPermissionButton();
+    showAction(permission==='denied'?'ブラウザ設定で通知を許可してください':'通知を許可',true);
     return;
   }
+  if(permission==='denied'){
+    showAction('ブラウザ設定で通知を許可してください',true);
+    return;
+  }
+
   try{
     // /mobile/ may have its own offline worker; inspect only the root Push worker.
     const registration=await navigator.serviceWorker.getRegistration('/');
-    // PushManager belongs to the registration, not only to its active worker.
     const subscription=registration&&registration.pushManager
       ?await registration.pushManager.getSubscription()
       :null;
-    let keyMatches=true;
-    if(subscription){
-      try{keyMatches=kuroPushSubscriptionUsesPublicKey(subscription,await kuroPushPublicKey())}
-      catch(_){keyMatches=false}
+
+    if(!subscription){
+      // Permission belongs to the browser. A missing Push subscription is a
+      // registration-recovery state, not a reason to ask for permission again.
+      showAction(permission==='granted'?'通知登録を復旧':'通知を許可');
+      return;
     }
-    const isPushEnabled=!!subscription&&keyMatches;
-    controls.hidden=isPushEnabled;
-    if(settingsControls)settingsControls.hidden=isPushEnabled;
-    if(!isPushEnabled)showPermissionButton();
+
+    let keyMatches=true;
+    try{
+      keyMatches=kuroPushSubscriptionUsesPublicKey(subscription,await kuroPushPublicKey());
+    }catch(error){
+      // A temporary public-key API failure must not turn an existing device
+      // subscription into an apparent opt-out. Keep the last known enabled state.
+      hideActions();
+      console.warn('KURO push public-key lookup failed; preserving existing subscription:',error);
+      return;
+    }
+
+    if(keyMatches)hideActions();
+    else showAction('通知を再登録');
   }catch(error){
-    showPermissionButton();
     console.warn('KURO push status check failed:',error);
+    // When browser permission is already granted, an unavailable status check
+    // is unknown, not disabled. Avoid showing a false "off" state on reload.
+    if(permission==='granted'){
+      hideActions();
+      return;
+    }
+    showAction('通知を許可');
   }
 }
 /* KURO SNS lazy feature: notifications.enableKuroPush */

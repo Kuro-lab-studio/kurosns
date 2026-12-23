@@ -2101,9 +2101,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
   <div class="feedcol" style="background:#fff">
     <div class="feedhead" style="display:flex;align-items:center;justify-content:space-between;padding-right:16px"><h1 style="padding-bottom:14px">通知</h1><button class="btn ghost" id="readall" style="height:36px;padding:0 16px;font-size:13px">すべて既読にする</button></div>
     <div id="kuro-push-controls" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:0 16px 12px">
-      <span id="kuro-push-status" style="font-size:12px;color:#666">確認中…</span>
-      <button type="button" class="btn" id="kuro-push-enable" style="height:34px;padding:0 12px;font-size:12px">通知を有効にする</button>
-      <button type="button" class="btn ghost" id="kuro-push-disable" style="height:34px;padding:0 12px;font-size:12px" disabled>無効にする</button>
+      <button type="button" class="btn" id="kuro-push-enable" style="height:34px;padding:0 12px;font-size:12px">通知を許可</button>
     </div>
     <div class="notif-filters" id="notif-filters" role="tablist" aria-label="通知の絞り込み"></div>
     <div id="nlist" style="flex:1;overflow-y:auto"></div>
@@ -2134,9 +2132,8 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
         <h2>Kuroの利用方法</h2>
         <div class="settings-entry" data-settings-entry="通知 通知設定 ミュート キーワード お知らせ">
           <button type="button" class="settings-link" id="settings-notifications"><span class="settings-link-icon"><svg class="i"><use href="#bell"/></svg></span><span><b>通知</b><small>受け取る通知やミュートするキーワードを管理</small></span><span class="settings-chevron">›</span></button>
-          <div style="padding:0 12px 12px 58px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-            <button type="button" class="btn" id="settings-push-enable" style="height:36px;padding:0 14px;font-size:12px">プッシュ通知をオンにする</button>
-            <small id="settings-push-status" style="color:var(--muted);font-size:11px">この端末の通知状態を確認しています…</small>
+          <div id="settings-push-controls" style="padding:0 12px 12px 58px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <button type="button" class="btn" id="settings-push-enable" style="height:36px;padding:0 14px;font-size:12px">通知を許可</button>
           </div>
         </div>
         <div class="settings-entry" data-settings-entry="Bot ボット 開発者 Developer Portal API Webhook コミュニティ"><a class="settings-link" href="/bots/"><span class="settings-link-icon"><svg class="i"><use href="#users"/></svg></span><span><b>Bot Developer Portal</b><small>Botの作成・API・Webhook・公開設定を管理</small></span><span class="settings-chevron">›</span></a></div>

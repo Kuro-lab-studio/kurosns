@@ -2829,7 +2829,7 @@ function openWorkspacePage(title,build){
   const content=$('#workspace-content');
   content.classList.remove('relationship-workspace');
   $('#workspace-title').textContent=title;
-  $('#workspace-description').textContent='この画面で内容を確認・編集できます。';
+  $('#workspace-description').textContent='';
   content.replaceChildren();
   go('workspace',true);
   const close=()=>{
@@ -3074,7 +3074,6 @@ async function openForwardDialog(message,source){
       searchInput.setAttribute('aria-label','転送先を検索');
       searchInput.style.width='100%';
       searchInput.style.boxSizing='border-box';
-      const searchLabel=h('small','forward-subtitle','最近の転送先 · コミュニティを開くとチャンネルを表示');
       const filterBar=h('div','forward-filter-bar');
       filterBar.style.display='flex';filterBar.style.gap='6px';filterBar.style.flexWrap='wrap';filterBar.style.margin='6px 0';
       const listTitle=h('div','forward-list-title','最近の転送先');
@@ -3099,14 +3098,13 @@ async function openForwardDialog(message,source){
       const resultList=h('div','forward-result-list');
       const resultActions=h('div','forward-result-actions');
       confirmScreen.hidden=true;resultScreen.hidden=true;
-      selectionScreen.append(searchInput,searchLabel,filterBar,listTitle,list,moreButton,selectedBar,selectionFooter);
+      selectionScreen.append(searchInput,filterBar,listTitle,list,moreButton,selectedBar,selectionFooter);
       confirmScreen.append(confirmIntro,confirmList,fld('転送内容',preview));
       resultScreen.append(resultSummary,resultList,resultActions);
       panel.style.display='flex';panel.style.flexDirection='column';panel.style.gap='7px';
       list.style.maxHeight=mobile?'42dvh':'44vh';list.style.overflowY='auto';list.style.gap='0';
       list.style.borderTop='1px solid var(--line)';list.style.borderBottom='1px solid var(--line)';
       listTitle.style.fontSize='12px';listTitle.style.margin='5px 0 3px';
-      searchLabel.style.display='block';searchLabel.style.fontSize='11px';searchLabel.style.lineHeight='1.4';searchLabel.style.padding='0';searchLabel.style.margin='0 0 2px';
       searchInput.style.height='36px';searchInput.style.padding='0 10px';searchInput.style.fontSize='14px';
       moreButton.style.minHeight='32px';moreButton.style.padding='5px 10px';moreButton.style.fontSize='12px';moreButton.style.marginTop='4px';
       selectedBar.style.marginTop='4px';selectionFooter.style.marginTop='5px';
@@ -3646,7 +3644,7 @@ $('#chatgroupinfo').onclick=async()=>{
     }
     const canAttemptRename=true; // Every active group member can change the group name.
     dlg('グループチャット設定',(box,close)=>{
-      const intro=h('p','hint','グループ名、参加メンバー、通知、退出をここから管理できます。参加メンバーは誰でも他のメンバーを追加・削除できます。');
+      const intro=h('p','hint','参加メンバーは誰でも他のメンバーを追加・削除できます。');
       const name=inp(info.name||current.name,40,'グループ名');
       name.disabled=!canAttemptRename;
       const description=h('textarea','tool-field');description.maxLength=160;description.rows=3;description.placeholder='このグループについて';description.value=info.description||'';

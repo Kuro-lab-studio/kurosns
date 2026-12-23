@@ -166,7 +166,7 @@ export async function enableKuroPush(){
       endpoint:subscription.endpoint,
       subscription:{...subscription.toJSON(),origin:window.location.origin}
     });
-    if(status)status.textContent='この端末のプッシュ通知は有効です';
+    if(status)status.textContent='有効';
     toast('プッシュ通知を有効にしました');
   }catch(error){
     console.error('KURO push enable failed:',error);

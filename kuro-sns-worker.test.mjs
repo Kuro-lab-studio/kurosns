@@ -140,7 +140,7 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    const coreAsset=html.match(/<script\\b[^>]*\\bsrc=["']([^"']*core\\.js\\?v=[^"']+)["']/i);
+    const coreAsset=html.match(/<script\b[^>]*\bsrc=["']([^"']*core\.js\?v=[^"']+)["']/i);
     assert.ok(coreAsset,htmlPath+" must request the core bundle");
     const serviceWorkerPath=path.startsWith("mobile/")?"mobile/mobile-sw.js":"sw.js";
     const serviceWorker=fs.readFileSync(new URL("./"+serviceWorkerPath,import.meta.url),"utf8");
@@ -3725,7 +3725,7 @@ test("PWA service workers cache only the app shell and explicitly allowlisted st
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");
-  const coreAsset=source.match(/["']([^"']*\\/assets\\/js\\/core\\.js\\?v=[^"']+)["']/);
+  const coreAsset=source.match(/["']([^"']*\/assets\/js\/core\.js\?v=[^"']+)["']/);
   assert.ok(coreAsset,fixture.script+" must precache the current startup JavaScript");
   fixture.staticPath=coreAsset[1];
   const listeners=new Map(),stores=new Map([ [fixture.prefix+"old",new Map()],["unrelated-cache",new Map()] ]);

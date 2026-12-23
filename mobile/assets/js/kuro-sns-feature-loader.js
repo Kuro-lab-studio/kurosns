@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const importers = {
-    "home": () => import("./features/home.js?v=20261221-guestmode1"),
+    "home": () => import("./features/home.js?v=20261223-discovercleanup1"),
     "search": () => import("./features/search.js?v=20261222-botprofiles1"),
     "posts": () => import("./features/posts.js?v=20261221-guestmode1"),
     "community": () => import("./features/community.js?v=20261222-mobilemenu1"),

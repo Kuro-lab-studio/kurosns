@@ -85,7 +85,6 @@ export async function sendKuroPushEvent(event){
   if(!REMOTE)return null;
   const accessToken=await kuroPushAccessToken();
   const payload=event&&typeof event==='object'?{...event}:{};
-  if(payload.type==='test')payload.publicKey=payload.publicKey||await kuroPushPublicKey();
   const response=await fetch(KURO_PUSH_FUNCTION_ENDPOINT,{
     method:'POST',credentials:'omit',cache:'no-store',
     headers:{
@@ -167,7 +166,7 @@ export async function enableKuroPush(){
       endpoint:subscription.endpoint,
       subscription:{...subscription.toJSON(),origin:window.location.origin}
     });
-    if(status)status.textContent='この端末のプッシュ通知は有効です';
+    if(status)status.textContent='有効';
     toast('プッシュ通知を有効にしました');
   }catch(error){
     console.error('KURO push enable failed:',error);
@@ -194,28 +193,6 @@ export async function disableKuroPush(){
   }catch(error){
     console.error('KURO push disable failed:',error);
     toast(error.message||'通知を無効にできませんでした');
-  }finally{
-    await refreshKuroPushStatus();
-  }
-}
-
-export async function testKuroPush(){
-  const button=$('#kuro-push-test');
-  if(button)button.disabled=true;
-  try{
-    const result=await sendKuroPushEvent({type:'test'});
-    const sent=Number(result&&result.sent)||0;
-    const registered=Number(result&&result.registered)||0;
-    const failureCodes=Array.isArray(result&&result.failures)
-      ? [...new Set(result.failures.map(item=>Number(item&&item.statusCode)||0).filter(Boolean))]
-      : [];
-    console.info('KURO push test result',{sent,registered,failures:Number(result&&result.failures&&result.failures.length)||0,failureStatusCodes:failureCodes,skipped:result&&result.skipped||null});
-    if(sent>0)toast('テスト通知を送信しました（'+sent+'/'+registered+'台）');
-    else if(registered>0)toast('通知先は登録済みですが送信できませんでした'+(failureCodes.length?'（HTTP '+failureCodes.join(', ')+ '）':'。'));
-    else toast('通知先が見つかりません。通知を利用する端末で再登録してください。');
-  }catch(error){
-    console.error('KURO push test failed:',error);
-    toast(error.message||'テスト通知を送信できませんでした');
   }finally{
     await refreshKuroPushStatus();
   }

@@ -19,6 +19,7 @@ for (const variant of variants) {
     assert.doesNotMatch(html, /id="kuro-push-status"|id="kuro-push-disable"|id="kuro-push-test"/);
     assert.match(html, /id="settings-push-controls"/);
     assert.match(html, /id="settings-push-enable"[^>]*>通知を許可<\/button>/);
+    assert.match(html, /data-kuro-push-permission="granted"[\s\S]*?display:none!important/);
     assert.doesNotMatch(html, /id="settings-push-status"/);
     assert.match(core, /controls\.hidden=true/);
     assert.match(core, /controls\.style\.display='none'/);
@@ -60,7 +61,8 @@ for (const variant of variants) {
       supabaseAuth: {},
       kuroPushPublicKey: async () => { throw new Error("temporary public-key outage"); },
       kuroPushSubscriptionUsesPublicKey: () => true,
-      console: { warn() {} }
+      console: { warn() {} },
+      document: { documentElement: { setAttribute() {}, removeAttribute() {} } }
     };
     vm.runInNewContext(functionSource + "\nglobalThis.__run = refreshKuroPushStatus;", context);
     await context.__run();
@@ -92,7 +94,8 @@ for (const variant of variants) {
       navigator: { serviceWorker: { getRegistration: async () => null } },
       REMOTE: true,
       supabaseAuth: {},
-      console: { warn() {} }
+      console: { warn() {} },
+      document: { documentElement: { setAttribute() {}, removeAttribute() {} } }
     };
     vm.runInNewContext(functionSource + "\nglobalThis.__run = refreshKuroPushStatus;", context);
     await context.__run();
@@ -130,7 +133,8 @@ for (const variant of variants) {
       supabaseAuth: {},
       kuroPushPublicKey: async () => "current-vapid-key",
       kuroPushSubscriptionUsesPublicKey: () => false,
-      console: { warn() {} }
+      console: { warn() {} },
+      document: { documentElement: { setAttribute() {}, removeAttribute() {} } }
     };
     vm.runInNewContext(functionSource + "\nglobalThis.__run = refreshKuroPushStatus;", context);
     await context.__run();
@@ -138,6 +142,42 @@ for (const variant of variants) {
     assert.equal(elements["#settings-push-controls"].hidden, true);
     assert.equal(elements["#kuro-push-controls"].style.display, "none");
     assert.equal(elements["#settings-push-controls"].style.display, "none");
+  });
+
+  test(variant.name + " shows the permission controls while browser permission is not granted", async () => {
+    const core = fs.readFileSync(path.join(root, variant.core), "utf8");
+    const start = core.indexOf("async function refreshKuroPushStatus(){");
+    const end = core.indexOf("\n}\n/* KURO SNS lazy feature: notifications.enableKuroPush */", start);
+    assert.ok(start >= 0 && end > start, "push status function must exist");
+    const functionSource = core.slice(start, end + 2);
+    const elements = {
+      "#kuro-push-controls": { hidden: true, style: {} },
+      "#kuro-push-enable": { hidden: true, style: {}, disabled: false, textContent: "" },
+      "#settings-push-controls": { hidden: true, style: {} },
+      "#settings-push-enable": { hidden: true, style: {}, disabled: false, textContent: "" }
+    };
+    const rootAttributes = {};
+    function BrowserNotification() {}
+    BrowserNotification.permission = "default";
+    const context = {
+      $: selector => elements[selector],
+      window: { Notification: BrowserNotification, PushManager: {} },
+      navigator: { serviceWorker: {} },
+      REMOTE: true,
+      supabaseAuth: {},
+      console: { warn() {} },
+      document: { documentElement: {
+        setAttribute(name, value) { rootAttributes[name] = value; },
+        removeAttribute(name) { delete rootAttributes[name]; }
+      } }
+    };
+    vm.runInNewContext(functionSource + "\nglobalThis.__run = refreshKuroPushStatus;", context);
+    await context.__run();
+    assert.equal(elements["#kuro-push-controls"].hidden, false);
+    assert.equal(elements["#kuro-push-controls"].style.display, "flex");
+    assert.equal(elements["#settings-push-controls"].hidden, false);
+    assert.equal(elements["#settings-push-controls"].style.display, "flex");
+    assert.equal(rootAttributes["data-kuro-push-permission"], undefined);
   });
 
   test(variant.name + " push permission is not requested again after it is granted", () => {

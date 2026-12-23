@@ -373,6 +373,22 @@ export function scheduleChatNotificationAutoRead(scope){
   chatNotificationReadTimers.set(key,timer);
 }
 
+let chatReadRefreshTimer=null;
+/* 新着の追いつき同期(syncNewChatMessages)の後に、自分が送ったメッセージの既読表示をサーバーから静かに取り直す。PC版と同じ処理 (#66) */
+export function scheduleChatReadStateRefresh(conversationId){
+ const key=String(conversationId||'');if(!key||!REMOTE)return;
+ if(chatReadRefreshTimer)clearTimeout(chatReadRefreshTimer);
+ chatReadRefreshTimer=setTimeout(()=>{
+  chatReadRefreshTimer=null;
+  if(!conv||String(conv.id)!==key||!$('#view-chat').classList.contains('active')||!$('#view-chat').classList.contains('convopen'))return;
+  const needsRefresh=chatMessagesCache.some(message=>{
+   if(!message||!message.mine||message.delivery==='sending'||message.delivery==='failed')return false;
+   return conv.group?!(Number(message.readTotal)>0&&Number(message.readCount)>=Number(message.readTotal)):!(message.readAt||message.read_at||message.status==='read');
+  });
+  if(needsRefresh)loadMsgs({silent:true,preserveScroll:true}).catch(error=>console.warn('既読状態の再取得に失敗しました',error));
+ },700);
+}
+
 export function scheduleChatReadReceipt(conversationId,messageTimestamp){
  const key=String(conversationId||'');if(!key||!REMOTE||typeof API.markRead!=='function')return;
  const previous=chatReadReceiptTimers.get(key);

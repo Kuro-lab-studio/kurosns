@@ -3970,15 +3970,28 @@ async function refreshKuroPushStatus(){
   const permission=notificationSupported?window.Notification.permission:'unsupported';
   const supported=!!(REMOTE&&supabaseAuth&&'serviceWorker'in navigator&&'PushManager'in window&&notificationSupported);
   const hideActions=()=>{
+    // These containers have inline display:flex in the HTML. The hidden
+    // attribute alone can be overridden by that author style, so set display
+    // directly as well to make the controls actually disappear.
     controls.hidden=true;
-    if(settingsControls)settingsControls.hidden=true;
+    controls.style.display='none';
+    if(enable)enable.hidden=true;
+    if(settingsControls){
+      settingsControls.hidden=true;
+      settingsControls.style.display='none';
+    }
+    if(settingsEnable)settingsEnable.hidden=true;
   };
   const showAction=(label,disabled=false)=>{
     controls.hidden=false;
+    controls.style.display='flex';
     enable.hidden=false;
     enable.disabled=disabled||!supported;
     enable.textContent=label;
-    if(settingsControls)settingsControls.hidden=false;
+    if(settingsControls){
+      settingsControls.hidden=false;
+      settingsControls.style.display='flex';
+    }
     if(settingsEnable){
       settingsEnable.hidden=false;
       settingsEnable.disabled=disabled||!supported;
@@ -3986,8 +3999,7 @@ async function refreshKuroPushStatus(){
     }
   };
 
-  // Once the browser permission is granted, the notification toggle is complete:
-  // hide the enable button on both desktop/mobile entry points and in settings.
+  // Once browser notification permission is granted, hide both entry points.
   if(permission==='granted'){
     hideActions();
     return;

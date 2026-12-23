@@ -140,7 +140,7 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    assert.match(html,/core\.js\?v=20261223-discovercleanup1/,htmlPath+" must request the notification-recovery core bundle");
+    assert.match(html,/core\.js\?v=20261222-pushstatefix1/,htmlPath+" must request the notification-recovery core bundle");
   }
   for(const path of ["sw.js","mobile/mobile-sw.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
@@ -3715,8 +3715,8 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261223-discovercleanup1"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261223-discovercleanup1"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261222-pushstatefix1"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261222-pushstatefix1"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");
@@ -4028,4 +4028,348 @@ test("DM and group unread/read receipt queries use last-read checkpoints",()=>{
  assert.ok(source.includes("created_at>=? AND created_at<=?"),"read receipt inserts must be bounded to the unread time window");
  assert.ok(source.includes("m.created_at>=? AND m.created_at<=?"),"read receipt broadcasts must only load newly-read message IDs");
  assert.doesNotMatch(source,/direct_read_receipts rr WHERE rr.message_id=dm\.id AND rr\.user_id=p\.user_id/);
+});
+
+
+// ---------------------------------------------------------------------------
+// Issue #44: chat edit / delete / reaction regression tests (DM + group)
+// A small stateful D1 stand-in is used so that the tests assert on observable
+// results (stored rows, history API output, change log, realtime packets)
+// instead of only on the SQL text.
+// ---------------------------------------------------------------------------
+const OTHER_ID="33333333-3333-4333-8333-333333333333";
+class ChatStateD1 {
+ constructor(kind){
+  this.kind=kind;
+  this.names=kind==="group"
+   ?{msg:"group_messages",scope:"group_id",mem:"group_members",react:"group_reactions"}
+   :{msg:"direct_messages",scope:"conversation_id",mem:"direct_participants",react:"direct_reactions"};
+  this.messages=new Map();this.members=new Map();this.reactions=[];this.changes=[];this.writes=[];this.tick=1000;
+ }
+ addMember(cid,uid,{left=false}={}){this.members.set(cid+":"+uid,{cid,uid,left});return this;}
+ addMessage(cid,mid,sender,body){this.messages.set(mid,{id:mid,cid,sender_id:sender,body,media_json:"[]",payload:"{}",reply_to:null,created_at:this.tick++,edited_at:null,deleted_at:null});return this;}
+ isMember(cid,uid){const m=this.members.get(cid+":"+uid);return !!m&&!m.left;}
+ liveMessage(mid,cid){const m=this.messages.get(String(mid));return m&&m.cid===String(cid)&&m.deleted_at==null?m:null;}
+ reactionMap(mid){const out={};for(const r of this.reactions.filter(r=>r.message_id===mid)){(out[r.reaction]??=[]).push(r.user_id);}return out;}
+ prepare(sql){
+  const db=this,n=this.names;
+  return {bind(...args){return{
+   run:async()=>{
+    if(sql.startsWith("CREATE "))return{success:true};
+    if(sql.includes("INTO kuro_chat_message_changes")){
+     if(!db.changes.some(c=>c.event_id===args[0]))db.changes.push({event_id:args[0],conversation_id:args[1],message_id:args[2],actor_id:args[3],action:args[4],payload_json:args[5],created_at:args[6]});
+     return{success:true};
+    }
+    db.writes.push({sql,args});
+    if(sql.startsWith("UPDATE "+n.msg+" SET body=?,edited_at=?")){const m=db.messages.get(args[2]);if(m){m.body=args[0];m.edited_at=args[1];}}
+    else if(sql.startsWith("UPDATE "+n.msg+" SET deleted_at=?")){const m=db.messages.get(args[1]);if(m)m.deleted_at=args[0];}
+    else if(sql.startsWith("INSERT INTO "+n.react)){
+     if(!db.reactions.some(r=>r.message_id===args[0]&&r.user_id===args[1]&&r.reaction===args[2]))db.reactions.push({message_id:args[0],user_id:args[1],reaction:args[2],created_at:args[3]});
+    }else if(sql.startsWith("DELETE FROM "+n.react)){
+     db.reactions=db.reactions.filter(r=>!(r.message_id===args[0]&&r.user_id===args[1]&&r.reaction===args[2]));
+    }
+    return{success:true};
+   },
+   first:async()=>{
+    if(sql.startsWith("SELECT sender_id FROM "+n.msg)||sql.startsWith("SELECT sender_id,media_json FROM "+n.msg)){const m=db.liveMessage(args[0],args[1]);return m?{sender_id:m.sender_id,media_json:m.media_json}:null;}
+    if(sql.startsWith("SELECT 1 FROM "+n.mem))return db.isMember(String(args[0]),String(args[1]))?{ok:1}:null;
+    if(sql.startsWith("SELECT 1 FROM "+n.react))return db.reactions.some(r=>r.message_id===args[0]&&r.user_id===args[1]&&r.reaction===args[2])?{ok:1}:null;
+    if(sql.startsWith("SELECT COUNT(*) AS count FROM group_members"))return{count:[...db.members.values()].filter(m=>m.cid===args[0]&&!m.left).length};
+    return null;
+   },
+   all:async()=>{
+    let results=[];
+    if(sql.startsWith("SELECT user_id,reaction FROM "+n.react)){results=db.reactions.filter(r=>r.message_id===args[0]).map(r=>({user_id:r.user_id,reaction:r.reaction}));}
+    else if(sql.startsWith("SELECT user_id FROM "+n.mem)){results=[...db.members.values()].filter(m=>m.cid===args[0]&&m.uid!==args[1]&&!m.left).map(m=>({user_id:m.uid}));}
+    else if(sql.startsWith("SELECT message_id,user_id,reaction FROM "+n.react)){results=db.reactions.filter(r=>args.includes(r.message_id));}
+    else if(sql.includes("FROM "+n.msg+" m WHERE")){
+     const cid=args[1],limit=args[args.length-1];
+     results=[...db.messages.values()].filter(m=>m.cid===cid&&(!sql.includes("deleted_at IS NULL")||m.deleted_at==null)).sort((a,b)=>b.created_at-a.created_at).slice(0,limit).map(m=>({...m,read_at:null,pinned:0}));
+    }else if(sql.startsWith("SELECT event_id,payload_json,created_at FROM kuro_chat_message_changes")){
+     const [cid,after,,afterId,limit]=args;
+     results=db.changes.filter(c=>c.conversation_id===cid&&(c.created_at>after||(c.created_at===after&&c.event_id>afterId)))
+      .sort((a,b)=>a.created_at-b.created_at||(a.event_id<b.event_id?-1:1)).slice(0,limit).map(c=>({event_id:c.event_id,payload_json:c.payload_json,created_at:c.created_at}));
+    }
+    return{results};
+   }
+  }}};
+ }
+}
+
+function chatRegressionEnv({realtime=false}={}){
+ const DM="dm-conv-1",GROUP="group-conv-1";
+ const DB_DM=new ChatStateD1("dm"),DB_GROUP=new ChatStateD1("group");
+ DB_DM.addMember(DM,USER_ID).addMember(DM,PEER_ID)
+  .addMessage(DM,"dm-own",USER_ID,"自分のDM").addMessage(DM,"dm-peer",PEER_ID,"相手のDM");
+ DB_GROUP.addMember(GROUP,USER_ID).addMember(GROUP,PEER_ID).addMember(GROUP,OTHER_ID,{left:true})
+  .addMessage(GROUP,"g-own",USER_ID,"自分のグループ発言").addMessage(GROUP,"g-peer",PEER_ID,"相手のグループ発言");
+ const published=[];
+ const env={SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM,DB_GROUP,DB_SOCIAL:new FakeD1()};
+ if(realtime)env.REALTIME={idFromName:name=>name,get:name=>({fetch:async(input,init={})=>{
+  published.push({to:name,event:JSON.parse(init.body)});
+  return jsonResponse({connected:true,delivered:1});
+ }})};
+ return {DM,GROUP,DB_DM,DB_GROUP,env,published};
+}
+async function chatCall(env,method,path,body,token="verified-access-token"){
+ const init={method,headers:{authorization:"Bearer "+token}};
+ if(body!==undefined){init.headers["content-type"]="application/json";init.body=JSON.stringify(body);}
+ return worker.fetch(new Request("https://example.test/api"+path,init),env);
+}
+async function chatHistory(ctx,conversationId){
+ const response=await chatCall(ctx.env,"GET","/conversations/"+conversationId+"/messages");
+ assert.equal(response.status,200);
+ return (await response.json()).items;
+}
+
+test("chat edit: sender can edit their own DM and group message and history shows the new text",async t=>{
+ mockSupabaseProfiles(t);
+ const ctx=chatRegressionEnv();
+ let res=await chatCall(ctx.env,"PATCH","/conversations/"+ctx.DM+"/messages/dm-own",{text:"DM編集後"});
+ assert.equal(res.status,200);
+ assert.equal(ctx.DB_DM.messages.get("dm-own").body,"DM編集後");
+ assert.ok(ctx.DB_DM.messages.get("dm-own").edited_at>0);
+ res=await chatCall(ctx.env,"PATCH","/conversations/"+ctx.GROUP+"/messages/g-own",{text:"グループ編集後"});
+ assert.equal(res.status,200);
+ assert.equal(ctx.DB_GROUP.messages.get("g-own").body,"グループ編集後");
+ const dm=(await chatHistory(ctx,ctx.DM)).find(item=>item.id==="dm-own");
+ assert.equal(dm.text,"DM編集後");assert.equal(dm.edited,true);
+ const group=(await chatHistory(ctx,ctx.GROUP)).find(item=>item.id==="g-own");
+ assert.equal(group.text,"グループ編集後");assert.equal(group.edited,true);
+});
+
+test("chat edit: editing someone else's DM or group message is 403 and changes nothing",async t=>{
+ mockSupabaseProfiles(t);
+ const ctx=chatRegressionEnv();
+ for(const [conv,mid,db] of [[ctx.DM,"dm-peer",ctx.DB_DM],[ctx.GROUP,"g-peer",ctx.DB_GROUP]]){
+  const before=db.messages.get(mid).body;
+  const res=await chatCall(ctx.env,"PATCH","/conversations/"+conv+"/messages/"+mid,{text:"乗っ取り"});
+  assert.equal(res.status,403,mid);
+  assert.equal(db.messages.get(mid).body,before,mid);
+  assert.equal(db.messages.get(mid).edited_at,null,mid);
+  assert.equal(db.changes.length,0,"no change-log entry for a rejected edit");
+ }
+});
+
+test("chat edit/delete: a group member who left cannot touch even their own old message",async t=>{
+ mockSupabaseProfiles(t);
+ const ctx=chatRegressionEnv();
+ ctx.DB_GROUP.addMember(ctx.GROUP,USER_ID,{left:true});
+ let res=await chatCall(ctx.env,"PATCH","/conversations/"+ctx.GROUP+"/messages/g-own",{text:"退出後編集"});
+ assert.equal(res.status,403);
+ res=await chatCall(ctx.env,"DELETE","/conversations/"+ctx.GROUP+"/messages/g-own");
+ assert.equal(res.status,403);
+ assert.equal(ctx.DB_GROUP.messages.get("g-own").body,"自分のグループ発言");
+ assert.equal(ctx.DB_GROUP.messages.get("g-own").deleted_at,null);
+ assert.equal(ctx.DB_GROUP.changes.length,0);
+});
+
+test("chat delete: only the sender can delete; others get 403 and the message stays visible",async t=>{
+ mockSupabaseProfiles(t);
+ const ctx=chatRegressionEnv();
+ for(const [conv,mid,db] of [[ctx.DM,"dm-peer",ctx.DB_DM],[ctx.GROUP,"g-peer",ctx.DB_GROUP]]){
+  const res=await chatCall(ctx.env,"DELETE","/conversations/"+conv+"/messages/"+mid);
+  assert.equal(res.status,403,mid);
+  assert.equal(db.messages.get(mid).deleted_at,null,mid);
+  assert.equal(db.changes.length,0);
+ }
+ assert.ok((await chatHistory(ctx,ctx.DM)).some(item=>item.id==="dm-peer"));
+ assert.ok((await chatHistory(ctx,ctx.GROUP)).some(item=>item.id==="g-peer"));
+});
+
+test("chat delete: a deleted DM/group message disappears from history and can no longer be edited, deleted again, or reacted to",async t=>{
+ mockSupabaseProfiles(t);
+ const ctx=chatRegressionEnv();
+ for(const [conv,mid] of [[ctx.DM,"dm-own"],[ctx.GROUP,"g-own"]]){
+  assert.ok((await chatHistory(ctx,conv)).some(item=>item.id===mid),"visible before delete");
+  let res=await chatCall(ctx.env,"DELETE","/conversations/"+conv+"/messages/"+mid);
+  assert.equal(res.status,200,mid);
+  assert.equal((await chatHistory(ctx,conv)).some(item=>item.id===mid),false,"hidden after delete");
+  res=await chatCall(ctx.env,"PATCH","/conversations/"+conv+"/messages/"+mid,{text:"復活"});
+  assert.equal(res.status,404,"edit after delete");
+  res=await chatCall(ctx.env,"DELETE","/conversations/"+conv+"/messages/"+mid);
+  assert.equal(res.status,404,"second delete");
+  res=await chatCall(ctx.env,"PUT","/conversations/"+conv+"/messages/"+mid+"/reactions",{emoji:"🔥",active:true});
+  assert.equal(res.status,404,"reaction after delete");
+ }
+ assert.equal(ctx.DB_DM.reactions.length+ctx.DB_GROUP.reactions.length,0);
+ // the other, undeleted message is still served
+ assert.ok((await chatHistory(ctx,ctx.DM)).some(item=>item.id==="dm-peer"));
+ assert.ok((await chatHistory(ctx,ctx.GROUP)).some(item=>item.id==="g-peer"));
+});
+
+test("chat reactions: explicit active:true/false is idempotent for DM and group",async t=>{
+ mockSupabaseProfiles(t);
+ const ctx=chatRegressionEnv();
+ for(const [conv,mid,db] of [[ctx.DM,"dm-own",ctx.DB_DM],[ctx.GROUP,"g-own",ctx.DB_GROUP]]){
+  const url="/conversations/"+conv+"/messages/"+mid+"/reactions";
+  for(let i=0;i<2;i++){
+   const res=await chatCall(ctx.env,"PUT",url,{emoji:"🔥",active:true});
+   assert.equal(res.status,200);
+   const data=await res.json();
+   assert.equal(data.active,true);
+   assert.deepEqual(data.reactions,{"🔥":[USER_ID]},"adding twice keeps a single reaction");
+  }
+  assert.equal(db.reactions.length,1);
+  for(let i=0;i<2;i++){
+   const res=await chatCall(ctx.env,"PUT",url,{emoji:"🔥",active:false});
+   assert.equal(res.status,200,"removing twice never errors");
+   const data=await res.json();
+   assert.equal(data.active,false);
+   assert.deepEqual(data.reactions,{});
+  }
+  assert.equal(db.reactions.length,0);
+ }
+});
+
+test("chat reactions: omitting active toggles, different emojis and users are kept separate",async t=>{
+ mockSupabaseProfiles(t);
+ const ctx=chatRegressionEnv();
+ const url="/conversations/"+ctx.GROUP+"/messages/g-own/reactions";
+ ctx.DB_GROUP.reactions.push({message_id:"g-own",user_id:PEER_ID,reaction:"🔥",created_at:1});
+ let data=await (await chatCall(ctx.env,"PUT",url,{emoji:"🔥"})).json();
+ assert.equal(data.active,true);
+ assert.deepEqual(data.reactions,{"🔥":[PEER_ID,USER_ID]});
+ data=await (await chatCall(ctx.env,"PUT",url,{emoji:"👍",active:true})).json();
+ assert.deepEqual(data.reactions,{"🔥":[PEER_ID,USER_ID],"👍":[USER_ID]});
+ data=await (await chatCall(ctx.env,"PUT",url,{emoji:"🔥"})).json();
+ assert.equal(data.active,false);
+ assert.deepEqual(data.reactions,{"🔥":[PEER_ID],"👍":[USER_ID]},"removing my reaction leaves the other user's one");
+});
+
+test("chat reactions: reactions show up in history for DM and group",async t=>{
+ mockSupabaseProfiles(t);
+ const ctx=chatRegressionEnv();
+ await chatCall(ctx.env,"PUT","/conversations/"+ctx.DM+"/messages/dm-peer/reactions",{emoji:"❤️",active:true});
+ await chatCall(ctx.env,"PUT","/conversations/"+ctx.GROUP+"/messages/g-peer/reactions",{emoji:"👍",active:true});
+ assert.deepEqual((await chatHistory(ctx,ctx.DM)).find(i=>i.id==="dm-peer").reactions,{"❤️":[USER_ID]});
+ assert.deepEqual((await chatHistory(ctx,ctx.GROUP)).find(i=>i.id==="g-peer").reactions,{"👍":[USER_ID]});
+});
+
+test("chat access control: unknown conversation / message IDs are rejected without writes",async t=>{
+ mockSupabaseProfiles(t);
+ const ctx=chatRegressionEnv();
+ const targets=[
+  ["unknown conversation","no-such-conversation","dm-own"],
+  ["unknown message","dm-conv-1","no-such-message"],
+  ["message of another conversation","group-conv-1","dm-own"],
+  ["group message via DM conversation","dm-conv-1","g-own"]
+ ];
+ for(const [label,conv,mid] of targets){
+  const base="/conversations/"+conv+"/messages/"+mid;
+  for(const [method,path,body] of [["PATCH",base,{text:"x"}],["DELETE",base],["PUT",base+"/reactions",{emoji:"🔥",active:true}]]){
+   const res=await chatCall(ctx.env,method,path,body);
+   assert.equal(res.status,404,label+" "+method);
+  }
+ }
+ assert.equal(ctx.DB_DM.writes.length+ctx.DB_GROUP.writes.length,0);
+ assert.equal(ctx.DB_DM.changes.length+ctx.DB_GROUP.changes.length,0);
+ assert.equal(ctx.DB_DM.messages.get("dm-own").body,"自分のDM");
+});
+
+test("chat access control: non-participants cannot react, read history, or read the change feed",async t=>{
+ mockSupabaseProfiles(t);
+ const ctx=chatRegressionEnv();
+ // DM and group where the caller is not a participant / was removed
+ ctx.DB_DM.members.delete(ctx.DM+":"+USER_ID);
+ ctx.DB_GROUP.addMember(ctx.GROUP,USER_ID,{left:true});
+ for(const [conv,mid,db] of [[ctx.DM,"dm-peer",ctx.DB_DM],[ctx.GROUP,"g-peer",ctx.DB_GROUP]]){
+  let res=await chatCall(ctx.env,"PUT","/conversations/"+conv+"/messages/"+mid+"/reactions",{emoji:"🔥",active:true});
+  assert.equal(res.status,403,"reaction "+conv);
+  res=await chatCall(ctx.env,"GET","/conversations/"+conv+"/messages");
+  assert.equal(res.status,403,"history "+conv);
+  res=await chatCall(ctx.env,"GET","/conversations/"+conv+"/changes");
+  assert.equal(res.status,403,"changes "+conv);
+  assert.equal(db.reactions.length,0,conv);
+ }
+});
+
+test("chat access control: requests without a valid token are rejected",async t=>{
+ const originalFetch=globalThis.fetch;
+ globalThis.fetch=async()=>new Response(JSON.stringify({message:"invalid"}),{status:401,headers:{"content-type":"application/json"}});
+ t.after(()=>{globalThis.fetch=originalFetch});
+ const ctx=chatRegressionEnv();
+ for(const [method,path,body] of [
+  ["PATCH","/conversations/"+ctx.DM+"/messages/dm-own",{text:"x"}],
+  ["DELETE","/conversations/"+ctx.DM+"/messages/dm-own"],
+  ["PUT","/conversations/"+ctx.DM+"/messages/dm-own/reactions",{emoji:"🔥"}]
+ ]){
+  const res=await chatCall(ctx.env,method,path,body,"bad-token");
+  assert.equal(res.status,401,method);
+ }
+ assert.equal(ctx.DB_DM.writes.length,0);
+ assert.equal(ctx.DB_DM.messages.get("dm-own").deleted_at,null);
+});
+
+for(const kind of ["dm","group"]){
+ test("chat realtime and /changes diff sync stay consistent for edit, reaction and delete ("+kind+")",async t=>{
+  mockSupabaseProfiles(t);
+  const ctx=chatRegressionEnv({realtime:true});
+  const group=kind==="group";
+  const conv=group?ctx.GROUP:ctx.DM,mid=group?"g-own":"dm-own",db=group?ctx.DB_GROUP:ctx.DB_DM;
+  const base="/conversations/"+conv+"/messages/"+mid;
+  assert.equal((await chatCall(ctx.env,"PATCH",base,{text:"同期確認"})).status,200);
+  assert.equal((await chatCall(ctx.env,"PUT",base+"/reactions",{emoji:"🔥",active:true})).status,200);
+  assert.equal((await chatCall(ctx.env,"DELETE",base)).status,200);
+
+  // realtime: only the other participant is notified, never the actor
+  const pushed=ctx.published.filter(p=>p.event.type==="message_update");
+  assert.equal(pushed.length,3);
+  assert.ok(pushed.every(p=>p.to==="user:"+PEER_ID),"recipient is the peer only");
+  assert.ok(!ctx.published.some(p=>p.to==="user:"+USER_ID),"actor gets no echo");
+  assert.ok(!ctx.published.some(p=>p.to==="user:"+OTHER_ID),"left member gets nothing");
+  assert.deepEqual(pushed.map(p=>p.event.action).sort(),["delete","edit","reaction"]);
+
+  // diff sync
+  const res=await chatCall(ctx.env,"GET","/conversations/"+conv+"/changes");
+  assert.equal(res.status,200);
+  const feed=await res.json();
+  assert.equal(feed.items.length,3);
+  assert.equal(feed.next,null);
+  assert.equal(db.changes.length,3);
+  for(const {event} of pushed){
+   const item=feed.items.find(i=>i.eventId===event.eventId);
+   assert.ok(item,"realtime event "+event.eventId+" is present in /changes");
+   assert.equal(item.type,"message_update");
+   assert.equal(item.action,event.action);
+   assert.equal(item.conversationId,conv);
+   assert.equal(item.group,group);
+   assert.equal(event.conversationId,conv);
+   assert.equal(event.group,group);
+   assert.deepEqual(item.message,event.message);
+   assert.equal(item.messageId,event.messageId);
+  }
+  const byAction=Object.fromEntries(pushed.map(p=>[p.event.action,p.event]));
+  assert.deepEqual(byAction.edit.message,{id:mid,text:"同期確認",edited:true,editedAt:byAction.edit.message.editedAt});
+  assert.deepEqual(byAction.reaction.message,{id:mid,reactions:{"🔥":[USER_ID]}});
+  assert.equal(byAction.delete.messageId,mid);
+  assert.ok(byAction.delete.deletedAt>0);
+  // event IDs are unique and the feed order is stable
+  assert.equal(new Set(feed.items.map(i=>i.eventId)).size,3);
+  assert.deepEqual(feed.items.map(i=>[i.ts,i.eventId]),[...feed.items.map(i=>[i.ts,i.eventId])].sort((a,b)=>a[0]-b[0]||(a[1]<b[1]?-1:1)));
+
+  // cursor paging returns the same three events exactly once
+  const seen=[];let cursor="";
+  for(let guard=0;guard<5;guard++){
+   const page=await (await chatCall(ctx.env,"GET","/conversations/"+conv+"/changes?limit=1"+cursor)).json();
+   seen.push(...page.items.map(i=>i.eventId));
+   if(!page.next)break;
+   cursor="&after="+page.next.after+"&afterId="+encodeURIComponent(page.next.afterId);
+  }
+  assert.deepEqual([...seen].sort(),feed.items.map(i=>i.eventId).sort());
+  // resuming after the last seen event yields nothing new
+  const last=feed.items[feed.items.length-1];
+  const tail=await (await chatCall(ctx.env,"GET","/conversations/"+conv+"/changes?after="+last.ts+"&afterId="+encodeURIComponent(last.eventId))).json();
+  assert.deepEqual(tail.items,[]);
+ });
+}
+
+test("chat rejected mutations produce neither realtime packets nor change-log rows",async t=>{
+ mockSupabaseProfiles(t);
+ const ctx=chatRegressionEnv({realtime:true});
+ await chatCall(ctx.env,"PATCH","/conversations/"+ctx.DM+"/messages/dm-peer",{text:"x"});
+ await chatCall(ctx.env,"DELETE","/conversations/"+ctx.GROUP+"/messages/g-peer");
+ await chatCall(ctx.env,"PUT","/conversations/no-such/messages/dm-own/reactions",{emoji:"🔥"});
+ assert.equal(ctx.published.length,0);
+ assert.equal(ctx.DB_DM.changes.length+ctx.DB_GROUP.changes.length,0);
 });

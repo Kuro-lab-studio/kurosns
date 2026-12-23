@@ -33,7 +33,7 @@ for (const variant of variants) {
   test(variant.name + " keeps an existing subscription enabled when the VAPID key endpoint temporarily fails", async () => {
     const core = fs.readFileSync(path.join(root, variant.core), "utf8");
     const start = core.indexOf("async function refreshKuroPushStatus(){");
-    const marker = "\\n}\\n/* KURO SNS lazy feature: notifications.enableKuroPush */";
+    const marker = "\n}\n/* KURO SNS lazy feature: notifications.enableKuroPush */";
     const end = core.indexOf(marker, start);
     assert.ok(start >= 0 && end > start, "push status function must exist");
     const functionSource = core.slice(start, end + 2);
@@ -61,7 +61,7 @@ for (const variant of variants) {
       kuroPushSubscriptionUsesPublicKey: () => true,
       console: { warn() {} }
     };
-    vm.runInNewContext(functionSource + "\\nglobalThis.__run = refreshKuroPushStatus;", context);
+    vm.runInNewContext(functionSource + "\nglobalThis.__run = refreshKuroPushStatus;", context);
     await context.__run();
     assert.equal(elements["#kuro-push-controls"].hidden, true);
     assert.equal(elements["#settings-push-controls"].hidden, true);
@@ -70,7 +70,7 @@ for (const variant of variants) {
   test(variant.name + " offers subscription recovery instead of requesting browser permission again", async () => {
     const core = fs.readFileSync(path.join(root, variant.core), "utf8");
     const start = core.indexOf("async function refreshKuroPushStatus(){");
-    const end = core.indexOf("\\n}\\n/* KURO SNS lazy feature: notifications.enableKuroPush */", start);
+    const end = core.indexOf("\n}\n/* KURO SNS lazy feature: notifications.enableKuroPush */", start);
     assert.ok(start >= 0 && end > start, "push status function must exist");
     const functionSource = core.slice(start, end + 2);
     const elements = {
@@ -89,7 +89,7 @@ for (const variant of variants) {
       supabaseAuth: {},
       console: { warn() {} }
     };
-    vm.runInNewContext(functionSource + "\\nglobalThis.__run = refreshKuroPushStatus;", context);
+    vm.runInNewContext(functionSource + "\nglobalThis.__run = refreshKuroPushStatus;", context);
     await context.__run();
     assert.equal(elements["#kuro-push-controls"].hidden, false);
     assert.equal(elements["#kuro-push-enable"].textContent, "通知登録を復旧");
@@ -99,7 +99,7 @@ for (const variant of variants) {
   test(variant.name + " labels a VAPID key mismatch as re-registration rather than opt-out", async () => {
     const core = fs.readFileSync(path.join(root, variant.core), "utf8");
     const start = core.indexOf("async function refreshKuroPushStatus(){");
-    const end = core.indexOf("\\n}\\n/* KURO SNS lazy feature: notifications.enableKuroPush */", start);
+    const end = core.indexOf("\n}\n/* KURO SNS lazy feature: notifications.enableKuroPush */", start);
     assert.ok(start >= 0 && end > start, "push status function must exist");
     const functionSource = core.slice(start, end + 2);
     const elements = {
@@ -126,7 +126,7 @@ for (const variant of variants) {
       kuroPushSubscriptionUsesPublicKey: () => false,
       console: { warn() {} }
     };
-    vm.runInNewContext(functionSource + "\\nglobalThis.__run = refreshKuroPushStatus;", context);
+    vm.runInNewContext(functionSource + "\nglobalThis.__run = refreshKuroPushStatus;", context);
     await context.__run();
     assert.equal(elements["#kuro-push-enable"].textContent, "通知を再登録");
     assert.equal(elements["#kuro-push-enable"].disabled, false);

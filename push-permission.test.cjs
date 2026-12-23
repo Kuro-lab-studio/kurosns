@@ -31,7 +31,7 @@ for (const variant of variants) {
   });
 
 
-  test(variant.name + " keeps an existing subscription enabled when the VAPID key endpoint temporarily fails", async () => {
+  test(variant.name + " hides controls even when a VAPID key endpoint check would otherwise be needed", async () => {
     const core = fs.readFileSync(path.join(root, variant.core), "utf8");
     const start = core.indexOf("async function refreshKuroPushStatus(){");
     const marker = "\n}\n/* KURO SNS lazy feature: notifications.enableKuroPush */";
@@ -68,6 +68,8 @@ for (const variant of variants) {
     assert.equal(elements["#settings-push-controls"].hidden, true);
     assert.equal(elements["#kuro-push-controls"].style.display, "none");
     assert.equal(elements["#settings-push-controls"].style.display, "none");
+    assert.equal(elements["#kuro-push-controls"].style.display, "none");
+    assert.equal(elements["#settings-push-controls"].style.display, "none");
   });
 
   test(variant.name + " hides the enable button whenever browser notification permission is granted", async () => {
@@ -96,19 +98,21 @@ for (const variant of variants) {
     await context.__run();
     assert.equal(elements["#kuro-push-controls"].hidden, true);
     assert.equal(elements["#settings-push-controls"].hidden, true);
+    assert.equal(elements["#kuro-push-controls"].style.display, "none");
+    assert.equal(elements["#settings-push-controls"].style.display, "none");
   });
 
-  test(variant.name + " keeps the enable button hidden when a subscription key check is not needed after permission is granted", async () => {
+  test(variant.name + " also hides controls when a push subscription already exists", async () => {
     const core = fs.readFileSync(path.join(root, variant.core), "utf8");
     const start = core.indexOf("async function refreshKuroPushStatus(){");
     const end = core.indexOf("\n}\n/* KURO SNS lazy feature: notifications.enableKuroPush */", start);
     assert.ok(start >= 0 && end > start, "push status function must exist");
     const functionSource = core.slice(start, end + 2);
     const elements = {
-      "#kuro-push-controls": { hidden: true },
-      "#kuro-push-enable": { hidden: true, disabled: false, textContent: "" },
-      "#settings-push-controls": { hidden: true },
-      "#settings-push-enable": { hidden: true, disabled: false, textContent: "" }
+      "#kuro-push-controls": { hidden: true, style: {}, disabled: false },
+      "#kuro-push-enable": { hidden: true, style: {}, disabled: false, textContent: "" },
+      "#settings-push-controls": { hidden: true, style: {}, disabled: false },
+      "#settings-push-enable": { hidden: true, style: {}, disabled: false, textContent: "" }
     };
     function BrowserNotification() {}
     BrowserNotification.permission = "granted";
@@ -132,6 +136,8 @@ for (const variant of variants) {
     await context.__run();
     assert.equal(elements["#kuro-push-controls"].hidden, true);
     assert.equal(elements["#settings-push-controls"].hidden, true);
+    assert.equal(elements["#kuro-push-controls"].style.display, "none");
+    assert.equal(elements["#settings-push-controls"].style.display, "none");
   });
 
   test(variant.name + " push permission is not requested again after it is granted", () => {

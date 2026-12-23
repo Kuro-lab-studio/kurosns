@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 
 const root = __dirname;
 const variants = [
@@ -19,10 +20,116 @@ for (const variant of variants) {
     assert.match(html, /id="settings-push-controls"/);
     assert.match(html, /id="settings-push-enable"[^>]*>通知を許可<\/button>/);
     assert.doesNotMatch(html, /id="settings-push-status"/);
-    assert.match(core, /controls\.hidden=isPushEnabled/);
-    assert.match(core, /if\(settingsControls\)settingsControls\.hidden=isPushEnabled/);
-    assert.match(core, /enable\.textContent='通知を許可'/);
+    assert.match(core, /controls\.hidden=true/);
+    assert.match(core, /settingsControls\.hidden=true/);
+    assert.match(core, /通知登録を復旧/);
+    assert.match(core, /通知を再登録/);
+    assert.match(core, /preserving existing subscription/);
+    assert.doesNotMatch(core, /catch\(_\)\{keyMatches=false\}/);
     assert.doesNotMatch(core, /kuro-push-disable|settings-push-status|kuro-push-status/);
+  });
+
+
+  test(variant.name + " keeps an existing subscription enabled when the VAPID key endpoint temporarily fails", async () => {
+    const core = fs.readFileSync(path.join(root, variant.core), "utf8");
+    const start = core.indexOf("async function refreshKuroPushStatus(){");
+    const marker = "\\n}\\n/* KURO SNS lazy feature: notifications.enableKuroPush */";
+    const end = core.indexOf(marker, start);
+    assert.ok(start >= 0 && end > start, "push status function must exist");
+    const functionSource = core.slice(start, end + 2);
+    const elements = {
+      "#kuro-push-controls": { hidden: false },
+      "#kuro-push-enable": { hidden: false, disabled: false, textContent: "" },
+      "#settings-push-controls": { hidden: false },
+      "#settings-push-enable": { hidden: false, disabled: false, textContent: "" }
+    };
+    function BrowserNotification() {}
+    BrowserNotification.permission = "granted";
+    const context = {
+      $: selector => elements[selector],
+      window: { Notification: BrowserNotification, PushManager: {} },
+      navigator: {
+        serviceWorker: {
+          getRegistration: async () => ({
+            pushManager: { getSubscription: async () => ({ endpoint: "https://push.example/sub", options: {} }) }
+          })
+        }
+      },
+      REMOTE: true,
+      supabaseAuth: {},
+      kuroPushPublicKey: async () => { throw new Error("temporary public-key outage"); },
+      kuroPushSubscriptionUsesPublicKey: () => true,
+      console: { warn() {} }
+    };
+    vm.runInNewContext(functionSource + "\\nglobalThis.__run = refreshKuroPushStatus;", context);
+    await context.__run();
+    assert.equal(elements["#kuro-push-controls"].hidden, true);
+    assert.equal(elements["#settings-push-controls"].hidden, true);
+  });
+
+  test(variant.name + " offers subscription recovery instead of requesting browser permission again", async () => {
+    const core = fs.readFileSync(path.join(root, variant.core), "utf8");
+    const start = core.indexOf("async function refreshKuroPushStatus(){");
+    const end = core.indexOf("\\n}\\n/* KURO SNS lazy feature: notifications.enableKuroPush */", start);
+    assert.ok(start >= 0 && end > start, "push status function must exist");
+    const functionSource = core.slice(start, end + 2);
+    const elements = {
+      "#kuro-push-controls": { hidden: true },
+      "#kuro-push-enable": { hidden: true, disabled: false, textContent: "" },
+      "#settings-push-controls": { hidden: true },
+      "#settings-push-enable": { hidden: true, disabled: false, textContent: "" }
+    };
+    function BrowserNotification() {}
+    BrowserNotification.permission = "granted";
+    const context = {
+      $: selector => elements[selector],
+      window: { Notification: BrowserNotification, PushManager: {} },
+      navigator: { serviceWorker: { getRegistration: async () => null } },
+      REMOTE: true,
+      supabaseAuth: {},
+      console: { warn() {} }
+    };
+    vm.runInNewContext(functionSource + "\\nglobalThis.__run = refreshKuroPushStatus;", context);
+    await context.__run();
+    assert.equal(elements["#kuro-push-controls"].hidden, false);
+    assert.equal(elements["#kuro-push-enable"].textContent, "通知登録を復旧");
+    assert.equal(elements["#kuro-push-enable"].disabled, false);
+  });
+
+  test(variant.name + " labels a VAPID key mismatch as re-registration rather than opt-out", async () => {
+    const core = fs.readFileSync(path.join(root, variant.core), "utf8");
+    const start = core.indexOf("async function refreshKuroPushStatus(){");
+    const end = core.indexOf("\\n}\\n/* KURO SNS lazy feature: notifications.enableKuroPush */", start);
+    assert.ok(start >= 0 && end > start, "push status function must exist");
+    const functionSource = core.slice(start, end + 2);
+    const elements = {
+      "#kuro-push-controls": { hidden: true },
+      "#kuro-push-enable": { hidden: true, disabled: false, textContent: "" },
+      "#settings-push-controls": { hidden: true },
+      "#settings-push-enable": { hidden: true, disabled: false, textContent: "" }
+    };
+    function BrowserNotification() {}
+    BrowserNotification.permission = "granted";
+    const context = {
+      $: selector => elements[selector],
+      window: { Notification: BrowserNotification, PushManager: {} },
+      navigator: {
+        serviceWorker: {
+          getRegistration: async () => ({
+            pushManager: { getSubscription: async () => ({ endpoint: "https://push.example/sub", options: {} }) }
+          })
+        }
+      },
+      REMOTE: true,
+      supabaseAuth: {},
+      kuroPushPublicKey: async () => "current-vapid-key",
+      kuroPushSubscriptionUsesPublicKey: () => false,
+      console: { warn() {} }
+    };
+    vm.runInNewContext(functionSource + "\\nglobalThis.__run = refreshKuroPushStatus;", context);
+    await context.__run();
+    assert.equal(elements["#kuro-push-enable"].textContent, "通知を再登録");
+    assert.equal(elements["#kuro-push-enable"].disabled, false);
   });
 
   test(variant.name + " push permission is not requested again after it is granted", () => {

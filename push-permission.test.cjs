@@ -21,7 +21,9 @@ for (const variant of variants) {
     assert.match(html, /id="settings-push-enable"[^>]*>通知を許可<\/button>/);
     assert.doesNotMatch(html, /id="settings-push-status"/);
     assert.match(core, /controls\.hidden=true/);
+    assert.match(core, /controls\.style\.display='none'/);
     assert.match(core, /settingsControls\.hidden=true/);
+    assert.match(core, /settingsControls\.style\.display='none'/);
     assert.match(core, /if\(permission==='granted'\)\{\s*hideActions\(\);\s*return;/);
     assert.doesNotMatch(core, /通知登録を復旧|通知を再登録/);
     assert.doesNotMatch(core, /catch\(_\)\{keyMatches=false\}/);
@@ -37,10 +39,10 @@ for (const variant of variants) {
     assert.ok(start >= 0 && end > start, "push status function must exist");
     const functionSource = core.slice(start, end + 2);
     const elements = {
-      "#kuro-push-controls": { hidden: false },
-      "#kuro-push-enable": { hidden: false, disabled: false, textContent: "" },
-      "#settings-push-controls": { hidden: false },
-      "#settings-push-enable": { hidden: false, disabled: false, textContent: "" }
+      "#kuro-push-controls": { hidden: false, style: {}, disabled: false },
+      "#kuro-push-enable": { hidden: false, style: {}, disabled: false, textContent: "" },
+      "#settings-push-controls": { hidden: false, style: {}, disabled: false },
+      "#settings-push-enable": { hidden: false, style: {}, disabled: false, textContent: "" }
     };
     function BrowserNotification() {}
     BrowserNotification.permission = "granted";
@@ -64,6 +66,8 @@ for (const variant of variants) {
     await context.__run();
     assert.equal(elements["#kuro-push-controls"].hidden, true);
     assert.equal(elements["#settings-push-controls"].hidden, true);
+    assert.equal(elements["#kuro-push-controls"].style.display, "none");
+    assert.equal(elements["#settings-push-controls"].style.display, "none");
   });
 
   test(variant.name + " hides the enable button whenever browser notification permission is granted", async () => {
@@ -73,10 +77,10 @@ for (const variant of variants) {
     assert.ok(start >= 0 && end > start, "push status function must exist");
     const functionSource = core.slice(start, end + 2);
     const elements = {
-      "#kuro-push-controls": { hidden: true },
-      "#kuro-push-enable": { hidden: true, disabled: false, textContent: "" },
-      "#settings-push-controls": { hidden: true },
-      "#settings-push-enable": { hidden: true, disabled: false, textContent: "" }
+      "#kuro-push-controls": { hidden: true, style: {}, disabled: false },
+      "#kuro-push-enable": { hidden: true, style: {}, disabled: false, textContent: "" },
+      "#settings-push-controls": { hidden: true, style: {}, disabled: false },
+      "#settings-push-enable": { hidden: true, style: {}, disabled: false, textContent: "" }
     };
     function BrowserNotification() {}
     BrowserNotification.permission = "granted";

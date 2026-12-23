@@ -3089,7 +3089,6 @@ async function openForwardDialog(message,source){
       selectedBar.style.marginTop='4px';
       const selectionFooter=h('div','forward-selection-footer');
       const confirmScreen=h('div','forward-confirm-screen');
-      const confirmIntro=h('p','forward-note','選択した相手に同じメッセージを転送します。');
       const confirmList=h('div','forward-confirm-list');
       const preview=h('div','community-settings-note');
       preview.textContent=String(message.text||message.event&&message.event.title||message.poll&&message.poll.question||(message.sticker?'スタンプ':'メディア')).slice(0,240);
@@ -3099,7 +3098,7 @@ async function openForwardDialog(message,source){
       const resultActions=h('div','forward-result-actions');
       confirmScreen.hidden=true;resultScreen.hidden=true;
       selectionScreen.append(searchInput,filterBar,listTitle,list,moreButton,selectedBar,selectionFooter);
-      confirmScreen.append(confirmIntro,confirmList,fld('転送内容',preview));
+      confirmScreen.append(confirmList,fld('転送内容',preview));
       resultScreen.append(resultSummary,resultList,resultActions);
       panel.style.display='flex';panel.style.flexDirection='column';panel.style.gap='7px';
       list.style.maxHeight=mobile?'42dvh':'44vh';list.style.overflowY='auto';list.style.gap='0';
@@ -3808,12 +3807,12 @@ $('#chatgroupinfo').onclick=async()=>{
           }));
           right.appendChild(removePin);item.append(identity,right);pinsSection.appendChild(item);
         });
-      }else pinsSection.appendChild(h('div','hint','固定されているメッセージはありません。メッセージを選んで「ピン留め」できます。'));
+      }else pinsSection.appendChild(h('div','hint','固定メッセージはありません。'));
       const notificationSection=h('section','group-settings-section');
       notificationSection.append(sec('通知設定'));
       const notificationRow=h('div','group-settings-notification');
       const notificationText=h('div','group-settings-notification-text');
-      notificationText.append(h('b',null,'このグループの通知'),h('small',null,'ミュートすると、このトークの通知表示を停止します。'));
+      notificationText.append(h('b',null,'このグループの通知'));
       const mute=bx(current.muted?'ミュート解除':'ミュート','ghost',async()=>{
         const next=!current.muted;
         mute.disabled=true;

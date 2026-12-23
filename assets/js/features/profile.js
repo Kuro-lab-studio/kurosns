@@ -231,7 +231,7 @@ export function mountProfileExternalAccountManager(container,userId,requestId){
   const renderRows=()=>{
     rowList.replaceChildren();
     if(!rows.length){
-      rowList.appendChild(h('p','profile-external-manager-status','まだ連携アカウントはありません。上から追加できます。'));return;
+      rowList.appendChild(h('p','profile-external-manager-status','連携アカウントはありません。'));return;
     }
     rows.forEach(row=>{
       const item=h('article','profile-external-row'),main=h('div','profile-external-row-main');

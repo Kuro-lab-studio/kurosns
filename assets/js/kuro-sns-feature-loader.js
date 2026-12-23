@@ -2,14 +2,14 @@
 (function () {
   "use strict";
   const importers = {
-    "home": () => import("./features/home.js?v=20261223-discovernullguard2"),
-    "search": () => import("./features/search.js?v=20261222-botprofiles1"),
+    "home": () => import("./features/home.js?v=20261223-copycleanup1"),
+    "search": () => import("./features/search.js?v=20261223-copycleanup1"),
     "posts": () => import("./features/posts.js?v=20261221-guestmode1"),
-    "community": () => import("./features/community.js?v=20261222-menufix3"),
+    "community": () => import("./features/community.js?v=20261223-copycleanup1"),
     "settings": () => import("./features/settings.js?v=20261219-reports1"),
     "chat": () => import("./features/chat.js?v=20261222-menufix3"),
     "notifications": () => import("./features/notifications.js?v=20261222-pushpermission1"),
-    "profile": () => import("./features/profile.js?v=20261222-botprofiles1"),
+    "profile": () => import("./features/profile.js?v=20261223-copycleanup1"),
     "calls": () => import("./features/calls.js?v=20261219-callflow1")
   };
   const routes = {

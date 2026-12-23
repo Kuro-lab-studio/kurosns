@@ -48,8 +48,8 @@ export function sortFeedItems(items,tab){
 export function feedEmptyMessage(tab){
   if(tab==='following')return 'フォロー中のユーザーの投稿はまだありません。';
   if(tab==='popular')return '人気の投稿はまだありません。';
-  if(tab==='saved')return '保存した投稿はまだありません。投稿の保存ボタンから追加できます。';
-  return '投稿がありません。最初の一言を投稿してみましょう。';
+  if(tab==='saved')return '保存した投稿はありません。';
+  return '投稿はありません。';
 }
 
 export function feedCacheKey(tab=feed.tab,query=feed.q,tag=feed.tag,collectionId=tab==='saved'?savedCollectionFilter:''){
@@ -162,7 +162,7 @@ export async function loadFeed(reset=true,options={}){
   const anchorTop=anchorNode?anchorNode.getBoundingClientRect().top-scrollRect.top:0;
   const requestId=++feedRequestId,query=feed.q,tag=feed.tag,tab=feed.tab,collectionId=tab==='saved'?savedCollectionFilter:'',cursor=feed.cursor,box=$('#posts'),more=$('#more');
   const modeLabels={'':'最新','latest':'最新','following':'フォロー中','popular':'人気','saved':'保存'};
-  const modeLabel=$('#feed-mode-label');if(modeLabel)modeLabel.textContent=(modeLabels[tab]||'おすすめ')+'の投稿を表示中';
+
   const cacheKey=feedCacheKey(tab,query,tag,collectionId);
   if(reset&&options.forceFetch!==true&&feedViewCache.has(cacheKey)){
     renderCachedFeed(feedViewCache.get(cacheKey),tab);

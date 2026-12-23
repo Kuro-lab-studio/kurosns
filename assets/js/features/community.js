@@ -873,7 +873,7 @@ export function openCommSettings(){
     function renderOverview(){
       if(!adm){main.appendChild(card('基本情報','コミュニティの基本情報と参加設定を変更できるのはオーナーまたは管理者です。'));return}
       const settings=readCommunitySettings(c);
-      const box=card('基本情報','コミュニティ名・説明・アイコン画像を管理します。アイコンと基本情報は参加者全員に共有されます。');
+      const box=card('基本情報');
       const name=inp(c.name,30,'コミュニティ名'),description=h('textarea');description.maxLength=200;description.value=c.desc||'';
       box.append(field('コミュニティ名',name),field('説明（200文字以内）',description));
 
@@ -976,11 +976,11 @@ export function openCommSettings(){
         }catch(error){toast(error.message||'チャンネルを追加できませんでした')}
       });
       box.appendChild(row(add));main.appendChild(box);
-      const categoryInfo=card('カテゴリ一覧','カテゴリの名称はチャンネル編集欄から選択できます。');
+      const categoryInfo=card('カテゴリ一覧');
       categoryInfo.append(h('div','community-settings-note',categories.join(' ・ ')));main.appendChild(categoryInfo);
     }
     async function renderRoles(){
-      const box=card('ロール管理','ロールを作成し、色と権限を設定できます。保存した設定はコミュニティ全体で共有されます。');
+      const box=card('ロール管理','設定はコミュニティ全体に適用されます。');
       if(!canManageRoles){box.append(h('div','community-settings-note','ロールの作成・編集・削除はオーナーまたは管理者のみ可能です。'));main.appendChild(box);return}
       const palette=['#64748b','#ef4444','#f97316','#eab308','#22c55e','#14b8a6','#3b82f6','#8b5cf6','#ec4899','#a855f7'];
       const roles=await API.communityRoles(c.id),list=h('div','community-settings-list'),editor=h('section','community-settings-role-editor'),createPanel=h('section','community-settings-role-editor');
@@ -1049,11 +1049,10 @@ export function openCommSettings(){
       createPanel.append(h('h3',null,'ロールを作成'),field('ロール名',createName),field('ロールカラー',makePalette(createColor,next=>{createColor=next})),row(create,settingButton('キャンセル','ghost',()=>{createPanel.hidden=true})));
       const add=settingButton('＋ ロールを作成','',()=>{closeEditor();createPanel.hidden=!createPanel.hidden});
       box.append(list,row(add),editor,createPanel);
-      box.append(h('div','community-settings-note','標準ロールの権限とカスタムロールはサーバーへ保存されます。メンバーには1つのロールを割り当てられます。'));
       main.appendChild(box);
     }
         async function renderMembers(){
-      const box=card('メンバー管理','参加中のメンバーを検索し、ロールを割り当てられます。');
+      const box=card('メンバー管理');
       if(!canManageRoles&&!hasCommunityPermission(c,'manageMembers')){box.append(h('div','community-settings-note','メンバー管理権限がありません。'));main.appendChild(box);return}
       let members=C.mem.slice();
       if(!members.length){try{members=await API.members(c.id);C.mem=Array.isArray(members)?members:[]}catch(error){box.append(h('div','community-settings-note','メンバー一覧を読み込めませんでした。'));main.appendChild(box);return}}
@@ -1108,7 +1107,7 @@ export function openCommSettings(){
       box.appendChild(row(refresh));main.appendChild(box);
     }
         function renderInvites(){
-      const box=card('招待コード','招待コードを共有すると、このコミュニティに参加できます。');
+      const box=card('招待コード');
       if(c.invite){
         const code=inp(c.invite,60,'招待コード');code.readOnly=true;code.classList.add('community-settings-code');
         box.append(field('現在の招待コード',code));
@@ -1125,11 +1124,10 @@ export function openCommSettings(){
           })));
         }
         box.appendChild(row(...actions));
-        box.append(h('div','community-settings-note','招待コードによる参加方法はそのまま利用できます。'));
       }else box.append(h('div','community-settings-note','現在、招待コードはありません。'));
       main.appendChild(box);
       if(!hasCommunityPermission(c,'manageInvites'))return;
-      const dmBox=card('メンバーをDMで招待','グループチャットと同じ招待カードをDMで送信します。相手が承認するまではメンバーに追加されません。');
+      const dmBox=card('メンバーをDMで招待','相手が承認するまで、メンバーには追加されません。');
       const editor=h('div','community-settings-list');
       const invite=settingButton('メンバーを招待','',async()=>{
         invite.disabled=true;
@@ -1172,7 +1170,7 @@ export function openCommSettings(){
     async function renderModeration(){
       const canModerate=hasCommunityPermission(c,'moderateMessages'),canManageMembers=hasCommunityPermission(c,'manageMembers');
       if(canModerate){
-        const settings=readCommunitySettings(c),box=card('投稿の安全設定','ここで保存したルールはサーバー側で検証され、すべてのメンバー・端末に適用されます。');
+        const settings=readCommunitySettings(c),box=card('投稿の安全設定','設定は全メンバーに適用されます。');
         const words=h('textarea');words.value=settings.bannedWords.join('\n');words.placeholder='禁止ワードを1行ずつ入力';
         const slow=h('select');[[0,'なし'],[5,'5秒'],[10,'10秒'],[30,'30秒'],[60,'1分']].forEach(([value,label])=>{const option=h('option',null,label);option.value=String(value);slow.appendChild(option)});slow.value=String(settings.slowModeSeconds||0);
         const mention=inp(String(settings.mentionLimit==null?5:settings.mentionLimit),2,'5');mention.type='number';mention.min='0';mention.max='20';
@@ -1222,7 +1220,7 @@ export function openCommSettings(){
     }
     async function renderNotifications(){
       const settings=readCommunitySettings(c),saved=await loadCommunityNotificationSettings(c,{force:true});
-      const box=card('コミュニティ通知','このコミュニティの通知方法をアカウント単位で管理します。');
+      const box=card('コミュニティ通知','アカウント共通の設定です。');
       if(!saved&&REMOTE){
         box.append(h('div','community-settings-note','通知設定をサーバーから読み込めませんでした。通信状態を確認して再度開いてください。'));
         main.appendChild(box);return;
@@ -1258,7 +1256,7 @@ export function openCommSettings(){
         toast('通知設定をアカウントに保存しました。他の端末にも反映されます。');
       }));
       box.append(h('h3',null,'チャンネル別の通知'),overrides,desktopLine,permissionText,row(request,save));
-      box.append(h('div','community-settings-note','返信・メンションの設定はサーバー側の通知とWeb Pushにも適用されます。ブラウザ通知の許可状態は端末ごとに必要です。'));
+      box.append(h('div','community-settings-note','ブラウザ通知の許可は端末ごとに必要です。'));
       main.appendChild(box);
     }
     function renderDanger(){

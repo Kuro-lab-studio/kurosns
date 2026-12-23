@@ -112,12 +112,11 @@ async function runKuroSearch(){
   if(!input||!results)return;
   const query=String(input.value||'').trim(),requestId=++kuroSearchRequestId;kuroSearchQuery=query;
   if(!query){
-    kuroSearchItems=[];results.replaceChildren(kuroSearchNode('div','kuro-search-empty','キーワードを入力して検索してください。投稿・ユーザー・コミュニティ・メッセージなどをまとめて探せます。'));
+    kuroSearchItems=[];results.replaceChildren(kuroSearchNode('div','kuro-search-empty',''));
     if(summary)summary.textContent='';
     return;
   }
   results.replaceChildren(kuroSearchNode('div','kuro-search-empty','検索しています…'));
-  if(summary)summary.textContent='「'+query+'」を'+(KURO_SEARCH_TYPES.find(type=>type.id===kuroSearchType)?.label||'検索')+'から検索';
   try{
     const response=await API.search(query,kuroSearchType);
     if(requestId!==kuroSearchRequestId||!$('#view-search').classList.contains('active'))return;

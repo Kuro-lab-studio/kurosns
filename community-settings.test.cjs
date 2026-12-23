@@ -36,7 +36,7 @@ test("community moderation settings are stored on the server and hydrated for ev
   assert.match(html, /const serverModeration=community&&community\.moderationSettings/);
   assert.match(html, /await API\.updateCommunity\(c\.id,\{moderationSettings\}\)/);
   assert.match(html, /c\.moderationSettings=result\.moderationSettings\|\|moderationSettings/);
-  assert.match(html, /ここで保存したルールはサーバー側で検証/);
+  assert.match(html, /設定は全メンバーに適用されます/);
   assert.match(html, /async function cSend\(payload\)/);
   assert.doesNotMatch(html, /settings\.lastSentAt=now/);
 });

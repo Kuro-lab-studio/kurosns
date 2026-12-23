@@ -114,8 +114,8 @@ function versionsFromFeatureDependencies(root,features){
 
 test("desktop and mobile Service Worker precache URLs match their lazy module versions and local imports",()=>{
  const targets=[
-  {loader:"assets/js/kuro-sns-feature-loader.js",root:"assets/js",worker:"sw.js",generation:"20261223-discovernullguard2"},
-  {loader:"mobile/assets/js/kuro-sns-feature-loader.js",root:"mobile/assets/js",worker:"mobile/mobile-sw.js",generation:"20261223-readrefresh1"}
+  {loader:"assets/js/kuro-sns-feature-loader.js",root:"assets/js",worker:"sw.js",generation:"20261223-copycleanup1"},
+  {loader:"mobile/assets/js/kuro-sns-feature-loader.js",root:"mobile/assets/js",worker:"mobile/mobile-sw.js",generation:"20261223-copycleanup1"}
  ];
  for(const target of targets){
   const loader=fs.readFileSync(new URL("./"+target.loader,import.meta.url),"utf8");
@@ -132,5 +132,40 @@ test("desktop and mobile Service Worker precache URLs match their lazy module ve
    assert.equal(actual.get(feature),version,target.worker+" must use the same version for "+feature);
   }
   assert.ok(worker.includes(target.generation),target.worker+" must rotate its cache generation");
+ }
+});
+
+
+test("desktop and mobile screens omit redundant helper copy while retaining important guidance",()=>{
+ const htmlFiles=["index.html","mobile/index.html"];
+ for(const file of htmlFiles){
+  const html=fs.readFileSync(new URL("./"+file,import.meta.url),"utf8");
+  for(const phrase of [
+   "最新の投稿を表示中",
+   "投稿・ユーザー・コミュニティを検索</p>",
+   "アカウントやKuroの利用方法を管理できます。",
+   "あなたらしさが伝わるプロフィールに整えましょう。",
+   "投稿やプロフィールに表示される写真です。",
+   "他のユーザーに表示される基本情報です。",
+   "ゲーム・SNS・配信などのアカウントを追加・管理できます。",
+   "このブラウザでの利用を終了",
+   "ショートカット"
+  ]) assert.ok(!html.includes(phrase),file+" still contains redundant copy: "+phrase);
+  assert.match(html,/現在、ユーザーネームの変更には対応していません。/);
+ }
+ for(const root of ["assets/js","mobile/assets/js"]){
+  const home=fs.readFileSync(new URL("./"+root+"/features/home.js",import.meta.url),"utf8");
+  const search=fs.readFileSync(new URL("./"+root+"/features/search.js",import.meta.url),"utf8");
+  const profile=fs.readFileSync(new URL("./"+root+"/features/profile.js",import.meta.url),"utf8");
+  const community=fs.readFileSync(new URL("./"+root+"/features/community.js",import.meta.url),"utf8");
+  const core=fs.readFileSync(new URL("./"+root+"/core.js",import.meta.url),"utf8");
+  assert.doesNotMatch(home,/保存した投稿はまだありません。投稿の保存ボタンから追加できます。|投稿がありません。最初の一言を投稿してみましょう。/);
+  assert.ok(!search.includes("キーワードを入力して検索してください。投稿・ユーザー・コミュニティ・メッセージなどをまとめて探せます。"));
+  assert.ok(!search.includes("summary.textContent='「'+query+'」を"));
+  assert.doesNotMatch(profile,/まだ連携アカウントはありません。上から追加できます。/);
+  assert.doesNotMatch(community,/カテゴリの名称はチャンネル編集欄から選択できます。|標準ロールの権限とカスタムロールはサーバーへ保存されます。|参加中のメンバーを検索し、ロールを割り当てられます。|招待コードによる参加方法はそのまま利用できます。/);
+  assert.doesNotMatch(core,/選択した相手に同じメッセージを転送します。|ミュートすると、このトークの通知表示を停止します。/);
+  assert.match(community,/相手が承認するまで、メンバーには追加されません。/);
+  assert.match(core,/参加メンバーは誰でも他のメンバーを追加・削除できます。/);
  }
 });

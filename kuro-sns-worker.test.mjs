@@ -140,7 +140,12 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    assert.match(html,/core\.js\?v=20261222-pushstatefix1/,htmlPath+" must request the notification-recovery core bundle");
+    const coreAsset=html.match(/<script\\b[^>]*\\bsrc=["']([^"']*core\\.js\\?v=[^"']+)["']/i);
+    assert.ok(coreAsset,htmlPath+" must request the core bundle");
+    const serviceWorkerPath=path.startsWith("mobile/")?"mobile/mobile-sw.js":"sw.js";
+    const serviceWorker=fs.readFileSync(new URL("./"+serviceWorkerPath,import.meta.url),"utf8");
+    const coreUrl=new URL(coreAsset[1],path.startsWith("mobile/")?"https://kurosns.example/mobile/":"https://kurosns.example/");
+    assert.ok(serviceWorker.includes(coreUrl.pathname+coreUrl.search),serviceWorkerPath+" must precache the current core bundle");
   }
   for(const path of ["sw.js","mobile/mobile-sw.js"]){
     const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
@@ -3715,11 +3720,14 @@ test("realtime reconnect catch-up is limited to three pages and resumes the pers
 
 test("PWA service workers cache only the app shell and explicitly allowlisted static assets",async()=>{
  const fixtures=[
-  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/",staticPath:"/assets/js/core.js?v=20261222-pushstatefix1"},
-  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/",staticPath:"/mobile/assets/js/core.js?v=20261222-pushstatefix1"}
+  {script:"./sw.js",prefix:"kuro-sns-shell-",appPath:"/"},
+  {script:"./mobile/mobile-sw.js",prefix:"kuro-sns-mobile-shell-",appPath:"/mobile/"}
  ];
  for(const fixture of fixtures){
   const source=fs.readFileSync(new URL(fixture.script,import.meta.url),"utf8");
+  const coreAsset=source.match(/["']([^"']*\\/assets\\/js\\/core\\.js\\?v=[^"']+)["']/);
+  assert.ok(coreAsset,fixture.script+" must precache the current startup JavaScript");
+  fixture.staticPath=coreAsset[1];
   const listeners=new Map(),stores=new Map([ [fixture.prefix+"old",new Map()],["unrelated-cache",new Map()] ]);
   const origin="https://kurosns.example";
   const absolute=value=>new URL(typeof value==="string"?value:value.url,origin).href;

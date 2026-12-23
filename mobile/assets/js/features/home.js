@@ -767,7 +767,9 @@ export function renderDiscover(data){
   }else{
     users=users.filter(user=>!user.isFollowing&&((user.commonFollowing||[]).length||(user.commonFollowers||[]).length)).sort((a,b)=>((b.commonFollowing||[]).length+(b.commonFollowers||[]).length)-((a.commonFollowing||[]).length+(a.commonFollowers||[]).length));
   }
-  const box=$('#discover-users');box.innerHTML='';
+  const box=$('#discover-users');
+  if(!box)return false;
+  box.replaceChildren();
   if(!users.length){
     const messages={
       recommended:'おすすめユーザーはいません。',
@@ -778,6 +780,7 @@ export function renderDiscover(data){
     return;
   }
   users.forEach(user=>box.appendChild(discoverCard(user)));
+  return true;
 }
 
 export async function loadDiscover(options={}){
@@ -793,6 +796,7 @@ export async function loadDiscover(options={}){
   }catch(error){
     if(requestId!==discoverRenderRequestId)return;
     console.error('ユーザーのおすすめ取得に失敗しました',error);
-    $('#discover-users').replaceChildren(h('div','discover-no-results','おすすめユーザーを取得できませんでした。時間をおいて再度お試しください。'));
+    const errorBox=$('#discover-users');
+    if(errorBox)errorBox.replaceChildren(h('div','discover-no-results','おすすめユーザーを取得できませんでした。時間をおいて再度お試しください。'));
   }
 }

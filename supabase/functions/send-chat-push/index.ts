@@ -126,20 +126,6 @@ async function resolvePushEvent(
 ): Promise<{ recipientIds: string[]; payload: JsonRecord; suppressWhenActive?: boolean }> {
   const type = String(event.type || "");
 
-  if (type === "test") {
-    return {
-      recipientIds: [userId],
-      payload: {
-        title: "KURO SNS",
-        body: "KUROのプッシュ通知テストです",
-        tag: "kuro-push-test-" + Date.now(),
-        url: "/",
-        suppressWhenActive: false
-      },
-      suppressWhenActive: false
-    };
-  }
-
   if (type === "like") {
     const postId = String(event.postId || "");
     const targetUserId = String(event.targetUserId || "");

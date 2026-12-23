@@ -846,7 +846,6 @@ export function discoverCard(user){
 }
 
 export function renderDiscover(data){
-  const selected=new Set(data.selectedInterests||[]);
   $$('#discover-tabs button').forEach(button=>button.classList.toggle('on',button.dataset.discoverMode===discoverMode));
   let users=(data.users||[]).slice();
   if(discoverMode==='recommended'){

@@ -1,5 +1,5 @@
 const KURO_STATIC_CACHE_PREFIX = "kuro-sns-mobile-shell-";
-const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261223-pushrestore2";
+const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261223-pushbuttonfix1";
 const KURO_APP_DOCUMENT_URL = "/mobile/";
 const KURO_SUPABASE_SDK_URL = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0";
 const KURO_APP_SHELL_ASSETS = [
@@ -8,7 +8,7 @@ const KURO_APP_SHELL_ASSETS = [
   "/auth/kuro-auth.css?v=20261207shared",
   "/kuro-sns-config.js?v=20261214-kuro2-same-origin3-mobile",
   "/mobile/assets/js/kuro-sns-feature-loader.js?v=20261223-copycleanup1",
-  "/mobile/assets/js/core.js?v=20261223-pushrestore2",
+  "/mobile/assets/js/core.js?v=20261223-pushbuttonfix1",
   "/mobile/assets/js/features/home.js?v=20261223-copycleanup1",
   "/mobile/assets/js/features/search.js?v=20261223-copycleanup1",
   "/mobile/assets/js/features/posts.js?v=20261221-guestmode1",

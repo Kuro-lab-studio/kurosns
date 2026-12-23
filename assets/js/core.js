@@ -3980,31 +3980,33 @@ function kuroPushSubscriptionUsesPublicKey(subscription,publicKey){
   }catch(_){return false}
 }
 async function refreshKuroPushStatus(){
-  const status=$('#kuro-push-status'),enable=$('#kuro-push-enable'),disable=$('#kuro-push-disable'),settingsEnable=$('#settings-push-enable'),settingsStatus=$('#settings-push-status');
-  if(!status||!enable||!disable)return;
+  const controls=$('#kuro-push-controls');
+  const enable=$('#kuro-push-enable');
+  const settingsControls=$('#settings-push-controls');
+  const settingsEnable=$('#settings-push-enable');
+  if(!controls||!enable)return;
   const notificationSupported='Notification'in window;
-  const permission=notificationSupported?Notification.permission:'default';
   const supported=!!(REMOTE&&supabaseAuth&&'serviceWorker'in navigator&&'PushManager'in window&&notificationSupported);
-  enable.disabled=!supported;
-  if(settingsEnable)settingsEnable.disabled=!supported;
-  enable.style.setProperty('display','','important');
-  if(settingsEnable)settingsEnable.style.setProperty('display','','important');
+  const showPermissionButton=()=>{
+    controls.hidden=false;
+    enable.hidden=false;
+    enable.disabled=!supported;
+    enable.textContent='通知を許可';
+    if(settingsControls)settingsControls.hidden=false;
+    if(settingsEnable){
+      settingsEnable.hidden=false;
+      settingsEnable.disabled=!supported;
+      settingsEnable.textContent='通知を許可';
+    }
+  };
   if(!supported){
-    status.textContent='非対応';
-    if(settingsStatus)settingsStatus.textContent='非対応';
-    disable.disabled=true;return;
-  }
-  if(permission==='denied'){
-    status.textContent='ブロック中';
-    if(settingsStatus)settingsStatus.textContent='ブロック中';
-    if(settingsEnable){settingsEnable.disabled=true;settingsEnable.textContent='ブラウザ設定で通知を許可してください'}
-    disable.disabled=true;return;
+    showPermissionButton();
+    return;
   }
   try{
     // /mobile/ may have its own offline worker; inspect only the root Push worker.
     const registration=await navigator.serviceWorker.getRegistration('/');
     // PushManager belongs to the registration, not only to its active worker.
-    // During a worker update, active can briefly be null even though the saved subscription still exists.
     const subscription=registration&&registration.pushManager
       ?await registration.pushManager.getSubscription()
       :null;
@@ -4013,34 +4015,18 @@ async function refreshKuroPushStatus(){
       try{keyMatches=kuroPushSubscriptionUsesPublicKey(subscription,await kuroPushPublicKey())}
       catch(_){keyMatches=false}
     }
-    const needsReregistration=!!subscription&&!keyMatches;
     const isPushEnabled=!!subscription&&keyMatches;
-    status.textContent=needsReregistration?'再登録が必要':(subscription?'有効':(permission==='granted'?'未登録':'無効'));
-    enable.style.setProperty('display',isPushEnabled?'none':'','important');
-    enable.textContent=needsReregistration?'通知を再登録':(permission==='granted'?'通知登録を復旧':'プッシュ通知を有効にする');
-    disable.style.setProperty('display',subscription?'':'none','important');
-    if(settingsStatus)settingsStatus.textContent=needsReregistration?'再登録が必要':(subscription?'有効':(permission==='granted'?'未登録':'無効'));
-    if(settingsEnable){
-      settingsEnable.style.setProperty('display',isPushEnabled?'none':'','important');
-      settingsEnable.disabled=false;
-      settingsEnable.textContent=needsReregistration?'通知を再登録':(permission==='granted'?'通知登録を復旧':'プッシュ通知をオンにする');
-    }
-    disable.disabled=!subscription;
+    controls.hidden=isPushEnabled;
+    if(settingsControls)settingsControls.hidden=isPushEnabled;
+    if(!isPushEnabled)showPermissionButton();
   }catch(error){
-    const granted=notificationSupported&&Notification.permission==='granted';
-    enable.style.setProperty('display','','important');
-    if(settingsEnable)settingsEnable.style.setProperty('display','','important');
-    status.textContent='確認できません';
-    if(settingsStatus)settingsStatus.textContent=granted?'未登録':'確認できません';
-    disable.disabled=true;
+    showPermissionButton();
     console.warn('KURO push status check failed:',error);
   }
 }
 /* KURO SNS lazy feature: notifications.enableKuroPush */
-/* KURO SNS lazy feature: notifications.disableKuroPush */
 $('#kuro-push-enable')?.addEventListener('click',enableKuroPush);
 $('#settings-push-enable')?.addEventListener('click',enableKuroPush);
-$('#kuro-push-disable')?.addEventListener('click',disableKuroPush);
 
 let notificationFilter='all';
 const NOTIFICATION_FILTERS=[

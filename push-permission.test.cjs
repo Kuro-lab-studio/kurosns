@@ -5,11 +5,26 @@ const path = require("node:path");
 
 const root = __dirname;
 const variants = [
-  { name: "desktop", feature: "assets/js/features/notifications.js", core: "assets/js/core.js" },
-  { name: "mobile", feature: "mobile/assets/js/features/notifications.js", core: "mobile/assets/js/core.js" }
+  { name: "desktop", html: "index.html", feature: "assets/js/features/notifications.js", core: "assets/js/core.js" },
+  { name: "mobile", html: "mobile/index.html", feature: "mobile/assets/js/features/notifications.js", core: "mobile/assets/js/core.js" }
 ];
 
 for (const variant of variants) {
+  test(variant.name + " only shows the permission button while push notifications are off", () => {
+    const html = fs.readFileSync(path.join(root, variant.html), "utf8");
+    const core = fs.readFileSync(path.join(root, variant.core), "utf8");
+    assert.match(html, /id="kuro-push-controls"/);
+    assert.match(html, /id="kuro-push-enable"[^>]*>通知を許可<\/button>/);
+    assert.doesNotMatch(html, /id="kuro-push-status"|id="kuro-push-disable"|id="kuro-push-test"/);
+    assert.match(html, /id="settings-push-controls"/);
+    assert.match(html, /id="settings-push-enable"[^>]*>通知を許可<\/button>/);
+    assert.doesNotMatch(html, /id="settings-push-status"/);
+    assert.match(core, /controls\.hidden=isPushEnabled/);
+    assert.match(core, /if\(settingsControls\)settingsControls\.hidden=isPushEnabled/);
+    assert.match(core, /enable\.textContent='通知を許可'/);
+    assert.doesNotMatch(core, /kuro-push-disable|settings-push-status|kuro-push-status/);
+  });
+
   test(variant.name + " push permission is not requested again after it is granted", () => {
     const feature = fs.readFileSync(path.join(root, variant.feature), "utf8");
     assert.match(
@@ -19,20 +34,7 @@ for (const variant of variants) {
     assert.match(feature, /async function waitForKuroPushServiceWorker\(registration\)/);
     assert.match(feature, /await waitForKuroPushServiceWorker\(registration\)/);
     assert.doesNotMatch(feature, /await navigator\.serviceWorker\.ready/);
-  });
-
-  test(variant.name + " status checks only the root push worker and preserves granted permission state", () => {
-    const core = fs.readFileSync(path.join(root, variant.core), "utf8");
-    const start = core.indexOf("async function refreshKuroPushStatus(){");
-    const end = core.indexOf("\n}\n/* KURO SNS lazy feature: notifications.enableKuroPush */", start);
-    assert.ok(start >= 0 && end > start, "push status function must exist");
-    const status = core.slice(start, end);
-    assert.match(status, /navigator\.serviceWorker\.getRegistration\('\/'\)/);
-    assert.doesNotMatch(status, /navigator\.serviceWorker\.register\('\/sw\.js'/);
-    assert.match(status, /registration&&registration\.pushManager\s*\?\s*await registration\.pushManager\.getSubscription\(\)/);
-    assert.doesNotMatch(status, /registration\.active\s*&&\s*registration\.pushManager/);
-    assert.match(status, /permission==='granted'/);
-    assert.match(status, /通知登録を復旧/);
+    assert.doesNotMatch(feature, /export async function disableKuroPush/);
   });
 }
 

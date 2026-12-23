@@ -22,9 +22,8 @@ for (const variant of variants) {
     assert.doesNotMatch(html, /id="settings-push-status"/);
     assert.match(core, /controls\.hidden=true/);
     assert.match(core, /settingsControls\.hidden=true/);
-    assert.match(core, /通知登録を復旧/);
-    assert.match(core, /通知を再登録/);
-    assert.match(core, /preserving existing subscription/);
+    assert.match(core, /if\(permission==='granted'\)\{\s*hideActions\(\);\s*return;/);
+    assert.doesNotMatch(core, /通知登録を復旧|通知を再登録/);
     assert.doesNotMatch(core, /catch\(_\)\{keyMatches=false\}/);
     assert.doesNotMatch(core, /kuro-push-disable|settings-push-status|kuro-push-status/);
   });
@@ -67,7 +66,7 @@ for (const variant of variants) {
     assert.equal(elements["#settings-push-controls"].hidden, true);
   });
 
-  test(variant.name + " offers subscription recovery instead of requesting browser permission again", async () => {
+  test(variant.name + " hides the enable button whenever browser notification permission is granted", async () => {
     const core = fs.readFileSync(path.join(root, variant.core), "utf8");
     const start = core.indexOf("async function refreshKuroPushStatus(){");
     const end = core.indexOf("\n}\n/* KURO SNS lazy feature: notifications.enableKuroPush */", start);
@@ -91,12 +90,11 @@ for (const variant of variants) {
     };
     vm.runInNewContext(functionSource + "\nglobalThis.__run = refreshKuroPushStatus;", context);
     await context.__run();
-    assert.equal(elements["#kuro-push-controls"].hidden, false);
-    assert.equal(elements["#kuro-push-enable"].textContent, "通知登録を復旧");
-    assert.equal(elements["#kuro-push-enable"].disabled, false);
+    assert.equal(elements["#kuro-push-controls"].hidden, true);
+    assert.equal(elements["#settings-push-controls"].hidden, true);
   });
 
-  test(variant.name + " labels a VAPID key mismatch as re-registration rather than opt-out", async () => {
+  test(variant.name + " keeps the enable button hidden when a subscription key check is not needed after permission is granted", async () => {
     const core = fs.readFileSync(path.join(root, variant.core), "utf8");
     const start = core.indexOf("async function refreshKuroPushStatus(){");
     const end = core.indexOf("\n}\n/* KURO SNS lazy feature: notifications.enableKuroPush */", start);
@@ -128,8 +126,8 @@ for (const variant of variants) {
     };
     vm.runInNewContext(functionSource + "\nglobalThis.__run = refreshKuroPushStatus;", context);
     await context.__run();
-    assert.equal(elements["#kuro-push-enable"].textContent, "通知を再登録");
-    assert.equal(elements["#kuro-push-enable"].disabled, false);
+    assert.equal(elements["#kuro-push-controls"].hidden, true);
+    assert.equal(elements["#settings-push-controls"].hidden, true);
   });
 
   test(variant.name + " push permission is not requested again after it is granted", () => {

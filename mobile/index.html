@@ -4,6 +4,17 @@
 <style>
 #llocalform{display:none!important}
 </style>
+<style id="kuro-push-permission-visibility">
+html[data-kuro-push-permission="granted"] #kuro-push-controls,
+html[data-kuro-push-permission="granted"] #settings-push-controls{display:none!important}
+</style>
+<script>
+try{
+  if(typeof window.Notification!=="undefined"&&window.Notification.permission==="granted"){
+    document.documentElement.setAttribute("data-kuro-push-permission","granted");
+  }
+}catch(_){}
+</script>
 <script>
 (() => {
   const officialHosts = new Set(["kurosns.cc.cd","www.kurosns.cc.cd","kuro2.cc.cd","www.kuro2.cc.cd"]);
@@ -2392,7 +2403,7 @@ html.dark #kuroCallOverlay img,html.dark #kuroCallMiniBar img{filter:none!import
  </div>
 </div>
 <script src="./assets/js/kuro-sns-feature-loader.js?v=20261223-copycleanup1"></script>
-<script src="./assets/js/core.js?v=20261223-pushbuttonfix1"></script>
+<script src="./assets/js/core.js?v=20261223-pushbuttonfix2"></script>
 
 
 

@@ -178,26 +178,6 @@ export async function enableKuroPush(){
   }
 }
 
-export async function disableKuroPush(){
-  const button=$('#kuro-push-disable');
-  if(button)button.disabled=true;
-  try{
-    const registration=await navigator.serviceWorker.getRegistration('/');
-    const subscription=registration&&registration.pushManager?await registration.pushManager.getSubscription():null;
-    if(subscription){
-      const accessToken=await kuroPushAccessToken();
-      await kuroPushSubscriptionRequest('DELETE',accessToken,{endpoint:subscription.endpoint});
-      await subscription.unsubscribe();
-    }
-    toast('この端末のプッシュ通知を無効にしました');
-  }catch(error){
-    console.error('KURO push disable failed:',error);
-    toast(error.message||'通知を無効にできませんでした');
-  }finally{
-    await refreshKuroPushStatus();
-  }
-}
-
 export function getNotificationKind(notification){
   const kind=String(notification.kind||notification.type||notification.event||'').toLowerCase();
   const text=String(notification.text||'').toLowerCase();

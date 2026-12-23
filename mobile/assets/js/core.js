@@ -2832,7 +2832,6 @@ $('#discover-tabs').addEventListener('click',e=>{
   const button=e.target.closest('button[data-discover-mode]');if(!button)return;
   discoverMode=button.dataset.discoverMode;renderDiscover(discoverSnapshot||{users:[],interestOptions:[],selectedInterests:[]});
 });
-$('#discover-interest-reset').onclick=async()=>{await saveDiscoverInterests([]);await loadDiscover()};
 
 
 /* ---------- ダイアログ部品 ---------- */

@@ -758,19 +758,7 @@ export function discoverCard(user){
 }
 
 export function renderDiscover(data){
-  const chips=$('#discover-interests');chips.innerHTML='';
-  const options=data.interestOptions||[],selected=new Set(data.selectedInterests||[]);
-  options.forEach(item=>{
-    const tag=item.tag,button=h('button','discover-interest-chip'+(selected.has(tag)?' on':''),'#'+tag);
-    button.type='button';button.setAttribute('aria-pressed',String(selected.has(tag)));
-    button.onclick=async()=>{
-      const next=new Set(selected);
-      if(next.has(tag))next.delete(tag);else if(next.size<8)next.add(tag);else return toast('興味タグは8個まで選べます');
-      await saveDiscoverInterests([...next]);await loadDiscover();
-    };
-    chips.appendChild(button);
-  });
-  if(!options.length)chips.appendChild(h('span','discover-card-reason','投稿にハッシュタグが付くと、選べるテーマが増えます。'));
+  const selected=new Set(data.selectedInterests||[]);
   $$('#discover-tabs button').forEach(button=>button.classList.toggle('on',button.dataset.discoverMode===discoverMode));
   let users=(data.users||[]).slice();
   if(discoverMode==='recommended'){
@@ -782,12 +770,12 @@ export function renderDiscover(data){
   }
   const summary=$('#discover-summary');
   summary.textContent=discoverMode==='recommended'
-    ?'興味タグ '+(selected.size)+'件・投稿内容・共通フォロー・活動状況をもとに順位付けしています。'
+    ?'投稿内容・共通フォロー・活動状況をもとに順位付けしています。'
     :discoverMode==='active'?'最近投稿やストーリーを更新したユーザーです。':'あなたと共通のフォロー・フォロワーがいるユーザーです。';
   const box=$('#discover-users');box.innerHTML='';
   if(!users.length){
     const messages={
-      recommended:'おすすめできるユーザーがまだいません。興味タグを選ぶか、投稿にハッシュタグを付けると候補が増えます。',
+      recommended:'おすすめできるユーザーがまだいません。フォローや投稿が増えると候補が表示されます。',
       active:'最近活動しているユーザーはまだいません。',
       common:'共通のフォローが見つかりません。何人かフォローすると候補が表示されます。'
     };

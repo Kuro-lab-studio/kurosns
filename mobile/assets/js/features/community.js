@@ -993,7 +993,6 @@ export function openCommSettings(){
       createPanel.append(h('h3',null,'ロールを作成'),field('ロール名',createName),field('ロールカラー',makePalette(createColor,next=>{createColor=next})),row(create,settingButton('キャンセル','ghost',()=>{createPanel.hidden=true})));
       const add=settingButton('＋ ロールを作成','',()=>{closeEditor();createPanel.hidden=!createPanel.hidden});
       box.append(list,row(add),editor,createPanel);
-      
       main.appendChild(box);
     }
         async function renderMembers(){
@@ -1068,7 +1067,6 @@ export function openCommSettings(){
           })));
         }
         box.appendChild(row(...actions));
-        
       }else box.append(h('div','community-settings-note','現在、招待コードはありません。'));
       main.appendChild(box);
       if(!(adm&&hasCommunityPermission(c,'manageInvites')))return;
@@ -1146,7 +1144,7 @@ export function openCommSettings(){
       main.append(box,bans);
     }
     async function renderNotifications(){
-      const settings=readCommunitySettings(c),box=card('コミュニティ通知','このブラウザとコミュニティに保存されます。');
+      const settings=readCommunitySettings(c),box=card('コミュニティ通知','このブラウザとコミュニティに保存されます。プッシュ通知には適用されません。');
       const mode=h('select','community-settings-select');
       [['mentions','返信・メンションのみ'],['none','通知しない']].forEach(([value,label])=>{const option=h('option',null,label);option.value=value;mode.appendChild(option)});
       mode.value=settings.notificationMode||'mentions';box.append(field('既定の通知方法',mode));

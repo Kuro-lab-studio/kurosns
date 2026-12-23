@@ -844,7 +844,7 @@ export function openCommSettings(){
         await API.updateCommunity(c.id,{iconImage:''});c.iconImage='';showIcon('');clearIcon.disabled=true;await loadComms();toast('コミュニティアイコンを削除しました');
       }));
       clearIcon.disabled=!c.iconImage;
-      iconActions.append(h('strong',null,'コミュニティアイコン'),h('small',null,'JPEG・PNG・WebP / 5MB以下。変更はすべてのメンバーに反映されます。'),row(chooseIcon,clearIcon));
+      iconActions.append(h('strong',null,'コミュニティアイコン'),h('small',null,'JPEG・PNG・WebP / 5MB以下'),row(chooseIcon,clearIcon));
       iconArea.append(previewFrame,iconActions);box.append(field('アイコン画像',iconArea));
       const save=settingButton('基本情報を保存','',async()=>runDialogAction(save,'保存中…',async()=>{
         if(!name.value.trim())throw new Error('コミュニティ名を入力してください');
@@ -853,7 +853,7 @@ export function openCommSettings(){
         $('#workspace-title').textContent=c.name+' のコミュニティ設定';await loadComms();toast('基本情報を保存しました');
       }));
       box.appendChild(row(save));main.appendChild(box);
-      const onboarding=card('参加案内・ルール','ウェルカムメッセージと参加申請の設定はサーバーに保存され、すべてのメンバーに反映されます。');
+      const onboarding=card('参加案内・ルール');
       const welcome=h('textarea');welcome.maxLength=500;welcome.value=c.welcomeMessage||settings.welcome||'';welcome.placeholder='例：参加ありがとうございます。まず自己紹介をお願いします。';
       const rules=h('textarea');rules.maxLength=2000;rules.value=settings.rules||'';rules.placeholder='コミュニティで守ってほしいルールを入力';
       const approval=h('input');approval.type='checkbox';approval.checked=c.joinApproval===true;
@@ -865,13 +865,13 @@ export function openCommSettings(){
         toast('参加案内と参加設定を保存しました');
       }));
       onboarding.append(field('ウェルカムメッセージ',welcome),field('コミュニティルール',rules),field('参加時に管理者の承認を必要にする',approval),row(saveGuide));main.appendChild(onboarding);
-      const about=card('現在の状態','変更内容はサーバーに保存され、ほかのメンバーや端末にも反映されます。');
+      const about=card('現在の状態');
       about.append(h('div','community-settings-note',(Number(c.members||0))+'人が参加中 ・ あなたの役職：'+(RL[c.role]||c.role||RL.member)+'。'));
       main.appendChild(about);
     }
         async function renderChannels(){
       const settings=readCommunitySettings(c),categories=settings.categories.slice();
-      const box=card('チャンネルとカテゴリ','カテゴリ分けとチャンネル情報を管理します。カテゴリは各チャンネルのローカルデータにも保存されます。');
+      const box=card('チャンネルとカテゴリ');
       if(!canManageChannels(c)){
         box.append(h('div','community-settings-note','チャンネルを管理する権限がありません。'));main.appendChild(box);return;
       }
@@ -883,7 +883,7 @@ export function openCommSettings(){
         categories.push(value);settings.categories=categories;writeCommunitySettings(c,settings);
         recordCommunityAudit(c,'カテゴリを追加',value);renderSection('channels');toast('カテゴリを追加しました');
       });
-      const catMain=h('div','community-settings-rowmain');catMain.append(h('strong',null,'カテゴリを作成'),h('small',null,'チャンネルを目的別に整理できます。'));
+      const catMain=h('div','community-settings-rowmain');catMain.append(h('strong',null,'カテゴリを作成'));
       categoryRow.append(catMain,categoryInput,addCategory);box.appendChild(categoryRow);
       let channels=[];
       try{channels=await API.channels(c.id)}catch(error){box.append(h('div','community-settings-note','チャンネル一覧を読み込めませんでした。'));main.appendChild(box);return}
@@ -1205,7 +1205,7 @@ export function openCommSettings(){
     }
     renderSection(activeSection);
   });
-  $('#workspace-description').textContent='カテゴリ別に整理されたコミュニティ管理画面です。';
+  $('#workspace-description').textContent='';
 }
 
 export function openChSettings(x){

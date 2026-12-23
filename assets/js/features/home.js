@@ -855,16 +855,12 @@ export function renderDiscover(data){
   }else{
     users=users.filter(user=>!user.isFollowing&&((user.commonFollowing||[]).length||(user.commonFollowers||[]).length)).sort((a,b)=>((b.commonFollowing||[]).length+(b.commonFollowers||[]).length)-((a.commonFollowing||[]).length+(a.commonFollowers||[]).length));
   }
-  const summary=$('#discover-summary');
-  summary.textContent=discoverMode==='recommended'
-    ?'投稿内容・共通フォロー・活動状況をもとに順位付けしています。'
-    :discoverMode==='active'?'最近投稿やストーリーを更新したユーザーです。':'あなたと共通のフォロー・フォロワーがいるユーザーです。';
   const box=$('#discover-users');box.innerHTML='';
   if(!users.length){
     const messages={
-      recommended:'おすすめできるユーザーがまだいません。フォローや投稿が増えると候補が表示されます。',
-      active:'最近活動しているユーザーはまだいません。',
-      common:'共通のフォローが見つかりません。何人かフォローすると候補が表示されます。'
+      recommended:'おすすめユーザーはいません。',
+      active:'最近活動したユーザーはいません。',
+      common:'共通フォローはありません。'
     };
     box.appendChild(h('div','discover-no-results',messages[discoverMode]));
     return;
@@ -876,7 +872,7 @@ export async function loadDiscover(options={}){
   if(!ME)return;
   const preserveScroll=options.preserveScroll===true,scrollRoot=$('#view-discover .feedscroll'),oldScrollTop=scrollRoot?scrollRoot.scrollTop:0;
   const requestId=++discoverRenderRequestId,userId=String(ME.id),box=$('#discover-users');
-  if(box&&!box.children.length)box.appendChild(h('div','discover-no-results','ユーザーを分析しています…'));
+  if(box&&!box.children.length)box.appendChild(h('div','discover-no-results','読み込み中…'));
   try{
     const data=await getDiscoverDataShared(options.force===true);
     if(requestId!==discoverRenderRequestId||!ME||String(ME.id)!==userId)return;

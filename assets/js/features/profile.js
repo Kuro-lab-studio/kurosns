@@ -35,7 +35,7 @@ export async function showRelationships(handle,kind){
         return;
       }
       box.classList.add('relationship-workspace');
-      $('#workspace-description').textContent='ユーザーを検索し、フォロー状態やプロフィールを確認できます。';
+      $('#workspace-description').textContent='';
       let activeKind=kind==='followers'?'followers':'following';
       const tabs=h('div','relationship-tabs');
       const toolbar=h('div','relationship-toolbar');
@@ -172,7 +172,7 @@ export function mountProfileExternalAccountManager(container,userId,requestId){
   container.replaceChildren();
   const panel=h('section','profile-external-manager');
   panel.appendChild(h('h3','profile-external-manager-heading','連携アカウント'));
-  panel.appendChild(h('p','profile-external-manager-note','公開をONにしたアカウントだけがプロフィールに表示されます。OAuth本人確認はX・Discord・GitHub・Google・Appleに対応しています。DiscordでKURO SNSにログイン済みの場合は、その既存のDiscordログイン連携を再利用するため、通常はもう一度ログインする必要はありません。認証後は外部サービスが返したアカウント情報に置き換わり、名前やURLの手入力だけでは本人確認済みになりません。外部サービスのパスワードや認証コードはKURO SNSに入力しないでください。'));
+  panel.appendChild(h('p','profile-external-manager-note','公開をONにしたアカウントのみ表示されます。X・Discord・GitHub・Google・Appleの認証に対応。手入力では本人確認されません。パスワードや認証コードは入力しないでください。'));
   const form=h('form','profile-external-manager-form');
   const grid=h('div','profile-external-form-grid');
   const makeField=(label,type,placeholder,maxLength)=>{

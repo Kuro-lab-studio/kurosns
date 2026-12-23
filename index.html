@@ -753,7 +753,7 @@ html.dark{color-scheme:dark;background:var(--bg)}
 .discover-interest-chip{border:1px solid var(--line);border-radius:18px;padding:7px 12px;font-size:12px;background:var(--card);color:var(--ink)}
 .discover-interest-chip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:700}
 .discover-tabs{background:var(--card)}
-.discover-summary{padding:12px 18px 4px;color:var(--muted);font-size:12px;line-height:1.6}
+
 .discover-card{display:flex;gap:12px;padding:16px 18px;background:var(--card);border-bottom:1px solid var(--line)}
 .discover-card .avatar{width:48px;height:48px;font-size:17px}
 .discover-card-main{flex:1;min-width:0}
@@ -818,7 +818,7 @@ html.dark{color-scheme:dark;background:var(--bg)}
 .workspace-view{flex:1;min-width:0;min-height:0;height:100%;display:flex;flex-direction:column;background:var(--bg);overflow:hidden}
 .workspace-header{flex:none;display:flex;align-items:center;gap:16px;padding:20px 28px;background:var(--card);border-bottom:1px solid var(--line)}
 .workspace-header h1{margin:0;font-size:23px;font-weight:850}
-.workspace-header p{margin:5px 0 0;color:var(--muted);font-size:13px;line-height:1.5}
+.workspace-header p{margin:5px 0 0;color:var(--muted);font-size:13px;line-height:1.5}.workspace-header p:empty{display:none}
 .workspace-back{flex:none;display:inline-flex;align-items:center;gap:7px;padding:10px 13px;border:1px solid var(--line);border-radius:22px;background:var(--card);font-size:13px;font-weight:700}
 .workspace-back:hover{background:var(--bg)}
 .workspace-back svg{width:17px;height:17px;transform:rotate(90deg)}
@@ -2053,7 +2053,6 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
         <button type="button" data-discover-mode="active">最近活動</button>
         <button type="button" data-discover-mode="common">共通フォロー</button>
       </div>
-      <div class="discover-summary" id="discover-summary"></div>
       <div id="discover-users"></div>
       <div style="height:24px"></div>
     </div>
@@ -2220,7 +2219,7 @@ html.dark #kuroCallMiniBar .kuro-call-mini-controls button.end{border-color:#be3
   <div class="workspace-view">
     <header class="workspace-header">
       <button type="button" class="workspace-back" id="workspace-back"><svg class="i"><use href="#chev"/></svg><span>戻る</span></button>
-      <div><h1 id="workspace-title">設定</h1><p id="workspace-description">内容を管理できます。</p></div>
+      <div><h1 id="workspace-title">設定</h1><p id="workspace-description"></p></div>
     </header>
     <div class="workspace-scroll"><div id="workspace-content" class="workspace-content" role="region" aria-live="polite"></div></div>
   </div>

@@ -3989,9 +3989,8 @@ async function refreshKuroPushStatus(){
   const permission=notificationSupported?window.Notification.permission:'unsupported';
   const supported=!!(REMOTE&&supabaseAuth&&'serviceWorker'in navigator&&'PushManager'in window&&notificationSupported);
   const hideActions=()=>{
-    // These containers have inline display:flex in the HTML. The hidden
-    // attribute alone can be overridden by that author style, so set display
-    // directly as well to make the controls actually disappear.
+    document.documentElement.setAttribute('data-kuro-push-permission','granted');
+    // The HTML containers have inline display:flex, so hidden alone is not enough.
     controls.hidden=true;
     controls.style.display='none';
     if(enable)enable.hidden=true;
@@ -4002,6 +4001,7 @@ async function refreshKuroPushStatus(){
     if(settingsEnable)settingsEnable.hidden=true;
   };
   const showAction=(label,disabled=false)=>{
+    document.documentElement.removeAttribute('data-kuro-push-permission');
     controls.hidden=false;
     controls.style.display='flex';
     enable.hidden=false;
@@ -4320,7 +4320,8 @@ function enter(){
       if(typeof toast==='function')toast(error&&error.message||'チャットを開けませんでした。');
     });
   }
-  if(!IS_GUEST){void window.KuroSNSFeatures.restorePendingCall();void refreshKuroPushStatus();}
+  if(!IS_GUEST){void window.KuroSNSFeatures.restorePendingCall();}
+  void refreshKuroPushStatus();
 }
 let themeMode='s';
 try{const savedTheme=localStorage.getItem('kuro-theme');if(['l','d','s'].includes(savedTheme))themeMode=savedTheme}catch(e){}

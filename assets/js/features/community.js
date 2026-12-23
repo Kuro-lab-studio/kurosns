@@ -1049,7 +1049,6 @@ export function openCommSettings(){
       createPanel.append(h('h3',null,'ロールを作成'),field('ロール名',createName),field('ロールカラー',makePalette(createColor,next=>{createColor=next})),row(create,settingButton('キャンセル','ghost',()=>{createPanel.hidden=true})));
       const add=settingButton('＋ ロールを作成','',()=>{closeEditor();createPanel.hidden=!createPanel.hidden});
       box.append(list,row(add),editor,createPanel);
-      
       main.appendChild(box);
     }
         async function renderMembers(){
@@ -1125,7 +1124,6 @@ export function openCommSettings(){
           })));
         }
         box.appendChild(row(...actions));
-        
       }else box.append(h('div','community-settings-note','現在、招待コードはありません。'));
       main.appendChild(box);
       if(!hasCommunityPermission(c,'manageInvites'))return;

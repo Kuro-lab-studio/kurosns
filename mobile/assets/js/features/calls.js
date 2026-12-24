@@ -139,6 +139,9 @@ export function renderKuroCallUi(state){
  else{clearKuroCallRingTimeout();if(acceptButton)acceptButton.disabled=true;if(rejectButton)rejectButton.disabled=true}
  if(incomingPanel){incomingPanel.hidden=!incoming;incomingPanel.inert=!incoming;incomingPanel.setAttribute('aria-hidden',String(!incoming))}
  overlay.dataset.mode=kuroCall.mode==='video'?'video':'audio';overlay.dataset.state=viewState;overlay.dataset.callRole=kuroCall?.initiator===true?'caller':'callee';
+ overlay.dataset.participantsHidden='false';
+ const participantsToggle=$('#kuroCallParticipantsToggle');
+ if(participantsToggle){participantsToggle.setAttribute('aria-pressed','true');participantsToggle.setAttribute('aria-label','参加者一覧を隠す');participantsToggle.title='参加者一覧を隠す';}
  $('#kuroCallMic').setAttribute('aria-pressed','false');$('#kuroCallCamera').setAttribute('aria-pressed','false');
  overlay.hidden=false;
  if(incoming||viewState==='outgoing'){startKuroCallClock('waiting');startKuroCallTone(incoming?'incoming':'outgoing')}

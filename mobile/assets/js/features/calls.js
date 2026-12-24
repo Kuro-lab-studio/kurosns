@@ -175,7 +175,12 @@ export function syncKuroCallParticipantList(){
  if(localTile||kuroAgoraClient)add('self','あなた',ME?.avatar||'',true,localTile?.dataset.video==='true');
  const profiles=Object.entries(kuroCall?.remoteProfiles||{});
  for(const [uid,profile] of profiles)add(uid,profile?.name||('参加者 '+uid),profile?.avatar||'',false,$('#kuroCallVideos')?.querySelector('[data-uid="'+CSS.escape(String(uid))+'"]')?.dataset.video==='true');
- if(!profiles.length&&kuroCall?.peer)add(kuroCall.peer.id||'peer',kuroCall.peer.name||'通話相手',kuroCall.peer.avatar||'');
+ for(const tile of $('#kuroCallVideos .kuro-call-tile')){
+  if(tile.dataset.self==='true')continue;
+  const uid=String(tile.dataset.uid||''),profile=kuroCall?.remoteProfiles?.[uid]||{},caption=$('.kuro-call-tile-caption',tile);
+  add(uid,profile.name||caption?.textContent||('参加者 '+uid),profile.avatar||'',false,tile.dataset.video==='true');
+ }
+ if(!participants.length&&kuroCall?.peer)add(kuroCall.peer.id||'peer',kuroCall.peer.name||'通話相手',kuroCall.peer.avatar||'');
 
  const count=$('#kuroCallParticipantCount');if(count)count.textContent=String(participants.length);
  root.replaceChildren();

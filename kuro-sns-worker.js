@@ -1874,6 +1874,7 @@ async function persistAgoraCallHistory(env,conversationType,conversationId,callI
  if(signalType==="timeout"||signalType==="accept"){
   const latest=await first(stmt(db,"SELECT payload FROM "+table+" WHERE id=? AND "+keyColumn+"=? LIMIT 1",existing.id,conversationId));
   if(latest){try{history=JSON.parse(latest.payload||"{}").callHistory||history}catch{}}
+  if((signalType==="timeout"&&history.status!=="missed")||(signalType==="accept"&&history.status!=="connected"))return history;
  }
  const message={id:existing.id,senderId:String(history.callerId||actor.id),text:bodyText,media:[],ts:Number(existing.created_at||ts),callHistory:history,delivery:"sent"};
  await Promise.all(participants.map(memberId=>broadcast(env,memberId,{type:"message",conversationId,group:conversationType==="group",message})));

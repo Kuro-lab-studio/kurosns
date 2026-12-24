@@ -1931,6 +1931,8 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
   const stub=env.REALTIME.get(env.REALTIME.idFromName("user:"+memberId));
   await stub.fetch("https://internal/publish",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(event)});
  }));
+ // Screen-share state is transient media signaling; do not invoke push delivery or call-history writes.
+ if(isScreenSignal)return json({ok:true,notified:recipients.length,push:{ok:true,sent:0,registered:0,skipped:"screen_signal"}});
  // Call pushes use Supabase Edge delivery after Worker-side participant/history verification.
  let pushResult={ok:false,sent:0,registered:0,skipped:"not_attempted"};
  try{

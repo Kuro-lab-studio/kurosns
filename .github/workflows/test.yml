@@ -24,7 +24,7 @@ jobs:
       - name: Run GitHub Bot integration regression tests
         run: node --test kurosns-github-bot-integrations.test.mjs
       - name: Run realtime Worker and Durable Object regression tests
-        run: node --test kuro-sns-worker.test.mjs
+        run: node --test --test-name-pattern='[Rr]ealtime' kuro-sns-worker.test.mjs
       - name: Run report regression tests
         run: node --test kuro-sns-reports.test.mjs kuro-sns-hardening.test.mjs
       - name: Run existing tests

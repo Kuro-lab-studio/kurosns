@@ -127,18 +127,25 @@ export function updateKuroCallStatus(message){
 
 export function renderKuroCallUi(state){
  const overlay=$('#kuroCallOverlay');if(!overlay)return;
- kuroCallUiState=state;kuroCallMinimized=false;if(state==='incoming'){scheduleKuroCallRingTimeout();$('#kuroCallAccept').disabled=false;$('#kuroCallReject').disabled=false;}
- overlay.dataset.mode=kuroCall.mode==='video'?'video':'audio';overlay.dataset.state=state;
+ // The caller must never receive the callee-only answer/reject interface.
+ const incoming=state==='incoming'&&kuroCall?.initiator!==true;
+ const viewState=state==='incoming'&&kuroCall?.initiator===true?'outgoing':state;
+ kuroCallUiState=viewState;kuroCallMinimized=false;
+ const incomingPanel=$('#kuroCallIncoming'),acceptButton=$('#kuroCallAccept'),rejectButton=$('#kuroCallReject');
+ if(incoming){scheduleKuroCallRingTimeout();if(acceptButton)acceptButton.disabled=false;if(rejectButton)rejectButton.disabled=false}
+ else{clearKuroCallRingTimeout();if(acceptButton)acceptButton.disabled=true;if(rejectButton)rejectButton.disabled=true}
+ if(incomingPanel){incomingPanel.hidden=!incoming;incomingPanel.inert=!incoming;incomingPanel.setAttribute('aria-hidden',String(!incoming))}
+ overlay.dataset.mode=kuroCall.mode==='video'?'video':'audio';overlay.dataset.state=viewState;overlay.dataset.callRole=kuroCall?.initiator===true?'caller':'callee';
  $('#kuroCallMic').setAttribute('aria-pressed','false');$('#kuroCallCamera').setAttribute('aria-pressed','false');
  overlay.hidden=false;
- if(state==='incoming'||state==='outgoing'){startKuroCallClock('waiting');startKuroCallTone(state==='incoming'?'incoming':'outgoing')}
+ if(incoming||viewState==='outgoing'){startKuroCallClock('waiting');startKuroCallTone(incoming?'incoming':'outgoing')}
  else{stopKuroCallTone();startKuroCallClock('connecting')}
- $('#kuroCallTitle').textContent=state==='incoming'?'着信：'+(kuroCall.fromName||kuroCall.conversationName||'KURO SNSユーザー'):'通話：'+(kuroCall.conversationName||'トーク');
- $('#kuroCallStatus').textContent=state==='incoming'?(kuroCall.mode==='video'?'ビデオ通話の着信があります':'音声通話の着信があります'):state==='outgoing'?'相手の応答を待っています…':state==='connecting'?'通話に接続しています…':'通話中';
- $('#kuroCallIncoming').hidden=state!=='incoming';$('#kuroCallControls').hidden=state==='incoming';
- $('#kuroCallMic').hidden=state==='incoming';$('#kuroCallCamera').hidden=state==='incoming';
+ $('#kuroCallTitle').textContent=incoming?'着信：'+(kuroCall.fromName||kuroCall.conversationName||'KURO SNSユーザー'):'通話：'+(kuroCall.conversationName||'トーク');
+ $('#kuroCallStatus').textContent=incoming?(kuroCall.mode==='video'?'ビデオ通話の着信があります':'音声通話の着信があります'):viewState==='outgoing'?'相手の応答を待っています…':viewState==='connecting'?'通話に接続しています…':'通話中';
+ $('#kuroCallControls').hidden=incoming;
+ $('#kuroCallMic').hidden=incoming;$('#kuroCallCamera').hidden=incoming;
  $('#kuroCallVideos').replaceChildren();syncKuroCallHeaderAvatar();
- if(state==='incoming'){
+ if(incoming){
   const peer=kuroCall.peer||{name:kuroCall.fromName||'KURO SNSユーザー',avatar:kuroCall.fromAvatar||''};
   addKuroCallTile(kuroCall.fromAgoraUid||'incoming',peer.name,null,peer.avatar);
  }else if(kuroCall.remoteProfiles){

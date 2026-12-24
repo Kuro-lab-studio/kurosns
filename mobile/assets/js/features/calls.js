@@ -376,6 +376,7 @@ function setKuroCallScreenShareTrack(uid,track){
 function removeKuroCallScreenShare(uid){
  const key=String(uid||''),entry=kuroCallScreenShares.get(key);
  if(entry){entry.panel.remove();kuroCallScreenShares.delete(key)}
+ kuroCallScreenShareUids.delete(key);
  syncKuroCallScreenShareUi();updateKuroCallVisualMode();
 }
 async function startKuroCallScreenShare(){
@@ -395,6 +396,15 @@ async function startKuroCallScreenShare(){
   client=AgoraRTC.createClient({mode:'rtc',codec:'vp8'});
   await client.join(credentials.appId,credentials.channel,credentials.tokenRequired===false?null:credentials.token,credentials.uid);
   if(!kuroCall||String(kuroCall.callId)!==callId)throw new Error('通話はすでに終了しています');
+  client.on('token-privilege-will-expire',async()=>{
+   try{
+    if(!kuroCall||String(kuroCall.callId)!==callId||kuroScreenShareClient!==client)return;
+    const fresh=await requestKuroCallToken(callSnapshot,'screen');
+    if(!kuroCall||String(kuroCall.callId)!==callId||kuroScreenShareClient!==client)return;
+    if(!fresh?.token&&fresh?.tokenRequired!==false)throw new Error('画面共有トークンを更新できませんでした');
+    await client.renewToken(fresh.tokenRequired===false?null:fresh.token);
+   }catch(error){console.warn('Agora screen token renewal failed',error);if(kuroScreenShareClient===client)await stopKuroCallScreenShare(true);updateKuroCallStatus('画面共有の接続を更新できませんでした。共有を再開してください')}
+  });
   const uid=String(credentials.uid);
   kuroScreenShareClient=client;kuroScreenShareTrack=track;kuroScreenShareUid=uid;kuroScreenShareCallId=callId;
   addKuroCallScreenShare(uid,{name:ME?.name||'あなた',avatar:ME?.avatar||''},true);
@@ -405,7 +415,7 @@ async function startKuroCallScreenShare(){
   setKuroCallScreenShareTrack(uid,track);
   const onEnded=()=>{if(kuroScreenShareTrack===track)stopKuroCallScreenShare(true).catch(error=>console.warn('Screen share stop failed',error))};
   track.on?.('track-ended',onEnded);
-  track.getMediaStreamTrack?.().addEventListener('ended',onEnded,{once:true});
+  track.getMediaStreamTrack?.()?.addEventListener('ended',onEnded,{once:true});
   syncKuroCallScreenShareUi();updateKuroCallStatus('画面を共有しています');
  }catch(error){
   if(signaled&&credentials&&kuroCall&&String(kuroCall.callId)===callId)R('POST','/calls/signal',{signalType:'screen_stop',conversationType:callSnapshot.conversationType,conversationId:callSnapshot.conversationId,callId,mode:callSnapshot.mode,screenAgoraUid:Number(credentials.uid)}).catch(()=>{});

@@ -1,0 +1,268 @@
+/* KURO SNS meeting layout — Teams-inspired, shared by desktop and mobile. */
+#kuroCallOverlay{
+  --call-bg:#0b1420;
+  --call-surface:#111e2d;
+  --call-surface-2:#18283a;
+  --call-border:#2a3b50;
+  --call-text:#f2f6fb;
+  --call-muted:#9cacc0;
+  color-scheme:dark;
+}
+#kuroCallOverlay.kuro-call-overlay{
+  position:fixed;inset:0;z-index:5000;display:flex;align-items:center;justify-content:center;
+  padding:20px;background:rgba(3,8,15,.88);backdrop-filter:blur(12px);
+}
+#kuroCallOverlay[hidden]{display:none!important}
+#kuroCallOverlay .kuro-call-panel{
+  display:flex;flex-direction:column;gap:16px;
+  width:min(1480px,calc(100vw - 48px));height:min(920px,calc(100dvh - 40px));max-height:calc(100dvh - 40px);
+  min-width:0;min-height:0;overflow:hidden;padding:22px;
+  border:1px solid #26374b;border-radius:24px;background:var(--call-bg);color:var(--call-text);
+  box-shadow:0 28px 100px rgba(0,0,0,.5);
+}
+#kuroCallOverlay .kuro-call-head{
+  display:flex;flex:none;align-items:center;justify-content:space-between;gap:16px;
+  min-height:62px;padding:0 2px 12px;border-bottom:1px solid rgba(176,196,220,.13);
+}
+#kuroCallOverlay .kuro-call-heading{display:flex;align-items:center;gap:13px;min-width:0}
+#kuroCallOverlay .kuro-call-brand-avatar{
+  display:grid;flex:none;width:48px;height:48px;place-items:center;overflow:hidden;
+  border:1px solid #344a63;border-radius:15px;background:#1a2b40;
+}
+#kuroCallOverlay .kuro-call-brand-avatar .avatar{width:100%!important;height:100%!important}
+#kuroCallOverlay .kuro-call-heading-copy{min-width:0}
+#kuroCallOverlay .kuro-call-title-row{display:flex;align-items:center;gap:9px;min-width:0}
+#kuroCallOverlay .kuro-call-head b{display:block;overflow:hidden;color:var(--call-text);font-size:17px;font-weight:800;text-overflow:ellipsis;white-space:nowrap}
+#kuroCallOverlay .kuro-call-mode-badge{
+  flex:none;padding:4px 9px;border:1px solid #34475d;border-radius:999px;background:#182a3d;
+  color:#c7d6e8;font-size:10px;font-weight:800;
+}
+#kuroCallOverlay .kuro-call-head small{display:block;margin-top:4px;color:var(--call-muted);font-size:12px;line-height:1.35}
+#kuroCallOverlay #kuroCallClock{font-variant-numeric:tabular-nums}
+#kuroCallOverlay .kuro-call-head-actions{display:flex;align-items:center;gap:8px}
+#kuroCallOverlay .kuro-call-head-actions button{
+  min-height:38px;padding:0 13px;border:1px solid var(--call-border);border-radius:11px;
+  background:var(--call-surface-2);color:var(--call-text);font:inherit;font-size:12px;font-weight:750;
+}
+#kuroCallOverlay .kuro-call-stage-layout{display:flex;flex:1 1 auto;gap:14px;min-width:0;min-height:0}
+#kuroCallOverlay .kuro-call-stage-main{display:flex;flex:1 1 auto;flex-direction:column;gap:10px;min-width:0;min-height:0}
+#kuroCallOverlay .kuro-call-stage-head{
+  display:flex;flex:none;align-items:center;justify-content:space-between;gap:12px;
+  color:#e8eef7;font-size:12px;font-weight:800;
+}
+#kuroCallOverlay .kuro-call-stage-hint{color:#90a2b8;font-size:11px;font-weight:500}
+#kuroCallOverlay .kuro-call-videos{
+  position:relative;display:grid;flex:1 1 auto;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));
+  grid-auto-rows:minmax(180px,1fr);align-content:stretch;gap:12px;
+  min-width:0;min-height:0;overflow:auto;padding:4px;border-radius:18px;
+}
+#kuroCallOverlay .kuro-call-tile{
+  position:relative;display:flex;align-items:center;justify-content:center;isolation:isolate;
+  min-width:0;min-height:180px;aspect-ratio:16/9;overflow:hidden;
+  border:1px solid #34465b;border-radius:17px;background:#172638;color:#fff;
+}
+#kuroCallOverlay .kuro-call-tile-media{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#kuroCallOverlay .kuro-call-tile-video{position:absolute;inset:0;overflow:hidden;background:#101b29}
+#kuroCallOverlay .kuro-call-tile-video>*,#kuroCallOverlay .kuro-call-tile-video video{
+  display:block;width:100%!important;height:100%!important;object-fit:cover;
+}
+#kuroCallOverlay .kuro-call-avatar{
+  position:relative;z-index:1;width:clamp(76px,9vw,116px)!important;height:clamp(76px,9vw,116px)!important;
+  border:3px solid rgba(255,255,255,.18);border-radius:50%;background:#263b53;
+  box-shadow:0 8px 32px rgba(0,0,0,.28);
+}
+#kuroCallOverlay .kuro-call-tile-caption{
+  position:absolute;z-index:3;left:12px;bottom:11px;max-width:calc(100% - 24px);
+  overflow:hidden;padding:6px 10px;border:1px solid rgba(255,255,255,.12);border-radius:9px;
+  background:rgba(5,11,19,.72);color:#f4f7fb;font-size:11px;font-weight:700;
+  text-overflow:ellipsis;white-space:nowrap;backdrop-filter:blur(8px);
+}
+#kuroCallOverlay .kuro-call-empty{
+  grid-column:1/-1;display:flex;align-items:center;justify-content:center;min-height:180px;
+  padding:24px;border:1px dashed #34465b;border-radius:16px;color:#a1b1c5;
+  font-size:13px;text-align:center;
+}
+@media(min-width:701px){
+  #kuroCallOverlay .kuro-call-participants{
+    display:flex;flex:0 0 270px;flex-direction:column;gap:12px;width:270px;min-width:0;min-height:0;
+    padding:15px 12px;border:1px solid #293b50;border-radius:18px;background:#111e2d;color:var(--call-text);
+  }
+  #kuroCallOverlay .kuro-call-participants-head{
+    display:flex;flex:none;align-items:center;justify-content:space-between;gap:8px;
+    padding:0 2px 11px;border-bottom:1px solid rgba(180,196,218,.13);
+  }
+  #kuroCallOverlay .kuro-call-participants-head b{font-size:13px;font-weight:800}
+  #kuroCallOverlay .kuro-call-participant-count{
+    display:grid;min-width:27px;height:24px;padding:0 7px;place-items:center;
+    border:1px solid #394d64;border-radius:999px;background:#1c2c40;color:#dce7f5;
+    font-size:11px;font-weight:800;font-variant-numeric:tabular-nums;
+  }
+  #kuroCallOverlay .kuro-call-participant-list{display:flex;flex:1;flex-direction:column;gap:6px;min-height:0;overflow:auto}
+  #kuroCallOverlay .kuro-call-participant{
+    display:flex;align-items:center;gap:10px;min-width:0;padding:9px 8px;border-radius:11px;
+    background:rgba(255,255,255,.035);
+  }
+  #kuroCallOverlay .kuro-call-participant-avatar{display:grid;flex:none;width:36px;height:36px;place-items:center}
+  #kuroCallOverlay .kuro-call-participant-avatar .avatar{
+    width:36px!important;height:36px!important;min-width:36px!important;font-size:13px!important;
+    border:1px solid rgba(185,201,228,.24);
+  }
+  #kuroCallOverlay .kuro-call-participant-copy{display:flex;flex:1;flex-direction:column;gap:3px;min-width:0}
+  #kuroCallOverlay .kuro-call-participant-copy b{overflow:hidden;color:#f1f5fb;font-size:12px;font-weight:750;text-overflow:ellipsis;white-space:nowrap}
+  #kuroCallOverlay .kuro-call-participant-copy small{color:#94a4b9;font-size:10px}
+  #kuroCallOverlay .kuro-call-participant-state{
+    display:grid;flex:none;width:23px;height:23px;place-items:center;border:1px solid #34465a;
+    border-radius:50%;color:#c9d5e5;font-size:10px;
+  }
+  #kuroCallOverlay .kuro-call-participant-empty{padding:12px 8px;color:#91a0b4;font-size:11px;line-height:1.6}
+}
+#kuroCallOverlay[data-participants-hidden="true"] .kuro-call-participants{display:none!important}
+#kuroCallOverlay #kuroCallParticipantsToggle[aria-pressed="true"]{border-color:#5b80ad;background:#24405f;color:#fff}
+#kuroCallOverlay .kuro-call-controls{
+  display:flex;flex:none;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;
+  min-height:78px;padding:13px 8px 0;border-top:1px solid rgba(180,196,220,.13);
+}
+#kuroCallOverlay .kuro-call-controls button{
+  display:flex;min-width:88px;min-height:62px;align-items:center;justify-content:center;flex-direction:column;gap:6px;
+  padding:8px 13px;border:1px solid #34465c;border-radius:16px;background:#1a293b;color:#edf2fa;
+  box-shadow:none;font:inherit;font-size:12px;font-weight:750;transition:background .15s,border-color .15s,transform .15s;
+}
+#kuroCallOverlay .kuro-call-controls button:hover:not(:disabled){transform:translateY(-1px);border-color:#7189a7;background:#263950}
+#kuroCallOverlay .kuro-call-controls button:focus-visible,#kuroCallOverlay .kuro-call-head-actions button:focus-visible{
+  outline:3px solid #83b8ff;outline-offset:3px;
+}
+#kuroCallOverlay .kuro-call-controls button:disabled{opacity:.5;cursor:not-allowed}
+#kuroCallOverlay .kuro-call-controls button.end{
+  min-width:104px;border-color:#c83e4c;background:#d83f51;color:#fff;
+}
+#kuroCallOverlay .kuro-call-control-icon{width:23px;height:23px;flex:none}
+#kuroCallOverlay .kuro-call-control-label{font-size:10px;line-height:1.2}
+#kuroCallOverlay .kuro-call-controls button[aria-pressed="true"]:not(.end){
+  border-color:#9b5260;background:#392832;color:#ffe7eb;
+}
+#kuroCallOverlay .kuro-call-incoming{
+  display:flex;flex:none;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  padding:13px 15px;border:1px solid #33465c;border-radius:15px;background:#142235;color:#f2f6fb;
+}
+#kuroCallOverlay .kuro-call-incoming[hidden]{display:none!important}
+#kuroCallOverlay .kuro-call-incoming>b{font-size:13px}
+#kuroCallOverlay .kuro-call-incoming>div{display:flex;align-items:center;justify-content:center;gap:9px}
+#kuroCallOverlay .kuro-call-incoming button{
+  min-height:44px;padding:0 18px;border:1px solid #3e536c;border-radius:12px;
+  background:#20354c;color:#eef4fb;font:inherit;font-size:13px;font-weight:800;
+}
+#kuroCallOverlay .kuro-call-incoming button:first-child{border-color:#179b70;background:#15986d;color:#fff}
+#kuroCallOverlay .kuro-call-incoming button:last-child{border-color:#c83e4c;background:#d83f51;color:#fff}
+#kuroCallOverlay .kuro-call-screen-shares{
+  display:grid;flex:1 1 auto;grid-template-columns:minmax(0,1fr);gap:10px;
+  min-height:0;max-height:none;overflow:auto;
+}
+#kuroCallOverlay .kuro-call-screen-shares[hidden]{display:none!important}
+#kuroCallOverlay .kuro-call-screen-share{
+  position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;
+  padding:10px;border:1px solid #304258;border-radius:15px;background:#111e2d;
+}
+#kuroCallOverlay .kuro-call-screen-media{position:relative;flex:1;min-height:0;overflow:hidden;border-radius:11px;background:#080e17}
+#kuroCallOverlay .kuro-call-screen-video{position:absolute;inset:0;overflow:hidden}
+#kuroCallOverlay .kuro-call-screen-video video{width:100%!important;height:100%!important;object-fit:contain}
+#kuroCallOverlay .kuro-call-screen-caption{color:#dce6f3;font-size:11px;font-weight:750}
+#kuroCallOverlay .kuro-call-screen-stop{
+  align-self:flex-end;min-height:34px;padding:0 13px;border:1px solid #b65c65;border-radius:10px;
+  background:#48252c;color:#ffe8eb;font-size:11px;font-weight:800;
+}
+#kuroCallOverlay[data-screen-sharing="true"] .kuro-call-videos{
+  flex:0 0 142px;grid-template-columns:repeat(auto-fit,minmax(160px,220px));
+  grid-auto-rows:124px;align-content:start;overflow:auto;
+}
+#kuroCallOverlay[data-screen-sharing="true"] .kuro-call-tile{min-height:118px;aspect-ratio:auto}
+#kuroCallOverlay[data-screen-sharing="true"] .kuro-call-avatar{width:48px!important;height:48px!important}
+#kuroCallOverlay[data-screen-sharing="true"] .kuro-call-tile-caption{left:7px;bottom:7px;padding:4px 7px;font-size:9px}
+#kuroCallOverlay #kuroCallShareScreen::before{content:none}
+#kuroCallOverlay #kuroCallShareScreen[aria-pressed="true"]{border-color:#658bd0;background:#253e65;color:#fff}
+
+/* One-to-one video: prioritize the other person and keep your preview as a floating tile. */
+@media(min-width:701px){
+  #kuroCallOverlay .kuro-call-videos:has(>.kuro-call-tile:nth-child(2):last-child[data-self="true"]):has(>.kuro-call-tile[data-video="true"]:not([data-self="true"])){
+    display:block;position:relative;overflow:hidden;
+  }
+  #kuroCallOverlay .kuro-call-videos:has(>.kuro-call-tile:nth-child(2):last-child[data-self="true"]):has(>.kuro-call-tile[data-video="true"]:not([data-self="true"]))>.kuro-call-tile:not([data-self="true"]){
+    width:100%;height:100%;min-height:0;aspect-ratio:auto;
+  }
+  #kuroCallOverlay .kuro-call-videos:has(>.kuro-call-tile:nth-child(2):last-child[data-self="true"]):has(>.kuro-call-tile[data-video="true"]:not([data-self="true"]))>.kuro-call-tile[data-self="true"]{
+    position:absolute;right:18px;bottom:18px;z-index:5;width:clamp(150px,21%,260px);height:auto;min-height:0;
+    aspect-ratio:16/9;border:2px solid rgba(255,255,255,.78);border-radius:14px;
+    box-shadow:0 12px 38px rgba(0,0,0,.42);
+  }
+}
+@media(max-width:900px) and (min-width:701px){
+  #kuroCallOverlay .kuro-call-participants{flex-basis:220px;width:220px}
+  #kuroCallOverlay .kuro-call-panel{padding:18px}
+}
+@media(max-width:700px){
+  #kuroCallOverlay.kuro-call-overlay{padding:0}
+  #kuroCallOverlay .kuro-call-panel{
+    width:100%;height:100dvh;max-height:100dvh;gap:9px;padding:calc(10px + env(safe-area-inset-top)) 10px calc(8px + env(safe-area-inset-bottom));
+    border:0;border-radius:0;
+  }
+  #kuroCallOverlay .kuro-call-head{min-height:53px;padding:0 1px 8px}
+  #kuroCallOverlay .kuro-call-brand-avatar{width:40px;height:40px;border-radius:12px}
+  #kuroCallOverlay .kuro-call-heading{gap:9px}
+  #kuroCallOverlay .kuro-call-head b{font-size:14px}
+  #kuroCallOverlay .kuro-call-head small{font-size:10px}
+  #kuroCallOverlay .kuro-call-mode-badge{padding:3px 7px;font-size:9px}
+  #kuroCallOverlay .kuro-call-head-actions button{min-height:35px;padding:0 9px;font-size:11px}
+  #kuroCallOverlay .kuro-call-stage-layout{flex:1;flex-direction:column;gap:7px}
+  #kuroCallOverlay .kuro-call-stage-main{flex:1;gap:6px}
+  #kuroCallOverlay .kuro-call-stage-head{display:none}
+  #kuroCallOverlay .kuro-call-videos{
+    flex:1;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));
+    grid-auto-rows:minmax(130px,1fr);gap:7px;padding:2px;overflow:auto;
+  }
+  #kuroCallOverlay .kuro-call-tile{min-height:130px;border-radius:13px}
+  #kuroCallOverlay .kuro-call-avatar{width:68px!important;height:68px!important}
+  #kuroCallOverlay .kuro-call-tile-caption{left:8px;bottom:8px;padding:5px 8px;font-size:10px}
+  #kuroCallOverlay .kuro-call-participants{
+    display:flex;flex:0 0 auto;flex-direction:column;gap:5px;width:100%;min-height:0;max-height:83px;
+    padding:6px 8px;border:1px solid #293b50;border-radius:13px;background:#111e2d;color:#f1f5fb;
+  }
+  #kuroCallOverlay .kuro-call-participants-head{display:flex;flex:none;align-items:center;justify-content:space-between;padding:0 2px}
+  #kuroCallOverlay .kuro-call-participants-head b{font-size:10px}
+  #kuroCallOverlay .kuro-call-participant-count{min-width:21px;height:18px;padding:0 5px;border:1px solid #394d64;border-radius:99px;background:#1c2c40;color:#dce7f5;font-size:9px}
+  #kuroCallOverlay .kuro-call-participant-list{display:flex;flex-direction:row;align-items:center;gap:5px;min-height:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+  #kuroCallOverlay .kuro-call-participant-list::-webkit-scrollbar{display:none}
+  #kuroCallOverlay .kuro-call-participant{display:flex;flex:0 0 auto;align-items:center;gap:5px;min-width:0;padding:3px 6px;border-radius:9px;background:rgba(255,255,255,.045)}
+  #kuroCallOverlay .kuro-call-participant-avatar,#kuroCallOverlay .kuro-call-participant-avatar .avatar{width:25px!important;height:25px!important;min-width:25px!important;font-size:10px!important}
+  #kuroCallOverlay .kuro-call-participant-copy{max-width:90px}
+  #kuroCallOverlay .kuro-call-participant-copy b{font-size:9px}
+  #kuroCallOverlay .kuro-call-participant-copy small{font-size:8px}
+  #kuroCallOverlay .kuro-call-participant-state{width:17px;height:17px;font-size:8px}
+  #kuroCallOverlay .kuro-call-participant-empty{padding:3px 4px;font-size:9px}
+  #kuroCallOverlay .kuro-call-controls{
+    min-height:64px;gap:6px;flex-wrap:nowrap;justify-content:center;padding:7px 0 0;
+    border-top:1px solid rgba(180,196,220,.13);
+  }
+  #kuroCallOverlay .kuro-call-controls button{
+    flex:1 1 0;min-width:0;max-width:84px;min-height:56px;height:56px;gap:4px;
+    padding:4px 2px;border-radius:14px;
+  }
+  #kuroCallOverlay .kuro-call-controls button.end{flex:1.1 1 0;min-width:0;max-width:90px}
+  #kuroCallOverlay .kuro-call-control-icon{width:20px;height:20px}
+  #kuroCallOverlay .kuro-call-control-label{font-size:9px;white-space:nowrap}
+  #kuroCallOverlay .kuro-call-incoming{gap:8px;padding:9px 10px}
+  #kuroCallOverlay .kuro-call-incoming>b{font-size:11px}
+  #kuroCallOverlay .kuro-call-incoming button{min-height:42px;padding:0 13px;font-size:11px}
+  #kuroCallOverlay[data-screen-sharing="true"] .kuro-call-videos{
+    flex:0 0 86px;grid-template-columns:repeat(auto-fit,minmax(82px,115px));grid-auto-rows:78px;gap:5px;
+  }
+  #kuroCallOverlay[data-screen-sharing="true"] .kuro-call-tile{min-height:76px}
+  #kuroCallOverlay[data-screen-sharing="true"] .kuro-call-screen-shares{flex:1;min-height:0;max-height:none}
+  #kuroCallOverlay[data-participants-hidden="true"] .kuro-call-stage-layout{gap:0}
+}
+@media(max-width:380px){
+  #kuroCallOverlay .kuro-call-controls{gap:4px}
+  #kuroCallOverlay .kuro-call-controls button{max-width:76px}
+  #kuroCallOverlay .kuro-call-control-label{font-size:8px}
+}
+@media(prefers-reduced-motion:reduce){
+  #kuroCallOverlay .kuro-call-controls button{transition:none}
+}

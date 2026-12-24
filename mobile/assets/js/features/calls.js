@@ -223,10 +223,18 @@ export function setKuroCallTileVideo(tile,videoTrack){
 
 export function updateKuroCallVisualMode(){
  const overlay=$('#kuroCallOverlay');if(!overlay)return;
- const hasVideo=$$('#kuroCallVideos .kuro-call-tile').some(tile=>tile.dataset.video==='true');
+ const tiles=$('#kuroCallVideos .kuro-call-tile');
+ const hasVideo=tiles.some(tile=>tile.dataset.video==='true');
  const videoMode=kuroCall?.mode==='video'||hasVideo;
  overlay.dataset.mode=videoMode?'video':'audio';
  const badge=$('#kuroCallModeLabel');if(badge)badge.textContent=videoMode?'ビデオ通話':'音声通話';
+ const featured=tiles.find(tile=>tile.dataset.self!=='true'&&tile.dataset.video==='true')||tiles.find(tile=>tile.dataset.self!=='true')||null;
+ let secondaryIndex=0;
+ for(const tile of tiles){
+  const isFeatured=tile===featured;
+  tile.classList.toggle('kuro-call-featured',isFeatured);
+  tile.style.setProperty('--meeting-secondary-index',String(isFeatured||tile.dataset.self==='true'?0:secondaryIndex++));
+ }
  syncKuroCallParticipantList();
 }
 
@@ -500,7 +508,7 @@ export async function finishKuroCall(notify=true,signalType='end'){
  if(notify&&signalPayload){if(inviteTask)inviteTask.then(sendEnd,sendEnd);else sendEnd()}kuroCallInviteTask=null;
  const client=kuroAgoraClient;kuroAgoraClient=null;const tracks=[kuroLocalAudio,kuroLocalVideo];
  kuroLocalAudio=null;kuroLocalVideo=null;kuroAgoraJoinTask=null;kuroCall=null;kuroMicEnabled=true;kuroCameraEnabled=true;kuroCallMinimized=false;kuroCallUiState='';
- if($('#kuroCallOverlay'))$('#kuroCallOverlay').hidden=true;if($('#kuroCallMiniBar'))$('#kuroCallMiniBar').hidden=true;if($('#kuroCallVideos'))$('#kuroCallVideos').replaceChildren();$('#kuroCallScreenShares')?.replaceChildren();kuroCallScreenShares.clear();kuroCallScreenShareUids.clear();syncKuroCallMiniBar();
+ if($('#kuroCallOverlay')){$('#kuroCallOverlay').hidden=true;$('#kuroCallOverlay').dataset.panel='none';}if($('#kuroCallMiniBar'))$('#kuroCallMiniBar').hidden=true;if($('#kuroCallVideos'))$('#kuroCallVideos').replaceChildren();$('#kuroCallScreenShares')?.replaceChildren();kuroCallScreenShares.clear();kuroCallScreenShareUids.clear();syncKuroCallMiniBar();
  try{if(client)await client.leave()}catch(error){console.warn('Agora leave failed',error)}for(const track of tracks){try{track?.stop();track?.close()}catch(_){}}
  try{await stopKuroCallBackgroundService()}catch(error){console.warn('Call background service stop failed',error)}
  kuroCallEnding=false;
@@ -629,11 +637,12 @@ function syncKuroCallMeetingPanels(panel){
   ['chat','kuroCallChatToggle','kuroCallTabChat','チャット','kuroCallChatPanel'],
   ['settings','kuroCallSettingsToggle','kuroCallTabSettings','設定','kuroCallSettingsPanel']
  ];
- for(const [name,toolbarId,tabId,label] of definitions){
+ for(const [name,toolbarId,tabId,label,contentId] of definitions){
   const activeItem=active===name;
-  const toolbar=$('#'+toolbarId),tab=$('#'+tabId);
+  const toolbar=$('#'+toolbarId),tab=$('#'+tabId),content=$('#'+contentId);
   if(toolbar){toolbar.setAttribute('aria-pressed',String(activeItem));toolbar.setAttribute('aria-label',activeItem?label+'パネルを閉じる':label+'パネルを表示する')}
   if(tab)tab.setAttribute('aria-selected',String(activeItem));
+  if(content)content.hidden=!activeItem;
  }
  const title=$('#kuroCallPanelTitle');if(title)title.textContent=active==='chat'?'会議チャット':active==='settings'?'会議の設定':'参加者';
  if(active==='chat')loadKuroCallMeetingChat(false);

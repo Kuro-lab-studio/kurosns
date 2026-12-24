@@ -1855,12 +1855,13 @@ async function persistAgoraCallHistory(env,conversationType,conversationId,callI
  let history={};try{history=JSON.parse(existing.payload||"{}").callHistory||{}}catch{}
  if(String(history.callId||"")!==callId)return null;
  if(["completed","missed","declined","busy","cancelled"].includes(String(history.status||"")))return history;
- if(signalType==="accept"&&history.status==="ringing")history={...history,status:"connected",connectedAt:ts,acceptedBy:String(actor.id)};
+ if(signalType==="accept"&&String(actor.id)!==String(history.callerId||"")&&history.status==="ringing")history={...history,status:"connected",connectedAt:ts,acceptedBy:String(actor.id)};
  else if((signalType==="reject"||signalType==="busy")&&conversationType==="group"&&history.status==="ringing"){
   const responses=history.responses&&typeof history.responses==="object"?history.responses:{};
   history={...history,responses:{...responses,[String(actor.id)]:signalType==="reject"?"declined":"busy"}};
  }else if(signalType==="reject"&&conversationType==="dm"&&history.status==="ringing")history={...history,status:"declined",endedAt:ts,durationSeconds:0};
  else if(signalType==="busy"&&conversationType==="dm"&&history.status==="ringing")history={...history,status:"busy",endedAt:ts,durationSeconds:0};
+ else if(signalType==="timeout"&&String(actor.id)===String(history.callerId||"")&&history.status==="ringing")history={...history,status:"missed",endedAt:ts,durationSeconds:0};
  else if(signalType==="end"){
   const connectedAt=Number(history.connectedAt||0),callerEnded=String(actor.id)===String(history.callerId||"");
   history={...history,status:connectedAt?"completed":callerEnded?"cancelled":"missed",endedAt:ts,durationSeconds:connectedAt?Math.max(0,Math.floor((ts-connectedAt)/1000)):0};
@@ -1898,9 +1899,11 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
  }
  const signalType=String(input.signalType||"");
  const mode=input.mode==="video"?"video":"audio";
- if(!["invite","accept","reject","end","busy"].includes(signalType))return bad("通話イベントが正しくありません",400);
+ if(!["invite","accept","reject","end","busy","timeout"].includes(signalType))return bad("通話イベントが正しくありません",400);
  if(!env.REALTIME)return bad("通話通知用Realtimeが利用できません",503);
- await persistAgoraCallHistory(env,conversationType,conversationId,callId,user,signalType,mode);
+ const callHistory=await persistAgoraCallHistory(env,conversationType,conversationId,callId,user,signalType,mode);
+ if(signalType==="timeout"&&callHistory?.status!=="missed")return json({ok:true,ignored:true,status:String(callHistory?.status||"unknown")});
+ if(signalType==="accept"&&callHistory?.status!=="connected")return json({ok:true,ignored:true,status:String(callHistory?.status||"unknown")});
  const event={
   type:"call_signal",signalType,callId,conversationType,conversationId,
   fromUserId:String(user.id),fromName:String(user.name||user.handle||"ユーザー"),

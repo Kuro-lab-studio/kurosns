@@ -176,7 +176,12 @@
 }
 #kuroCallOverlay .kuro-meeting-toolbar button:hover:not(:disabled){border-color:#6482a4;background:#263b52}
 #kuroCallOverlay .kuro-meeting-toolbar button:disabled{opacity:.45;cursor:not-allowed}
-#kuroCallOverlay .kuro-meeting-toolbar button[aria-pressed="true"]:not(.end){border-color:#a65360;background:#402833;color:#ffe8eb}
+#kuroCallOverlay #kuroCallMic[aria-pressed="true"],
+#kuroCallOverlay #kuroCallCamera[aria-pressed="true"]{border-color:#a65360;background:#402833;color:#ffe8eb}
+#kuroCallOverlay #kuroCallShareScreen[aria-pressed="true"],
+#kuroCallOverlay #kuroCallParticipantsToggle[aria-pressed="true"],
+#kuroCallOverlay #kuroCallChatToggle[aria-pressed="true"],
+#kuroCallOverlay #kuroCallSettingsToggle[aria-pressed="true"]{border-color:#5b86b7;background:#223d59;color:#f5f9ff}
 #kuroCallOverlay .kuro-meeting-toolbar button.end{flex:0 1 92px;border-color:#c93d4b;background:#d64251;color:#fff}
 #kuroCallOverlay .kuro-meeting-toolbar .kuro-meeting-icon{width:22px;height:22px;flex:none}
 #kuroCallOverlay .kuro-meeting-toolbar .kuro-meeting-control-label{font-size:10px;line-height:1.2;white-space:nowrap}

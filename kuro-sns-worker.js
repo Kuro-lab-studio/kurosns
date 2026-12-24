@@ -1868,8 +1868,13 @@ async function persistAgoraCallHistory(env,conversationType,conversationId,callI
  }
  const duration=Number(history.durationSeconds||0);
  const bodyText=history.status==="completed"?(history.mode==="video"?"ビデオ通話":"音声通話")+"・"+Math.floor(duration/60)+"分"+(duration%60)+"秒":history.status==="missed"?"不在着信":history.status==="declined"?"応答なし":history.status==="busy"?"相手は通話中です":history.status==="cancelled"?"発信をキャンセルしました":history.mode==="video"?"ビデオ通話":"音声通話";
- await run(stmt(db,"UPDATE "+table+" SET body=?,payload=? WHERE id=? AND "+keyColumn+"=?",bodyText,JSON.stringify({callHistory:history}),existing.id,conversationId));
+ const activeCallGuard=(signalType==="timeout"||signalType==="accept")?" AND json_extract(payload,'$.callHistory.status')='ringing'":"";
+ await run(stmt(db,"UPDATE "+table+" SET body=?,payload=? WHERE id=? AND "+keyColumn+"=?"+activeCallGuard,bodyText,JSON.stringify({callHistory:history}),existing.id,conversationId));
  await run(stmt(db,"UPDATE "+conversationTable+" SET updated_at=? WHERE id=?",ts,conversationId));
+ if(signalType==="timeout"||signalType==="accept"){
+  const latest=await first(stmt(db,"SELECT payload FROM "+table+" WHERE id=? AND "+keyColumn+"=? LIMIT 1",existing.id,conversationId));
+  if(latest){try{history=JSON.parse(latest.payload||"{}").callHistory||history}catch{}}
+ }
  const message={id:existing.id,senderId:String(history.callerId||actor.id),text:bodyText,media:[],ts:Number(existing.created_at||ts),callHistory:history,delivery:"sent"};
  await Promise.all(participants.map(memberId=>broadcast(env,memberId,{type:"message",conversationId,group:conversationType==="group",message})));
  return history;

@@ -136,6 +136,29 @@ test("desktop and mobile Service Worker precache URLs match their lazy module ve
 });
 
 
+test("desktop and mobile call screens use the responsive Teams-inspired stage and participant rail",()=>{
+ const targets=[
+  {html:"index.html",calls:"assets/js/features/calls.js",loader:"assets/js/kuro-sns-feature-loader.js",worker:"sw.js"},
+  {html:"mobile/index.html",calls:"mobile/assets/js/features/calls.js",loader:"mobile/assets/js/kuro-sns-feature-loader.js",worker:"mobile/mobile-sw.js"}
+ ];
+ for(const target of targets){
+  const html=fs.readFileSync(new URL("./"+target.html,import.meta.url),"utf8");
+  const calls=fs.readFileSync(new URL("./"+target.calls,import.meta.url),"utf8");
+  const loader=fs.readFileSync(new URL("./"+target.loader,import.meta.url),"utf8");
+  const worker=fs.readFileSync(new URL("./"+target.worker,import.meta.url),"utf8");
+  assert.ok(html.includes('class="kuro-call-stage-layout"'),target.html+" stage layout");
+  assert.ok(html.includes('id="kuroCallParticipants"'),target.html+" participant panel");
+  assert.ok(html.includes('id="kuroCallParticipantList"'),target.html+" participant list");
+  assert.ok(html.includes('id="kuroCallTeamsLayout"'),target.html+" Teams layout styles");
+  assert.ok(html.includes("kuro-sns-feature-loader.js?v=20261224-teamscallui1"),target.html+" refreshed loader");
+  assert.ok(loader.includes("features/calls.js?v=20261224-teamscallui1"),target.loader+" refreshed call import");
+  assert.ok(calls.includes("export function syncKuroCallParticipantList()"),target.calls+" participant renderer");
+  assert.ok(calls.includes("appendChild(box);syncKuroCallParticipantList();"),target.calls+" participant insertion sync");
+  assert.ok(calls.includes("delete kuroCall.remoteProfiles[uid]"),target.calls+" leave roster cleanup");
+  assert.ok(worker.includes("20261224-teamscallui1"),target.worker+" cache generation");
+  assert.ok(worker.includes("features/calls.js?v=20261224-teamscallui1"),target.worker+" precached call module");
+ }
+});
 test("desktop and mobile screens omit redundant helper copy while retaining important guidance",()=>{
  const htmlFiles=["index.html","mobile/index.html"];
  for(const file of htmlFiles){

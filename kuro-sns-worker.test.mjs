@@ -2436,7 +2436,7 @@ test("KURO SNS desktop and mobile calls use a standalone Teams-style meeting she
   const html=fs.readFileSync(new URL(path,import.meta.url),"utf8");
   assert.match(html,/class="kuro-meeting-shell"/,path+" does not use the new meeting shell");
   assert.match(html,/class="kuro-meeting-stage"/,path+" is missing the main meeting stage");
-  assert.match(html,/id="kuroCallParticipants"[^>]*class="kuro-meeting-sidepanel"/,path+" is missing the meeting side panel");
+  assert.match(html,/class="kuro-meeting-sidepanel" id="kuroCallParticipants"/,path+" is missing the meeting side panel");
   assert.match(html,/id="kuroCallChatForm"/,path+" is missing the meeting chat composer");
   assert.match(html,/id="kuroCallSettingsPanel"/,path+" is missing meeting settings");
   assert.match(html,/kuro-call-meeting\.css\?v=20261224-teamscallui3/,path+" is not loading the new meeting stylesheet");

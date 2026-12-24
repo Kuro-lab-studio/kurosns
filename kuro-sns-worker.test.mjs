@@ -3611,6 +3611,26 @@ test("realtime retry queue schedules failed delivery with exponential backoff",a
 });
 
 
+test("malformed realtime publish acknowledgements are retried instead of treated as offline",async()=>{
+ const calls=[],queued=[];
+ const env={
+  REALTIME:{
+   idFromName:name=>name,
+   get:name=>({fetch:async()=>{
+    calls.push(name);
+    return new Response("not-json",{status:200});
+   }})
+  },
+  REALTIME_RETRY_QUEUE:{async send(message,options){queued.push({message,options});return{}}}
+ };
+ const result=await broadcastToRecipients(env,[USER_ID],{type:"message",eventId:"invalid-ack-event"},1);
+ assert.deepEqual(result,{recipientCount:1,deliveredRecipients:0,queuedRecipients:1,failedRecipients:0});
+ assert.equal(calls.length,3,"malformed success responses should get the short publish retry policy");
+ assert.equal(queued.length,1,"the event should be placed on the retry queue after short retries");
+ assert.equal(queued[0].message.event.eventId,"invalid-ack-event","the event ID must remain stable across retries");
+ assert.equal(queued[0].message.lastError,"invalid_publish_ack");
+});
+
 test("permanent realtime publish errors are not added to the retry queue",async()=>{
  let sendAttempts=0,queueWrites=0;
  const env={

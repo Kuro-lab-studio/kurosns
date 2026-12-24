@@ -1119,7 +1119,8 @@ async function publishRealtimeOnce(env,userId,event){
   // A malformed or incomplete 2xx response can mean a publish protocol failure;
   // retry it instead of silently dropping an event as if the recipient were offline.
   if(!result||typeof result!=="object"||Array.isArray(result)||result.ok!==true||
-     typeof result.connected!=="boolean"||!Number.isFinite(Number(result.delivered))){
+     typeof result.connected!=="boolean"||typeof result.delivered!=="number"||
+     !Number.isFinite(result.delivered)||result.delivered<0){
    return{ok:false,retryable:true,status:Number(response?.status)||0,reason:"invalid_publish_ack"};
   }
   const delivered=Number(result.delivered);
@@ -1186,14 +1187,30 @@ export async function processRealtimeRetryBatch(batch,env){
  }
  return{received:messages.length,acknowledged,retried};
 }
+function shouldSampleRealtimeOutcomeLog(eventId){
+ const value=String(eventId||"");
+ let hash=2166136261;
+ for(let index=0;index<value.length;index++){
+  hash^=value.charCodeAt(index);
+  hash=Math.imul(hash,16777619);
+ }
+ return((hash>>>0)%10)===0;
+}
+function logRealtimeNormalOutcome(outcome,userId,event){
+ if(!shouldSampleRealtimeOutcomeLog(event?.eventId))return;
+ console.info("[kuro-sns-worker] realtime delivery "+outcome,{
+  outcome,userId,eventId:String(event?.eventId||""),
+  reason:outcome==="offline"?"no_connected_clients":null
+ });
+}
 async function broadcast(env,userId,event){
  if(!userId||!event||typeof event!=="object")return"failed";
  const packet=withRealtimeEventId(event);
  const result=await publishRealtimeWithRetries(env,userId,packet,3);
- if(result.ok)return"delivered";
+ if(result.ok){logRealtimeNormalOutcome("delivered",userId,packet);return"delivered";}
  // An offline recipient receives persisted chat changes through the incremental
- // /changes endpoint after reconnecting; do not retry or log this as a delivery error.
- if(result.reason==="no_connected_clients")return"offline";
+ // /changes endpoint after reconnecting; sample these separately from real failures.
+ if(result.reason==="no_connected_clients"){logRealtimeNormalOutcome("offline",userId,packet);return"offline";}
  if(!result.retryable){
   console.warn("[kuro-sns-worker] realtime publish rejected permanently",{userId,eventId:packet.eventId,status:result.status||null,reason:result.reason});
   return"failed";

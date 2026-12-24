@@ -164,7 +164,7 @@ export function renderKuroCallUi(state){
  }else if(kuroCall.remoteProfiles){
   for(const [uid,profile] of Object.entries(kuroCall.remoteProfiles))addKuroCallTile(uid,profile.name,null,profile.avatar);
  }
- updateKuroCallVisualMode();syncKuroCallMiniBar();
+ updateKuroCallVisualMode();syncKuroCallParticipantList();syncKuroCallMiniBar();
 }
 
 export function getKuroCallRemoteProfile(uid){
@@ -174,6 +174,34 @@ export function getKuroCallRemoteProfile(uid){
  return {name:'参加者 '+uid,avatar:''};
 }
 
+export function syncKuroCallParticipantList(){
+ const root=$('#kuroCallParticipantList');if(!root)return;
+ const participants=[],seen=new Set();
+ const add=(key,name,avatar,self=false,video=false)=>{
+  const identity=String(key||name||'');if(!identity||seen.has(identity))return;
+  seen.add(identity);participants.push({key:identity,name:String(name||'参加者'),avatar:String(avatar||''),self,video});
+ };
+ const localTile=$('#kuroCallVideos')?.querySelector('[data-self="true"]');
+ if(localTile||kuroAgoraClient)add('self','あなた',ME?.avatar||'',true,localTile?.dataset.video==='true');
+ const profiles=Object.entries(kuroCall?.remoteProfiles||{});
+ for(const [uid,profile] of profiles)add(uid,profile?.name||('参加者 '+uid),profile?.avatar||'',false,$('#kuroCallVideos')?.querySelector('[data-uid="'+CSS.escape(String(uid))+'"]')?.dataset.video==='true');
+ if(!profiles.length&&kuroCall?.peer)add(kuroCall.peer.id||'peer',kuroCall.peer.name||'通話相手',kuroCall.peer.avatar||'');
+ if(!participants.length&&kuroCall?.conversationName)add('conversation',kuroCall.conversationName,'');
+ const count=$('#kuroCallParticipantCount');if(count)count.textContent=String(participants.length);
+ root.replaceChildren();
+ if(!participants.length){
+  root.appendChild(h('div','kuro-call-participant-empty',kuroCallUiState==='outgoing'?'相手の参加を待っています…':'参加者情報を取得しています…'));return;
+ }
+ for(const participant of participants){
+  const row=h('div','kuro-call-participant'),avatar=h('span','kuro-call-participant-avatar'),copy=h('span','kuro-call-participant-copy');
+  avatar.appendChild(av(participant.name,36,participant.avatar));
+  copy.append(h('b','',participant.name),h('small','',participant.self?'あなた':participant.video?'ビデオ参加':'参加中'));
+  const state=h('span','kuro-call-participant-state',participant.video?'▣':'●');
+  state.setAttribute('aria-label',participant.video?'ビデオあり':'参加中');
+  row.append(avatar,copy,state);root.appendChild(row);
+ }
+}
+
 export function addKuroCallTile(uid,label,videoTrack=null,avatarUrl=''){
  const key=String(uid),displayName=label||('参加者 '+uid),box=h('div','kuro-call-tile');
  box.dataset.uid=key;box.dataset.self=displayName==='あなた'?'true':'false';box.dataset.video='false';
@@ -181,7 +209,7 @@ export function addKuroCallTile(uid,label,videoTrack=null,avatarUrl=''){
  avatar.classList.add('kuro-call-avatar');
  const video=h('div','kuro-call-tile-video');media.append(avatar,video);
  const caption=h('span','kuro-call-tile-caption',displayName);
- box.append(media,caption);$('#kuroCallVideos').appendChild(box);
+ box.append(media,caption);$('#kuroCallVideos').appendChild(box);syncKuroCallParticipantList();
  if(videoTrack)setKuroCallTileVideo(box,videoTrack);
  return box;
 }
@@ -201,6 +229,7 @@ export function updateKuroCallVisualMode(){
  const videoMode=kuroCall?.mode==='video'||hasVideo;
  overlay.dataset.mode=videoMode?'video':'audio';
  const badge=$('#kuroCallModeLabel');if(badge)badge.textContent=videoMode?'ビデオ通話':'音声通話';
+ syncKuroCallParticipantList();
 }
 
 export function syncKuroCallHeaderAvatar(){
@@ -220,7 +249,7 @@ export function rememberKuroCallParticipant(packet){
  if(!kuroCall.initiator&&packet.signalType==='invite')kuroCall.peer=profile;
  if(!kuroCall.peer&&kuroCall.conversationType==='dm')kuroCall.peer=profile;
  if(uid&&kuroAgoraClient&&kuroCallUiState!=='incoming'&&!$('#kuroCallVideos').querySelector('[data-uid="'+CSS.escape(uid)+'"]'))addKuroCallTile(uid,profile.name,null,profile.avatar);
- syncKuroCallHeaderAvatar();
+ syncKuroCallHeaderAvatar();syncKuroCallParticipantList();
 }
 
 let kuroCallJoinStage='接続準備';
@@ -309,7 +338,7 @@ async function runKuroAgoraJoin(waitingForPeer=false){
  });
  client.on('user-left',user=>{
   if(!kuroCall||String(kuroCall.callId)!==callId)return;
-  playKuroCallCue('left');const uid=String(user.uid);if(kuroCallScreenShareUids.has(uid))removeKuroCallScreenShare(uid);else $('#kuroCallVideos').querySelector('[data-uid="'+uid+'"]')?.remove();updateKuroCallVisualMode();
+  playKuroCallCue('left');const uid=String(user.uid);if(kuroCallScreenShareUids.has(uid))removeKuroCallScreenShare(uid);else $('#kuroCallVideos').querySelector('[data-uid="'+uid+'"]')?.remove();syncKuroCallParticipantList();updateKuroCallVisualMode();
  });
  client.on('token-privilege-will-expire',async()=>{
   try{if(!kuroCall||String(kuroCall.callId)!==callId)return;const fresh=await requestKuroCallToken(callSnapshot);assertKuroCallSession(callId,client);await client.renewToken(fresh.token)}catch(error){console.warn('Agora token renewal failed',error);updateKuroCallStatus('接続の更新に失敗しました。通話を終了して再接続してください。')}

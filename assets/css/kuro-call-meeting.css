@@ -6,6 +6,7 @@
   color-scheme:dark;background:var(--meeting-bg);color:var(--meeting-text);
 }
 #kuroCallOverlay[hidden],#kuroCallMiniBar[hidden]{display:none!important}
+#kuroCallOverlay [hidden]{display:none!important}
 #kuroCallOverlay.kuro-meeting-overlay{
   position:fixed;inset:0;z-index:5000;display:flex;align-items:stretch;justify-content:center;
   overflow:hidden;background:#080d14;color:var(--meeting-text);

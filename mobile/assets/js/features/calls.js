@@ -228,12 +228,13 @@ export function updateKuroCallVisualMode(){
  const videoMode=kuroCall?.mode==='video'||hasVideo;
  overlay.dataset.mode=videoMode?'video':'audio';
  const badge=$('#kuroCallModeLabel');if(badge)badge.textContent=videoMode?'ビデオ通話':'音声通話';
- const featured=tiles.find(tile=>tile.dataset.self!=='true'&&tile.dataset.video==='true')||tiles.find(tile=>tile.dataset.self!=='true')||null;
+ const featured=tiles.find(tile=>tile.dataset.self!=='true'&&tile.dataset.video==='true')||tiles.find(tile=>tile.dataset.self!=='true')||tiles.find(tile=>tile.dataset.self==='true')||null;
  let secondaryIndex=0;
  for(const tile of tiles){
   const isFeatured=tile===featured;
   tile.classList.toggle('kuro-call-featured',isFeatured);
-  tile.style.setProperty('--meeting-secondary-index',String(isFeatured||tile.dataset.self==='true'?0:secondaryIndex++));
+  const left=14+(isFeatured||tile.dataset.self==='true'?0:secondaryIndex++*122);
+  tile.style.setProperty('--meeting-secondary-left',left+'px');
  }
  syncKuroCallParticipantList();
 }

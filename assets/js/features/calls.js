@@ -186,7 +186,7 @@ export function syncKuroCallParticipantList(){
  const profiles=Object.entries(kuroCall?.remoteProfiles||{});
  for(const [uid,profile] of profiles)add(uid,profile?.name||('参加者 '+uid),profile?.avatar||'',false,$('#kuroCallVideos')?.querySelector('[data-uid="'+CSS.escape(String(uid))+'"]')?.dataset.video==='true');
  if(!profiles.length&&kuroCall?.peer)add(kuroCall.peer.id||'peer',kuroCall.peer.name||'通話相手',kuroCall.peer.avatar||'');
- if(!participants.length&&kuroCall?.conversationName)add('conversation',kuroCall.conversationName,'');
+
  const count=$('#kuroCallParticipantCount');if(count)count.textContent=String(participants.length);
  root.replaceChildren();
  if(!participants.length){
@@ -338,7 +338,7 @@ async function runKuroAgoraJoin(waitingForPeer=false){
  });
  client.on('user-left',user=>{
   if(!kuroCall||String(kuroCall.callId)!==callId)return;
-  playKuroCallCue('left');const uid=String(user.uid);if(kuroCallScreenShareUids.has(uid))removeKuroCallScreenShare(uid);else $('#kuroCallVideos').querySelector('[data-uid="'+uid+'"]')?.remove();syncKuroCallParticipantList();updateKuroCallVisualMode();
+  playKuroCallCue('left');const uid=String(user.uid);const leavingProfile=kuroCall.remoteProfiles?.[uid];if(leavingProfile&&kuroCall.peer===leavingProfile)kuroCall.peer=null;if(kuroCall.remoteProfiles)delete kuroCall.remoteProfiles[uid];if(kuroCallScreenShareUids.has(uid))removeKuroCallScreenShare(uid);else $('#kuroCallVideos').querySelector('[data-uid="'+uid+'"]')?.remove();syncKuroCallParticipantList();updateKuroCallVisualMode();
  });
  client.on('token-privilege-will-expire',async()=>{
   try{if(!kuroCall||String(kuroCall.callId)!==callId)return;const fresh=await requestKuroCallToken(callSnapshot);assertKuroCallSession(callId,client);await client.renewToken(fresh.token)}catch(error){console.warn('Agora token renewal failed',error);updateKuroCallStatus('接続の更新に失敗しました。通話を終了して再接続してください。')}

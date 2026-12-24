@@ -1887,8 +1887,10 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
  const callId=String(input.callId||"");
  if(!PROFILE_UUID.test(callId))return bad("通話IDが正しくありません",400);
  const members=await getCallParticipants(env,conversationType,conversationId,user.id);
- const digest=await sha256Hex("kuro-agora-uid:"+user.id);
- const uid=(Number.parseInt(digest.slice(0,8),16)>>>0)||1;
+ const streamType=kind==="token"&&input.streamType==="screen"?"screen":"camera";
+ const digest=await sha256Hex(streamType==="screen"?"kuro-agora-screen-uid:"+user.id+":"+callId:"kuro-agora-uid:"+user.id);
+ let uid=(Number.parseInt(digest.slice(0,8),16)>>>0)||1;
+ if(streamType==="screen"){const cameraDigest=await sha256Hex("kuro-agora-uid:"+user.id),cameraUid=(Number.parseInt(cameraDigest.slice(0,8),16)>>>0)||1;if(uid===cameraUid)uid=uid===4294967295?1:uid+1;}
  if(kind==="token"){
   const channel="kuro_"+(await sha256Hex("kuro-agora-call:"+conversationType+":"+conversationId+":"+callId)).slice(0,48);
   const certificate=String(env.AGORA_APP_CERTIFICATE||"").trim();
@@ -1905,15 +1907,24 @@ async function handleAgoraCallRoute(request,env,user,kind,ctx){
  }
  const signalType=String(input.signalType||"");
  const mode=input.mode==="video"?"video":"audio";
- if(!["invite","accept","reject","end","busy","timeout"].includes(signalType))return bad("通話イベントが正しくありません",400);
+ if(!["invite","accept","reject","end","busy","timeout","screen_start","screen_stop"].includes(signalType))return bad("通話イベントが正しくありません",400);
+ const isScreenSignal=signalType==="screen_start"||signalType==="screen_stop";
+ const screenAgoraUid=Number(input.screenAgoraUid||0);
+ if(isScreenSignal){
+  const expectedDigest=await sha256Hex("kuro-agora-screen-uid:"+user.id+":"+callId);
+  let expectedUid=(Number.parseInt(expectedDigest.slice(0,8),16)>>>0)||1;
+  const cameraDigest=await sha256Hex("kuro-agora-uid:"+user.id),cameraUid=(Number.parseInt(cameraDigest.slice(0,8),16)>>>0)||1;
+  if(expectedUid===cameraUid)expectedUid=expectedUid===4294967295?1:expectedUid+1;
+  if(!Number.isInteger(screenAgoraUid)||screenAgoraUid!==expectedUid)return bad("画面共有IDが正しくありません",400);
+ }
  if(!env.REALTIME)return bad("通話通知用Realtimeが利用できません",503);
- const callHistory=await persistAgoraCallHistory(env,conversationType,conversationId,callId,user,signalType,mode);
+ const callHistory=isScreenSignal?null:await persistAgoraCallHistory(env,conversationType,conversationId,callId,user,signalType,mode);
  if(signalType==="timeout"&&callHistory?.status!=="missed")return json({ok:true,ignored:true,status:String(callHistory?.status||"unknown")});
  if(signalType==="accept"&&callHistory?.status!=="connected")return json({ok:true,ignored:true,status:String(callHistory?.status||"unknown")});
  const event={
   type:"call_signal",signalType,callId,conversationType,conversationId,
   fromUserId:String(user.id),fromName:String(user.name||user.handle||"ユーザー"),
-  fromHandle:String(user.handle||""),fromAvatar:String(user.avatar||""),fromAgoraUid:uid,mode,at:Date.now()
+  fromHandle:String(user.handle||""),fromAvatar:String(user.avatar||""),fromAgoraUid:uid,mode,...(isScreenSignal?{screenAgoraUid}:{}),at:Date.now()
  };
  const recipients=members.filter(memberId=>memberId!==String(user.id));
  await Promise.all(recipients.map(async memberId=>{

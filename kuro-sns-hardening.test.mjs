@@ -153,6 +153,8 @@ test("desktop and mobile call screens use the responsive Teams-inspired stage an
   assert.ok(html.includes("kuro-sns-feature-loader.js?v=20261224-teamscallui1"),target.html+" refreshed loader");
   assert.ok(loader.includes("features/calls.js?v=20261224-teamscallui1"),target.loader+" refreshed call import");
   assert.ok(calls.includes("export function syncKuroCallParticipantList()"),target.calls+" participant renderer");
+  assert.ok(calls.includes("for(const tile of $('#kuroCallVideos .kuro-call-tile'))"),target.calls+" iterates every call tile");
+  assert.ok(!calls.includes("for(const tile of $('#kuroCallVideos .kuro-call-tile'))"),target.calls+" must not iterate a single-element query");
   assert.ok(calls.includes("appendChild(box);syncKuroCallParticipantList();"),target.calls+" participant insertion sync");
   assert.ok(calls.includes("delete kuroCall.remoteProfiles[uid]"),target.calls+" leave roster cleanup");
   assert.ok(worker.includes("20261224-teamscallui1"),target.worker+" cache generation");

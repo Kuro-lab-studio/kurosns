@@ -455,8 +455,40 @@ async function auth(request,env){
  return{id:userId,_accessToken:token,email:authUser.email||"",...profileFromRow(row)};
 }
 const stmt=(db,sql,...args)=>{if(!db||typeof db.prepare!=="function")throw new Error("D1 binding is unavailable for query: "+String(sql||"").slice(0,120));return db.prepare(sql).bind(...args)};
-const all=async s=>(await s.all()).results||[];
-const first=async s=>await s.first();
+
+// D1 retries read-only statements internally, but a brief storage/network failure can
+// still escape after those attempts. Retry only known transient D1 errors here;
+// never retry writes (INSERT/UPDATE/DELETE) without an idempotency guarantee.
+const D1_READ_MAX_ATTEMPTS=3;
+function isTransientD1ReadError(error){
+ const message=String(error?.message||error?.cause?.message||error||"");
+ return /D1_ERROR:\s*(?:internal error\b|db overloaded\b|network connection lost\b|replica disconnected from primary\b|cannot resolve d1 db due to transient issue on remote node\b|d1 db storage operation exceeded timeout\b|d1 db reset because its code was updated\b)/i.test(message);
+}
+export async function retryTransientD1Read(operation,operationName="read"){
+ if(typeof operation!=="function")throw new TypeError("D1 read operation must be a function");
+ for(let attempt=1;attempt<=D1_READ_MAX_ATTEMPTS;attempt++){
+  try{return await operation();}
+  catch(error){
+   if(!isTransientD1ReadError(error))throw error;
+   const originalMessage=String(error?.message||error?.cause?.message||error).slice(0,300);
+   if(attempt>=D1_READ_MAX_ATTEMPTS){
+    const unavailable=new Error("データベースが一時的に利用できません。少し待ってからもう一度お試しください。");
+    unavailable.status=503;
+    unavailable.code="D1_TEMPORARY_UNAVAILABLE";
+    unavailable.d1Attempts=attempt;
+    unavailable.d1OriginalError=originalMessage;
+    unavailable.cause=error;
+    throw unavailable;
+   }
+   const delayMs=100*(2**(attempt-1))+Math.floor(Math.random()*50);
+   console.warn("[kuro-sns-worker] retrying transient D1 read",{operation:operationName,attempt,maxAttempts:D1_READ_MAX_ATTEMPTS,error:originalMessage});
+   await new Promise(resolve=>setTimeout(resolve,delayMs));
+  }
+ }
+ throw new Error("D1 read retry loop exited unexpectedly");
+}
+const all=async s=>(await retryTransientD1Read(()=>s.all(),"all")).results||[];
+const first=async s=>await retryTransientD1Read(()=>s.first(),"first");
 const run=async s=>await s.run();
 const chatChangeLogReadyDbs=new WeakSet();
 async function ensureChatChangeLogSchema(db){
@@ -5478,7 +5510,7 @@ export default {async fetch(request,env,ctx){
   return cors(await route(request,env,user,ctx),request,env);
  }catch(e){
   const status=Number(e?.status)||500;
-  const details={path:url.pathname,method:request.method,status,error:String(e?.message||e),...(status>=500?{stack:String(e?.stack||"").slice(0,1800)}:{})};
+  const details={path:url.pathname,method:request.method,status,error:String(e?.message||e),...(e?.d1OriginalError?{d1Error:String(e.d1OriginalError),d1Attempts:Number(e.d1Attempts)||0}:{}),...(status>=500?{stack:String(e?.stack||"").slice(0,1800)}:{})};
   if(status>=500)console.error("[kuro-sns-worker] request failed",details);
   else console.info("[kuro-sns-worker] request rejected",details);
   try{return cors(json({error:e.message||"Internal Server Error"},status),request,env);}

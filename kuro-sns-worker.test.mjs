@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import worker, {RealtimeHub,stickerAssetGatewayUrl,cloudinaryMediaFromUrl,deleteCloudinaryMediaAfterContentRemoval,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds,isGuestPublicReadRequest} from "./kuro-sns-worker.js";
+import worker, {RealtimeHub,stickerAssetGatewayUrl,cloudinaryMediaFromUrl,deleteCloudinaryMediaAfterContentRemoval,broadcastToRecipients,processRealtimeRetryBatch,realtimeRetryDelaySeconds,isGuestPublicReadRequest,retryTransientD1Read} from "./kuro-sns-worker.js";
 const FRONTEND_FEATURES = ["home", "posts", "search", "community", "settings", "chat", "notifications", "profile", "calls"];
 
 test("guest browsing only bypasses auth for public read-only routes",()=>{
@@ -4162,6 +4162,7 @@ class ChatStateD1 {
    ?{msg:"group_messages",scope:"group_id",mem:"group_members",react:"group_reactions"}
    :{msg:"direct_messages",scope:"conversation_id",mem:"direct_participants",react:"direct_reactions"};
   this.messages=new Map();this.members=new Map();this.reactions=[];this.changes=[];this.writes=[];this.tick=1000;
+  this.failNextFirst=0;this.failNextAll=0;
  }
  addMember(cid,uid,{left=false}={}){this.members.set(cid+":"+uid,{cid,uid,left});return this;}
  addMessage(cid,mid,sender,body){this.messages.set(mid,{id:mid,cid,sender_id:sender,body,media_json:"[]",payload:"{}",reply_to:null,created_at:this.tick++,edited_at:null,deleted_at:null});return this;}
@@ -4178,7 +4179,10 @@ class ChatStateD1 {
      return{success:true};
     }
     db.writes.push({sql,args});
-    if(sql.startsWith("UPDATE "+n.msg+" SET body=?,edited_at=?")){const m=db.messages.get(args[2]);if(m){m.body=args[0];m.edited_at=args[1];}}
+    if(sql.startsWith("INSERT INTO "+n.msg+"(")){
+     const [id,cid,sender_id,body,media_json,reply_to,payload,created_at]=args;
+     db.messages.set(String(id),{id:String(id),cid:String(cid),sender_id:String(sender_id),body,media_json,reply_to,payload,created_at,edited_at:null,deleted_at:null});
+    }else if(sql.startsWith("UPDATE "+n.msg+" SET body=?,edited_at=?")){const m=db.messages.get(args[2]);if(m){m.body=args[0];m.edited_at=args[1];}}
     else if(sql.startsWith("UPDATE "+n.msg+" SET deleted_at=?")){const m=db.messages.get(args[1]);if(m)m.deleted_at=args[0];}
     else if(sql.startsWith("INSERT INTO "+n.react)){
      if(!db.reactions.some(r=>r.message_id===args[0]&&r.user_id===args[1]&&r.reaction===args[2]))db.reactions.push({message_id:args[0],user_id:args[1],reaction:args[2],created_at:args[3]});
@@ -4188,6 +4192,11 @@ class ChatStateD1 {
     return{success:true};
    },
    first:async()=>{
+    if(db.failNextFirst>0){db.failNextFirst--;throw new Error("D1_ERROR: internal error; reference = test-first");}
+    if(sql.startsWith("SELECT id,sender_id,body,media_json,payload,created_at FROM "+n.msg)){
+     const m=db.liveMessage(args[0],args[1]);
+     return m?{id:m.id,sender_id:m.sender_id,body:m.body,media_json:m.media_json,payload:m.payload,created_at:m.created_at}:null;
+    }
     if(sql.startsWith("SELECT sender_id FROM "+n.msg)||sql.startsWith("SELECT sender_id,media_json FROM "+n.msg)){const m=db.liveMessage(args[0],args[1]);return m?{sender_id:m.sender_id,media_json:m.media_json}:null;}
     if(sql.startsWith("SELECT 1 FROM "+n.mem))return db.isMember(String(args[0]),String(args[1]))?{ok:1}:null;
     if(sql.startsWith("SELECT 1 FROM "+n.react))return db.reactions.some(r=>r.message_id===args[0]&&r.user_id===args[1]&&r.reaction===args[2])?{ok:1}:null;
@@ -4195,6 +4204,7 @@ class ChatStateD1 {
     return null;
    },
    all:async()=>{
+    if(db.failNextAll>0){db.failNextAll--;throw new Error("D1_ERROR: internal error; reference = test-all");}
     let results=[];
     if(sql.startsWith("SELECT user_id,reaction FROM "+n.react)){results=db.reactions.filter(r=>r.message_id===args[0]).map(r=>({user_id:r.user_id,reaction:r.reaction}));}
     else if(sql.startsWith("SELECT user_id FROM "+n.mem)){results=[...db.members.values()].filter(m=>m.cid===args[0]&&m.uid!==args[1]&&!m.left).map(m=>({user_id:m.uid}));}
@@ -4238,6 +4248,69 @@ async function chatHistory(ctx,conversationId){
  assert.equal(response.status,200);
  return (await response.json()).items;
 }
+
+test("D1 transient read failures are retried for DM first/all and group membership checks",async t=>{
+ mockSupabaseProfiles(t);
+ const ctx=chatRegressionEnv({realtime:true});
+ const dmFirstId="44444444-4444-4444-8444-444444444444";
+ ctx.DB_DM.failNextFirst=1;
+ let response=await chatCall(ctx.env,"POST","/conversations/"+ctx.DM+"/messages",{clientId:dmFirstId,text:"DM first retry"});
+ assert.equal(response.status,201);
+ assert.equal(ctx.DB_DM.messages.get(dmFirstId)?.body,"DM first retry");
+
+ const dmAllId="55555555-5555-4555-8555-555555555555";
+ ctx.DB_DM.failNextAll=1;
+ response=await chatCall(ctx.env,"POST","/conversations/"+ctx.DM+"/messages",{clientId:dmAllId,text:"DM all retry"});
+ assert.equal(response.status,201);
+ assert.equal(ctx.DB_DM.messages.get(dmAllId)?.body,"DM all retry");
+
+ const groupId="66666666-6666-4666-8666-666666666666";
+ ctx.DB_GROUP.failNextFirst=1;
+ response=await chatCall(ctx.env,"POST","/conversations/"+ctx.GROUP+"/messages",{clientId:groupId,text:"グループ first retry"});
+ assert.equal(response.status,201);
+ assert.equal(ctx.DB_GROUP.messages.get(groupId)?.body,"グループ first retry");
+
+ const sent=ctx.published.filter(packet=>packet.event.type==="message");
+ assert.equal(sent.length,3);
+ assert.equal(new Set(sent.map(packet=>packet.event.eventId)).size,3);
+});
+
+test("D1 transient read retries return 503 after exhaustion and client resubmission stays idempotent",async t=>{
+ mockSupabaseProfiles(t);
+ const ctx=chatRegressionEnv({realtime:true});
+ const clientId="77777777-7777-4777-8777-777777777777";
+ const before=ctx.DB_DM.messages.size;
+ ctx.DB_DM.failNextFirst=3;
+ let response=await chatCall(ctx.env,"POST","/conversations/"+ctx.DM+"/messages",{clientId,text:"再送確認"});
+ assert.equal(response.status,503);
+ const failed=await response.json();
+ assert.match(failed.error,/一時的に利用できません/);
+ assert.equal(ctx.DB_DM.messages.has(clientId),false);
+ assert.equal(ctx.DB_DM.messages.size,before);
+ assert.equal(ctx.DB_DM.writes.filter(write=>write.sql.startsWith("INSERT INTO direct_messages")).length,0);
+
+ response=await chatCall(ctx.env,"POST","/conversations/"+ctx.DM+"/messages",{clientId,text:"再送確認"});
+ assert.equal(response.status,201);
+ assert.equal(ctx.DB_DM.messages.size,before+1);
+ const stored=ctx.DB_DM.messages.get(clientId);
+ assert.ok(stored);
+ response=await chatCall(ctx.env,"POST","/conversations/"+ctx.DM+"/messages",{clientId,text:"再送確認"});
+ assert.equal(response.status,200);
+ assert.equal(ctx.DB_DM.messages.size,before+1);
+ assert.equal(ctx.DB_DM.writes.filter(write=>write.sql.startsWith("INSERT INTO direct_messages")&&write.args[0]===clientId).length,1);
+ const eventIds=ctx.published.filter(packet=>packet.event.message?.id===clientId).map(packet=>packet.event.eventId);
+ assert.ok(eventIds.length>=2);
+ assert.equal(new Set(eventIds).size,1,"a client retry must keep the same realtime event ID");
+});
+
+test("D1 read retry helper does not retry SQL or permission errors",async()=>{
+ let attempts=0;
+ await assert.rejects(
+  retryTransientD1Read(async()=>{attempts++;throw new Error("D1_COLUMN_NOTFOUND: missing column");},"first"),
+  /D1_COLUMN_NOTFOUND/
+ );
+ assert.equal(attempts,1);
+});
 
 test("chat edit: sender can edit their own DM and group message and history shows the new text",async t=>{
  mockSupabaseProfiles(t);

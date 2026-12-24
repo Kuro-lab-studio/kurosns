@@ -2440,8 +2440,9 @@ test("KURO SNS desktop and mobile calls use a standalone Teams-style meeting she
   assert.match(html,/id="kuroCallChatForm"/,path+" is missing the meeting chat composer");
   assert.match(html,/id="kuroCallSettingsPanel"/,path+" is missing meeting settings");
   assert.match(html,/kuro-call-meeting\.css\?v=20261224-teamscallui3/,path+" is not loading the new meeting stylesheet");
+  if(path==="./mobile/index.html")assert.match(html,/href="\.\/assets\/css\/kuro-call-meeting\.css/,path+" is not using its own asset root");
   assert.doesNotMatch(html,/class="kuro-call-panel"/,path+" still contains the legacy call modal panel");
-  for(const legacyStyle of ["kuroCallUiRefresh","kuroCallUiPolish","kuroCallScreenShareStyle"])assert.doesNotMatch(html,new RegExp('style id="'+legacyStyle+'"'),path+" still contains "+legacyStyle);
+  for(const legacyStyle of ["kuroAgoraCallStyles","kuroCallUiRefresh","kuroCallUiPolish","kuroCallScreenShareStyle","kuroCallTeamsLayout"])assert.doesNotMatch(html,new RegExp('style id="'+legacyStyle+'"'),path+" still contains "+legacyStyle);
  }
  const css=fs.readFileSync(new URL("./assets/css/kuro-call-meeting.css",import.meta.url),"utf8");
  assert.match(css,/\.kuro-meeting-toolbar/);

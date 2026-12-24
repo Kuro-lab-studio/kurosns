@@ -2431,6 +2431,32 @@ test("call clear may resolve recipients for a non-caller conversation participan
  assert.deepEqual(result.recipientIds,[PEER_ID]);
 });
 
+test("KURO SNS desktop and mobile calls use a standalone Teams-style meeting shell",()=>{
+ for(const path of ["./index.html","./mobile/index.html"]){
+  const html=fs.readFileSync(new URL(path,import.meta.url),"utf8");
+  assert.match(html,/class="kuro-meeting-shell"/,path+" does not use the new meeting shell");
+  assert.match(html,/class="kuro-meeting-stage"/,path+" is missing the main meeting stage");
+  assert.match(html,/id="kuroCallParticipants"[^>]*class="kuro-meeting-sidepanel"/,path+" is missing the meeting side panel");
+  assert.match(html,/id="kuroCallChatForm"/,path+" is missing the meeting chat composer");
+  assert.match(html,/id="kuroCallSettingsPanel"/,path+" is missing meeting settings");
+  assert.match(html,/kuro-call-meeting\.css\?v=20261224-teamscallui3/,path+" is not loading the new meeting stylesheet");
+  assert.doesNotMatch(html,/class="kuro-call-panel"/,path+" still contains the legacy call modal panel");
+  for(const legacyStyle of ["kuroCallUiRefresh","kuroCallUiPolish","kuroCallScreenShareStyle"])assert.doesNotMatch(html,new RegExp('style id="'+legacyStyle+'"'),path+" still contains "+legacyStyle);
+ }
+ const css=fs.readFileSync(new URL("./assets/css/kuro-call-meeting.css",import.meta.url),"utf8");
+ assert.match(css,/\.kuro-meeting-toolbar/);
+ assert.match(css,/\.kuro-meeting-sidepanel/);
+ assert.match(css,/data-layout="speaker"/);
+ assert.doesNotMatch(css,/\.kuro-call-panel\{/);
+ for(const path of ["./assets/js/features/calls.js","./mobile/assets/js/features/calls.js"]){
+  const calls=fs.readFileSync(new URL(path,import.meta.url),"utf8");
+  assert.match(calls,/syncKuroCallMeetingPanels\('none'\)/,path+" does not reset panel state");
+  assert.match(calls,/API\.messages\(conversationId,null\)/,path+" does not load conversation messages in meeting chat");
+  assert.match(calls,/API\.sendMessage\(conversationId,\{text,clientId\}\)/,path+" does not send meeting chat messages through the conversation API");
+  assert.match(calls,/kuroCallParticipantsToggle.*addEventListener/s,path+" does not bind meeting panel controls");
+ }
+});
+
 test("KURO SNS callers never see or activate incoming answer and reject buttons",()=>{
  for(const path of ["./assets/js/features/calls.js","./mobile/assets/js/features/calls.js"]){
   const source=fs.readFileSync(new URL(path,import.meta.url),"utf8");

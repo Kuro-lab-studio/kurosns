@@ -6,11 +6,11 @@
     "search": () => import("./features/search.js?v=20261223-copycleanup1"),
     "posts": () => import("./features/posts.js?v=20261221-guestmode1"),
     "community": () => import("./features/community.js?v=20261223-copycleanup1"),
-    "settings": () => import("./features/settings.js?v=20261217-paging4"),
+    "settings": () => import("./features/settings.js?v=20261224-settingsui1"),
     "chat": () => import("./features/chat.js?v=20261222-mobilemenu1"),
     "notifications": () => import("./features/notifications.js?v=20261223-readrefresh1"),
     "profile": () => import("./features/profile.js?v=20261223-copycleanup1"),
-    "calls": () => import("./features/calls.js?v=20261224-teamscallui4")
+    "calls": () => import("./features/calls.js?v=20261224-teamscallui1")
   };
   const routes = {
     home: "home", search: "search", discover: "home", thread: "home", workspace: "home",

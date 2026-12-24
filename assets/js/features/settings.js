@@ -1,4 +1,46 @@
 /* KURO SNS desktop settings module. Uses shared runtime state from core.js. */
+function syncSettingsNav(){
+  const nav=$('#settings-nav');if(!nav)return;
+  let title=null,visible=0;
+  const closeTitle=()=>{if(title)title.hidden=visible===0};
+  [...nav.children].forEach(node=>{
+    if(node.classList.contains('settings-nav-title')){closeTitle();title=node;visible=0;return}
+    const entry=node._entry;node.hidden=!!(entry&&entry.hidden);if(!node.hidden)visible++;
+  });
+  closeTitle();
+}
+function setupSettingsLayout(){
+  const view=$('.settings-view'),scroll=$('#settings-content');
+  if(!view||!scroll)return;
+  let card=$('#settings-account');
+  if(!card){card=h('button','settings-account');card.type='button';card.id='settings-account';card.onclick=()=>{viewHandle=null;go('profile')};scroll.prepend(card)}
+  card.replaceChildren();card.hidden=!ME;
+  if(ME){const text=h('span','settings-account-text');text.append(h('b',null,ME.name||''),h('small',null,'@'+(ME.handle||'')+' ・ プロフィールを表示'));card.append(av(ME.name,52,ME.avatar),text,h('span','settings-chevron','›'))}
+  let nav=$('#settings-nav');
+  if(!nav){nav=h('nav','settings-nav');nav.id='settings-nav';nav.setAttribute('aria-label','設定項目');view.insertBefore(nav,scroll)}
+  nav.replaceChildren();
+  const entries=[...scroll.querySelectorAll('[data-settings-entry]')];
+  const select=target=>{
+    entries.forEach(entry=>entry.classList.toggle('settings-selected',entry===target));
+    scroll.querySelectorAll('[data-settings-group]').forEach(group=>group.classList.toggle('settings-current',!!group.querySelector('.settings-selected')));
+    [...nav.querySelectorAll('.settings-nav-item')].forEach(item=>item.setAttribute('aria-current',String(item._entry===target)));
+  };
+  let lastGroup=null;
+  entries.forEach(entry=>{
+    const group=entry.closest('[data-settings-group]');
+    if(group!==lastGroup){lastGroup=group;nav.appendChild(h('div','settings-nav-title',(group&&group.querySelector('h2')||{}).textContent||''))}
+    const icon=entry.querySelector('.settings-link-icon'),sub=entry.querySelector('small:not(.hint)');
+    const item=h('button','settings-nav-item');item.type='button';item._entry=entry;
+    const text=h('span','settings-nav-text');text.append(h('b',null,(entry.querySelector('b')||{}).textContent||''));
+    if(sub)text.appendChild(h('small',null,sub.textContent));
+    item.append(icon?icon.cloneNode(true):h('span','settings-link-icon'),text);
+    const direct=entry.querySelector('a.settings-link,#settings-profile,#settings-logout');
+    item.onclick=()=>{if(direct)direct.click();else select(entry)};
+    nav.appendChild(item);
+  });
+  select(entries[0]);
+  syncSettingsNav();
+}
 export function loadSettingsPage(){
   const themeBox=$('#settings-theme'),densityBox=$('#settings-density'),blockedBox=$('#settings-blocked');
   if(!themeBox||!densityBox||!blockedBox)return;
@@ -24,9 +66,10 @@ export function loadSettingsPage(){
   densityRow.append(densityCopy,densityActions);densityBox.appendChild(densityRow);
   $('#settings-notifications').onclick=()=>openFeatureModal('preferences');
   const search=$('#settings-search');
-  if(search){search.value='';search.oninput=()=>{const q=search.value.trim().toLowerCase();let shown=0;$$('[data-settings-group]').forEach(group=>{let count=0;group.querySelectorAll('[data-settings-entry]').forEach(entry=>{const visible=!q||entry.dataset.settingsEntry.toLowerCase().includes(q)||entry.textContent.toLowerCase().includes(q);entry.hidden=!visible;if(visible)count++});group.hidden=count===0;if(count)shown+=count});$('#settings-no-results').hidden=shown!==0;};}
+  if(search){search.value='';search.oninput=()=>{const q=search.value.trim().toLowerCase();let shown=0;$$('[data-settings-group]').forEach(group=>{let count=0;group.querySelectorAll('[data-settings-entry]').forEach(entry=>{const visible=!q||entry.dataset.settingsEntry.toLowerCase().includes(q)||entry.textContent.toLowerCase().includes(q);entry.hidden=!visible;if(visible)count++});group.hidden=count===0;if(count)shown+=count});$('#settings-no-results').hidden=shown!==0;syncSettingsNav();};}
   $('#settings-profile').onclick=()=>{viewHandle=null;go('profile')};
   $('#settings-logout').onclick=()=>$('#logoutbtn').click();
+  setupSettingsLayout();
   blockedBox.replaceChildren(h('small','hint','ブロック一覧を読み込んでいます…'));
   API.blockedUsers().then(users=>{
     if(!$('#view-settings').classList.contains('active'))return;

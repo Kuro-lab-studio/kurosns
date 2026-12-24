@@ -2431,6 +2431,28 @@ test("call clear may resolve recipients for a non-caller conversation participan
  assert.deepEqual(result.recipientIds,[PEER_ID]);
 });
 
+test("KURO SNS caller joins media immediately and shares one Agora join task",()=>{
+ for(const path of ["./assets/js/features/calls.js","./mobile/assets/js/features/calls.js"]){
+  const source=fs.readFileSync(new URL(path,import.meta.url),"utf8");
+  const start=source.slice(source.indexOf("export async function startKuroCall("),source.indexOf("export async function answerKuroCall("));
+  assert.ok(start.indexOf("const inviteTask=R(")>=0,path+" invite missing");
+  assert.ok(start.indexOf("const joinTask=joinKuroAgoraCall(true)")>start.indexOf("const inviteTask=R("),path+" caller does not join during invite delivery");
+  assert.ok(start.includes("Promise.allSettled([inviteTask,joinTask])"),path+" setup is not awaited together");
+  assert.ok(source.includes("if(kuroAgoraJoinTask)return kuroAgoraJoinTask"),path+" Agora join is not single-flight");
+  assert.ok(source.includes("scheduleKuroCallRingTimeout"),path+" call timeout is missing");
+ }
+});
+
+test("KURO SNS call timeout cannot overwrite an accepted call or be sent by the callee",()=>{
+ const source=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
+ const persistStart=source.indexOf("async function persistAgoraCallHistory("),routeStart=source.indexOf("async function handleAgoraCallRoute("),routeEnd=source.indexOf("const REPORT_TARGET_TYPES",routeStart);
+ const persist=source.slice(persistStart,routeStart),route=source.slice(routeStart,routeEnd);
+ assert.ok(persist.includes('signalType==="timeout"&&String(actor.id)===String(history.callerId||"")&&history.status==="ringing"'));
+ assert.ok(persist.includes('signalType==="accept"&&String(actor.id)!==String(history.callerId||"")&&history.status==="ringing"'));
+ assert.ok(route.includes('signalType==="timeout"&&callHistory?.status!=="missed"'));
+ assert.ok(route.includes('signalType==="accept"&&callHistory?.status!=="connected"'));
+});
+
 test("KURO SNS routes call push through the authenticated Supabase Edge Function",()=>{
   const source=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
   const start=source.indexOf("async function handleAgoraCallRoute(");

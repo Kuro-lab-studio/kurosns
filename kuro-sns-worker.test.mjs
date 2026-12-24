@@ -4303,6 +4303,30 @@ test("D1 transient read retries return 503 after exhaustion and client resubmiss
  assert.equal(new Set(eventIds).size,1,"a client retry must keep the same realtime event ID");
 });
 
+test("D1 simultaneous DM and group sends preserve every distinct client message",async t=>{
+ mockSupabaseProfiles(t);
+ const ctx=chatRegressionEnv({realtime:true});
+ const requests=[
+  {conversationId:ctx.DM,id:"88888888-8888-4888-8888-888888888888",text:"DM同時送信A"},
+  {conversationId:ctx.DM,id:"99999999-9999-4999-8999-999999999999",text:"DM同時送信B"},
+  {conversationId:ctx.GROUP,id:"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",text:"グループ同時送信A"},
+  {conversationId:ctx.GROUP,id:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",text:"グループ同時送信B"}
+ ];
+ const responses=await Promise.all(requests.map(item=>
+  chatCall(ctx.env,"POST","/conversations/"+item.conversationId+"/messages",{clientId:item.id,text:item.text})
+ ));
+ assert.deepEqual(responses.map(response=>response.status),[201,201,201,201]);
+ for(const item of requests){
+  const db=item.conversationId===ctx.DM?ctx.DB_DM:ctx.DB_GROUP;
+  assert.equal(db.messages.get(item.id)?.body,item.text);
+ }
+ assert.equal(ctx.DB_DM.writes.filter(write=>write.sql.startsWith("INSERT INTO direct_messages")).length,2);
+ assert.equal(ctx.DB_GROUP.writes.filter(write=>write.sql.startsWith("INSERT INTO group_messages")).length,2);
+ const events=ctx.published.filter(packet=>packet.event.type==="message");
+ assert.equal(events.length,4);
+ assert.equal(new Set(events.map(packet=>packet.event.eventId)).size,4);
+});
+
 test("D1 read retry helper does not retry SQL or permission errors",async()=>{
  let attempts=0;
  await assert.rejects(

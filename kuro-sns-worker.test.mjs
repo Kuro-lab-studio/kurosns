@@ -287,7 +287,7 @@ test("PATCH /me broadcasts profile_updated to followers",async t=>{
  const REALTIME={idFromName:name=>name,get:name=>({fetch:async(input,init={})=>{
   const request=new Request(input,init);
   realtimeEvents.push({name,event:await request.json()});
-  return jsonResponse({connected:true,delivered:1});
+  return jsonResponse({ok:true,connected:true,delivered:1});
  }})};
  const response=await worker.fetch(new Request("https://example.test/api/me",{
   method:"PATCH",
@@ -4201,7 +4201,7 @@ function chatRegressionEnv({realtime=false}={}){
  const env={SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM,DB_GROUP,DB_SOCIAL:new FakeD1()};
  if(realtime)env.REALTIME={idFromName:name=>name,get:name=>({fetch:async(input,init={})=>{
   published.push({to:name,event:JSON.parse(init.body)});
-  return jsonResponse({connected:true,delivered:1});
+  return jsonResponse({ok:true,connected:true,delivered:1});
  }})};
  return {DM,GROUP,DB_DM,DB_GROUP,env,published};
 }

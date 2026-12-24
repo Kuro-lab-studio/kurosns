@@ -1114,9 +1114,17 @@ async function publishRealtimeOnce(env,userId,event){
    return{ok:false,retryable:status===429||status>=500,status,reason:"http_"+status};
   }
   const result=await parse(response);
-  if(result?.duplicate===true)return{ok:true,retryable:false,duplicate:true,delivered:0};
-  const delivered=Number(result?.delivered||0);
-  if(result?.connected!==true||delivered<1)return{ok:false,retryable:false,reason:"no_connected_clients",delivered};
+  if(result?.duplicate===true&&result?.ok===true)return{ok:true,retryable:false,duplicate:true,delivered:0};
+  // Only an explicit, well-formed "no live sockets" acknowledgement is offline.
+  // A malformed or incomplete 2xx response can mean a publish protocol failure;
+  // retry it instead of silently dropping an event as if the recipient were offline.
+  if(!result||typeof result!=="object"||Array.isArray(result)||result.ok!==true||
+     typeof result.connected!=="boolean"||!Number.isFinite(Number(result.delivered))){
+   return{ok:false,retryable:true,status:Number(response?.status)||0,reason:"invalid_publish_ack"};
+  }
+  const delivered=Number(result.delivered);
+  if(result.connected===false&&delivered===0)return{ok:false,retryable:false,reason:"no_connected_clients",delivered};
+  if(result.connected!==true||delivered<1)return{ok:false,retryable:true,status:Number(response?.status)||0,reason:"invalid_publish_ack",delivered};
   return{ok:true,retryable:false,delivered};
  }catch(error){
   return{ok:false,retryable:true,reason:String(error&&error.message||error).slice(0,240)};

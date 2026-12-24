@@ -2339,15 +2339,7 @@ $('#kuroCallEnd')?.addEventListener('click',()=>finishKuroCall(true));
 $('#kuroCallMic')?.addEventListener('click',()=>toggleKuroCallMic());
 $('#kuroCallCamera')?.addEventListener('click',()=>toggleKuroCallCamera());
 $('#kuroCallShareScreen')?.addEventListener('click',()=>toggleKuroCallScreenShare());
-$('#kuroCallParticipantsToggle')?.addEventListener('click',()=>{
- const overlay=$('#kuroCallOverlay'),button=$('#kuroCallParticipantsToggle');
- if(!overlay||!$('#kuroCallParticipants'))return;
- const hidden=overlay.dataset.participantsHidden!=='true';
- overlay.dataset.participantsHidden=String(hidden);
- button.setAttribute('aria-pressed',String(!hidden));
- button.setAttribute('aria-label',hidden?'参加者一覧を表示する':'参加者一覧を隠す');
- button.title=hidden?'参加者一覧を表示':'参加者一覧を隠す';
-});
+
 
 (function enableKuroCallMiniDragging(){
  const bar=$('#kuroCallMiniBar'),handle=$('#kuroCallMiniHead');

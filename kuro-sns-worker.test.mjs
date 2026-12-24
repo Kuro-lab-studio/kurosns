@@ -2431,6 +2431,20 @@ test("call clear may resolve recipients for a non-caller conversation participan
  assert.deepEqual(result.recipientIds,[PEER_ID]);
 });
 
+test("KURO SNS callers never see or activate incoming answer and reject buttons",()=>{
+ for(const path of ["./assets/js/features/calls.js","./mobile/assets/js/features/calls.js"]){
+  const source=fs.readFileSync(new URL(path,import.meta.url),"utf8");
+  const start=source.indexOf("export function renderKuroCallUi(state){");
+  const end=source.indexOf("\n}\n",start)+3;
+  const render=source.slice(start,end);
+  assert.ok(render.includes("const incoming=state==='incoming'&&kuroCall?.initiator!==true"),path+" does not guard callers from incoming UI");
+  assert.ok(render.includes("const viewState=state==='incoming'&&kuroCall?.initiator===true?'outgoing':state"),path+" does not normalize caller state");
+  assert.ok(render.includes("incomingPanel.hidden=!incoming;incomingPanel.inert=!incoming"),path+" does not hide and inert answer/reject panel");
+  assert.ok(render.includes("if(acceptButton)acceptButton.disabled=true;if(rejectButton)rejectButton.disabled=true"),path+" leaves answer/reject buttons active for caller");
+  assert.ok(render.includes("$('#kuroCallControls').hidden=incoming"),path+" hides normal in-call controls incorrectly");
+ }
+});
+
 test("KURO SNS caller joins media immediately and shares one Agora join task",()=>{
  for(const path of ["./assets/js/features/calls.js","./mobile/assets/js/features/calls.js"]){
   const source=fs.readFileSync(new URL(path,import.meta.url),"utf8");

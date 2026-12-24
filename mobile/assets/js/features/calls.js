@@ -223,7 +223,7 @@ export function setKuroCallTileVideo(tile,videoTrack){
 
 export function updateKuroCallVisualMode(){
  const overlay=$('#kuroCallOverlay');if(!overlay)return;
- const tiles=$('#kuroCallVideos .kuro-call-tile');
+ const tiles=Array.from(document.querySelectorAll('#kuroCallVideos .kuro-call-tile'));
  const hasVideo=tiles.some(tile=>tile.dataset.video==='true');
  const videoMode=kuroCall?.mode==='video'||hasVideo;
  overlay.dataset.mode=videoMode?'video':'audio';

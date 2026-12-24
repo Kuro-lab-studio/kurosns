@@ -2325,6 +2325,7 @@ $('#chatcallvideo')?.addEventListener('click',()=>{$('#chatcallchoices').hidden=
 /* KURO SNS lazy feature: calls.setKuroCallControlLabel */
 /* KURO SNS lazy feature: calls.toggleKuroCallMic */
 /* KURO SNS lazy feature: calls.toggleKuroCallCamera */
+/* KURO SNS lazy feature: calls.toggleKuroCallScreenShare */
 
 
 $('#kuroCallMinimize')?.addEventListener('click',()=>setKuroCallMinimized(true));
@@ -2337,6 +2338,7 @@ $('#kuroCallReject')?.addEventListener('click',()=>rejectKuroCall());
 $('#kuroCallEnd')?.addEventListener('click',()=>finishKuroCall(true));
 $('#kuroCallMic')?.addEventListener('click',()=>toggleKuroCallMic());
 $('#kuroCallCamera')?.addEventListener('click',()=>toggleKuroCallCamera());
+$('#kuroCallShareScreen')?.addEventListener('click',()=>toggleKuroCallScreenShare());
 
 (function enableKuroCallMiniDragging(){
  const bar=$('#kuroCallMiniBar'),handle=$('#kuroCallMiniHead');

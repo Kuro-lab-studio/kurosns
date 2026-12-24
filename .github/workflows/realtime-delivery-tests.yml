@@ -1,6 +1,13 @@
 name: KURO SNS realtime delivery tests
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "kuro-sns-worker.js"
+      - "kuro-sns-worker.test.mjs"
+      - "wrangler.toml"
+      - ".github/workflows/realtime-delivery-tests.yml"
   pull_request:
     branches: [main]
     paths:

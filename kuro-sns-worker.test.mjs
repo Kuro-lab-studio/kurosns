@@ -3648,6 +3648,29 @@ test("permanent realtime publish errors are not added to the retry queue",async(
 });
 
 
+test("realtime delivered and offline outcomes emit sampled structured logs",async t=>{
+ const originalInfo=console.info,logs=[];
+ console.info=(...args)=>logs.push(args);
+ t.after(()=>{console.info=originalInfo});
+ const sampledEventId=Array.from({length:1000},(_,index)=>"sample-"+index).find(value=>{
+  let hash=2166136261;
+  for(let index=0;index<value.length;index++){hash^=value.charCodeAt(index);hash=Math.imul(hash,16777619);}
+  return((hash>>>0)%10)===0;
+ });
+ assert.ok(sampledEventId,"test event should fall into the deterministic 10% sample");
+ const makeEnv=connected=>({REALTIME:{
+  idFromName:name=>name,
+  get:name=>({fetch:async()=>new Response(JSON.stringify({
+   ok:true,connected,delivered:connected?1:0
+  }),{status:200,headers:{"content-type":"application/json"}})})
+ }});
+ await broadcastToRecipients(makeEnv(true),[USER_ID],{type:"message",eventId:sampledEventId},1);
+ assert.ok(logs.some(args=>String(args[0]).includes("realtime delivery delivered")));
+ logs.length=0;
+ await broadcastToRecipients(makeEnv(false),[USER_ID],{type:"message",eventId:sampledEventId},1);
+ assert.ok(logs.some(args=>String(args[0]).includes("realtime delivery offline")));
+});
+
 test("offline realtime recipients are not treated as delivery failures or queued",async()=>{
  let sendAttempts=0,queueWrites=0;
  const env={

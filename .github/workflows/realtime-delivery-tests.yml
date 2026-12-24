@@ -30,4 +30,4 @@ jobs:
         with:
           node-version: 22
       - name: Run realtime Worker and Durable Object regression tests
-        run: node --test --test-name-pattern='[Rr]ealtime' kuro-sns-worker.test.mjs
+        run: node --test --test-name-pattern='[Rr]ealtime|D1' kuro-sns-worker.test.mjs

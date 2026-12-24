@@ -2451,6 +2451,7 @@ test("KURO SNS call timeout cannot overwrite an accepted call or be sent by the 
  assert.ok(persist.includes('signalType==="accept"&&String(actor.id)!==String(history.callerId||"")&&history.status==="ringing"'));
  assert.ok(persist.includes("json_extract(payload,'$.callHistory.status')='ringing'"));
  assert.ok(persist.includes('if(signalType==="timeout"||signalType==="accept"){'));
+ assert.ok(persist.includes('(signalType==="timeout"&&history.status!=="missed")||(signalType==="accept"&&history.status!=="connected")'));
  assert.ok(route.includes('signalType==="timeout"&&callHistory?.status!=="missed"'));
  assert.ok(route.includes('signalType==="accept"&&callHistory?.status!=="connected"'));
 });

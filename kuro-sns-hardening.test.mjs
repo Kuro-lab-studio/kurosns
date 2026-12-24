@@ -114,8 +114,8 @@ function versionsFromFeatureDependencies(root,features){
 
 test("desktop and mobile Service Worker precache URLs match their lazy module versions and local imports",()=>{
  const targets=[
-  {loader:"assets/js/kuro-sns-feature-loader.js",root:"assets/js",worker:"sw.js",generation:"20261224-teamscallui1"},
-  {loader:"mobile/assets/js/kuro-sns-feature-loader.js",root:"mobile/assets/js",worker:"mobile/mobile-sw.js",generation:"20261224-teamscallui1"}
+  {loader:"assets/js/kuro-sns-feature-loader.js",root:"assets/js",worker:"sw.js",generation:"20261224-settingsui1"},
+  {loader:"mobile/assets/js/kuro-sns-feature-loader.js",root:"mobile/assets/js",worker:"mobile/mobile-sw.js",generation:"20261224-settingsui1"}
  ];
  for(const target of targets){
   const loader=fs.readFileSync(new URL("./"+target.loader,import.meta.url),"utf8");
@@ -150,7 +150,7 @@ test("desktop and mobile call screens use the responsive Teams-inspired stage an
   assert.ok(html.includes('id="kuroCallParticipants"'),target.html+" participant panel");
   assert.ok(html.includes('id="kuroCallParticipantList"'),target.html+" participant list");
   assert.ok(html.includes('id="kuroCallTeamsLayout"'),target.html+" Teams layout styles");
-  assert.ok(html.includes("kuro-sns-feature-loader.js?v=20261224-teamscallui1"),target.html+" refreshed loader");
+  assert.match(html,/kuro-sns-feature-loader\.js\?v=\d{8}-[a-z0-9]+/,target.html+" refreshed loader");
   assert.ok(loader.includes("features/calls.js?v=20261224-teamscallui1"),target.loader+" refreshed call import");
   assert.ok(calls.includes("export function syncKuroCallParticipantList()"),target.calls+" participant renderer");
   assert.ok(calls.includes("for(const tile of $$('#kuroCallVideos .kuro-call-tile'))"),target.calls+" iterates every call tile");

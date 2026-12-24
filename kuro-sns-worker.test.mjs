@@ -287,7 +287,7 @@ test("PATCH /me broadcasts profile_updated to followers",async t=>{
  const REALTIME={idFromName:name=>name,get:name=>({fetch:async(input,init={})=>{
   const request=new Request(input,init);
   realtimeEvents.push({name,event:await request.json()});
-  return jsonResponse({connected:true,delivered:1});
+  return jsonResponse({ok:true,connected:true,delivered:1});
  }})};
  const response=await worker.fetch(new Request("https://example.test/api/me",{
   method:"PATCH",
@@ -3611,6 +3611,26 @@ test("realtime retry queue schedules failed delivery with exponential backoff",a
 });
 
 
+test("malformed realtime publish acknowledgements are retried instead of treated as offline",async()=>{
+ const calls=[],queued=[];
+ const env={
+  REALTIME:{
+   idFromName:name=>name,
+   get:name=>({fetch:async()=>{
+    calls.push(name);
+    return new Response("not-json",{status:200});
+   }})
+  },
+  REALTIME_RETRY_QUEUE:{async send(message,options){queued.push({message,options});return{}}}
+ };
+ const result=await broadcastToRecipients(env,[USER_ID],{type:"message",eventId:"invalid-ack-event"},1);
+ assert.deepEqual(result,{recipientCount:1,deliveredRecipients:0,queuedRecipients:1,failedRecipients:0});
+ assert.equal(calls.length,3,"malformed success responses should get the short publish retry policy");
+ assert.equal(queued.length,1,"the event should be placed on the retry queue after short retries");
+ assert.equal(queued[0].message.event.eventId,"invalid-ack-event","the event ID must remain stable across retries");
+ assert.equal(queued[0].message.lastError,"invalid_publish_ack");
+});
+
 test("permanent realtime publish errors are not added to the retry queue",async()=>{
  let sendAttempts=0,queueWrites=0;
  const env={
@@ -3627,6 +3647,29 @@ test("permanent realtime publish errors are not added to the retry queue",async(
  assert.equal(queueWrites,0);
 });
 
+
+test("realtime delivered and offline outcomes emit sampled structured logs",async t=>{
+ const originalInfo=console.info,logs=[];
+ console.info=(...args)=>logs.push(args);
+ t.after(()=>{console.info=originalInfo});
+ const sampledEventId=Array.from({length:1000},(_,index)=>"sample-"+index).find(value=>{
+  let hash=2166136261;
+  for(let index=0;index<value.length;index++){hash^=value.charCodeAt(index);hash=Math.imul(hash,16777619);}
+  return((hash>>>0)%10)===0;
+ });
+ assert.ok(sampledEventId,"test event should fall into the deterministic 10% sample");
+ const makeEnv=connected=>({REALTIME:{
+  idFromName:name=>name,
+  get:name=>({fetch:async()=>new Response(JSON.stringify({
+   ok:true,connected,delivered:connected?1:0
+  }),{status:200,headers:{"content-type":"application/json"}})})
+ }});
+ await broadcastToRecipients(makeEnv(true),[USER_ID],{type:"message",eventId:sampledEventId},1);
+ assert.ok(logs.some(args=>String(args[0]).includes("realtime delivery delivered")));
+ logs.length=0;
+ await broadcastToRecipients(makeEnv(false),[USER_ID],{type:"message",eventId:sampledEventId},1);
+ assert.ok(logs.some(args=>String(args[0]).includes("realtime delivery offline")));
+});
 
 test("offline realtime recipients are not treated as delivery failures or queued",async()=>{
  let sendAttempts=0,queueWrites=0;
@@ -4181,7 +4224,7 @@ function chatRegressionEnv({realtime=false}={}){
  const env={SUPABASE_URL,SUPABASE_ANON_KEY,DB_DM,DB_GROUP,DB_SOCIAL:new FakeD1()};
  if(realtime)env.REALTIME={idFromName:name=>name,get:name=>({fetch:async(input,init={})=>{
   published.push({to:name,event:JSON.parse(init.body)});
-  return jsonResponse({connected:true,delivered:1});
+  return jsonResponse({ok:true,connected:true,delivered:1});
  }})};
  return {DM,GROUP,DB_DM,DB_GROUP,env,published};
 }

@@ -1,5 +1,5 @@
 const KURO_STATIC_CACHE_PREFIX = "kuro-sns-shell-";
-const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261224-settingsui1";
+const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261225-storyswipe1";
 const KURO_APP_DOCUMENT_URL = "/";
 const KURO_SUPABASE_SDK_URL = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0";
 const KURO_APP_SHELL_ASSETS = [
@@ -7,9 +7,9 @@ const KURO_APP_SHELL_ASSETS = [
   "/manifest.webmanifest",
   "/auth/kuro-auth.css?v=20261207shared",
   "/kuro-sns-config.js?v=20261214-kuro2-same-origin3",
-  "/assets/js/kuro-sns-feature-loader.js?v=20261224-settingsui1",
+  "/assets/js/kuro-sns-feature-loader.js?v=20261225-storyswipe1",
   "/assets/js/core.js?v=20261224-teamscallui1",
-  "/assets/js/features/home.js?v=20261223-copycleanup1",
+  "/assets/js/features/home.js?v=20261225-storyswipe1",
   "/assets/js/features/search.js?v=20261223-copycleanup1",
   "/assets/js/features/posts.js?v=20261221-guestmode1",
   "/assets/js/features/community.js?v=20261223-copycleanup1",

@@ -136,7 +136,7 @@ test("desktop and mobile Service Worker precache URLs match their lazy module ve
 });
 
 
-test("desktop and mobile call screens use the responsive Teams-inspired stage and participant rail",()=>{
+test("desktop and mobile call screens use the responsive Teams-style meeting shell and participant panel",()=>{
  const targets=[
   {html:"index.html",calls:"assets/js/features/calls.js",loader:"assets/js/kuro-sns-feature-loader.js",worker:"sw.js"},
   {html:"mobile/index.html",calls:"mobile/assets/js/features/calls.js",loader:"mobile/assets/js/kuro-sns-feature-loader.js",worker:"mobile/mobile-sw.js"}
@@ -146,19 +146,21 @@ test("desktop and mobile call screens use the responsive Teams-inspired stage an
   const calls=fs.readFileSync(new URL("./"+target.calls,import.meta.url),"utf8");
   const loader=fs.readFileSync(new URL("./"+target.loader,import.meta.url),"utf8");
   const worker=fs.readFileSync(new URL("./"+target.worker,import.meta.url),"utf8");
-  assert.ok(html.includes('class="kuro-call-stage-layout"'),target.html+" stage layout");
-  assert.ok(html.includes('id="kuroCallParticipants"'),target.html+" participant panel");
-  assert.ok(html.includes('id="kuroCallParticipantList"'),target.html+" participant list");
-  assert.ok(html.includes('id="kuroCallTeamsLayout"'),target.html+" Teams layout styles");
+  for(const id of ["kuroCallOverlay","kuroCallParticipants","kuroCallParticipantList","kuroCallVideos","kuroCallScreenShares","kuroCallControls"]) assert.ok(html.includes('id="'+id+'"'),target.html+" #"+id);
+  for(const cls of ["kuro-meeting-shell","kuro-meeting-workspace","kuro-meeting-stage","kuro-meeting-sidepanel","kuro-meeting-toolbar"]) assert.ok(html.includes('class="'+cls)||html.includes(" "+cls),target.html+" ."+cls);
+  assert.match(html,/kuro-call-meeting\.css\?v=\d{8}-[a-z0-9]+/,target.html+" meeting stylesheet");
+  assert.ok(!html.includes('class="kuro-call-stage-layout"')&&!html.includes('id="kuroCallTeamsLayout"'),target.html+" must not mix the old call DOM with the meeting shell");
   assert.match(html,/kuro-sns-feature-loader\.js\?v=\d{8}-[a-z0-9]+/,target.html+" refreshed loader");
-  assert.ok(loader.includes("features/calls.js?v=20261224-teamscallui1"),target.loader+" refreshed call import");
+  const callsVersion=(loader.match(/features\/calls\.js\?v=(\d{8}-[a-z0-9]+)/)||[])[1];
+  assert.ok(callsVersion,target.loader+" call import version");
   assert.ok(calls.includes("export function syncKuroCallParticipantList()"),target.calls+" participant renderer");
   assert.ok(calls.includes("for(const tile of $$('#kuroCallVideos .kuro-call-tile'))"),target.calls+" iterates every call tile");
   assert.ok(!calls.includes("for(const tile of $('#kuroCallVideos .kuro-call-tile'))"),target.calls+" must not iterate a single-element query");
   assert.ok(calls.includes("appendChild(box);syncKuroCallParticipantList();"),target.calls+" participant insertion sync");
   assert.ok(calls.includes("delete kuroCall.remoteProfiles[uid]"),target.calls+" leave roster cleanup");
-  assert.ok(worker.includes("20261224-teamscallui1"),target.worker+" cache generation");
-  assert.ok(worker.includes("features/calls.js?v=20261224-teamscallui1"),target.worker+" precached call module");
+  assert.ok(worker.includes("features/calls.js?v="+callsVersion),target.worker+" precached call module matches the loader ("+callsVersion+")");
+  const css=fs.readFileSync(new URL("./"+(target.html==="index.html"?"":"mobile/")+"assets/css/kuro-call-meeting.css",import.meta.url),"utf8");
+  assert.match(css,/@media\s*\(max-width:\s*\d+px\)/,target.html+" responsive meeting layout");
  }
 });
 test("desktop and mobile screens omit redundant helper copy while retaining important guidance",()=>{

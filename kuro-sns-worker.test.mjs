@@ -165,7 +165,7 @@ const profileRow={
  updated_at:"2026-12-04T00:00:00.000Z"
 };
 const jsonResponse=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{"content-type":"application/json"}});
-function mockSupabase(t,{updatedProfile,followerRows=[]}={}){
+function mockSupabase(t,{updatedProfile,followerRows=[],failFollowOffset=null}={}){
  const originalFetch=globalThis.fetch;
  const calls=[];
  let canonicalProfile=profileRow;
@@ -179,7 +179,21 @@ function mockSupabase(t,{updatedProfile,followerRows=[]}={}){
    if(url.searchParams.get("username")==="eq.kuro_admin")return jsonResponse([{id:OFFICIAL_ADMIN_ID,username:"kuro_admin"}]);
    return jsonResponse([canonicalProfile]);
   }
-  if(url.pathname==="/rest/v1/follows")return jsonResponse(followerRows);
+  if(url.pathname==="/rest/v1/follows"){
+   const followerFilter=url.searchParams.get("follower_id"),followingFilter=url.searchParams.get("following_id");
+   const rows=followerRows.filter(row=>(followerFilter?String(row.follower_id)===followerFilter.slice(4):String(row.following_id)===String(followingFilter||"").slice(4)));
+   const range=String(init.headers?.range||"");
+   if(range){
+    const match=range.match(/^(\\d+)-(\\d+)$/);
+    if(!match)throw new Error("Unexpected follows Range header: "+range);
+    const start=Number(match[1]),end=Number(match[2]);
+    if(failFollowOffset!==null&&start===failFollowOffset)return new Response("temporary follows failure",{status:503});
+    const page=rows.slice(start,end+1);
+    const contentRange=page.length?start+"-"+(start+page.length-1)+"/"+rows.length:"*/"+rows.length;
+    return new Response(JSON.stringify(page),{status:200,headers:{"content-type":"application/json","content-range":contentRange}});
+   }
+   return jsonResponse(rows);
+  }
   throw new Error("Unexpected mocked request: "+url.pathname);
  };
  t.after(()=>{globalThis.fetch=originalFetch});
@@ -376,13 +390,18 @@ function mockSupabaseProfiles(t){
   }
   if(url.pathname==="/rest/v1/follows"){
    const method=init.method||"GET";
-   if(method==="HEAD"){
-    const count=url.searchParams.get("select")==="following_id"?4:5;
-    return new Response(null,{status:200,headers:{"content-range":"0-0/"+count}});
-   }
    if(method==="POST")return jsonResponse([{follower_id:USER_ID,following_id:PEER_ID}],201);
-   if(url.searchParams.get("following_id")==="eq."+PEER_ID)return jsonResponse([]);
-   return jsonResponse(url.searchParams.get("follower_id")==="eq."+USER_ID?[{following_id:PEER_ID}]:[]);
+   let rows=[];
+   if(url.searchParams.get("follower_id")==="eq."+USER_ID)rows=[{following_id:PEER_ID}];
+   const range=String(init.headers?.range||"");
+   if(range){
+    const match=range.match(/^(\\d+)-(\\d+)$/);
+    if(!match)throw new Error("Unexpected follows Range header: "+range);
+    const start=Number(match[1]),end=Number(match[2]),page=rows.slice(start,end+1);
+    const contentRange=page.length?start+"-"+(start+page.length-1)+"/"+rows.length:"*/"+rows.length;
+    return new Response(JSON.stringify(page),{status:200,headers:{"content-type":"application/json","content-range":contentRange}});
+   }
+   return jsonResponse(rows);
   }
   throw new Error("Unexpected Supabase request "+url.pathname);
  };
@@ -4720,4 +4739,49 @@ test("POST /conversations/group rejects either direction of a block before creat
   assert.equal(groupsDb.calls.length,0);
   assert.equal(socialDb.reads.filter(read=>read.sql.includes("FROM blocks")).length,1);
  }
+});
+
+test("PATCH /me paginates follower notifications beyond 1,000 rows without duplicates",async t=>{
+ const followerRows=Array.from({length:1005},(_,index)=>({
+  follower_id:"40000000-0000-4000-8000-"+String(index+1).padStart(12,"0"),
+  following_id:USER_ID
+ }));
+ const calls=mockSupabase(t,{followerRows});
+ const recipients=[];
+ const REALTIME={idFromName:name=>name,get:name=>({fetch:async(input,init={})=>{
+  const request=new Request(input,init),event=await request.json();
+  recipients.push({name,event});
+  return jsonResponse({ok:true,connected:true,delivered:1});
+ }})};
+ const response=await worker.fetch(new Request("https://example.test/api/me",{
+  method:"PATCH",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({name:"ページング確認"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,REALTIME});
+ assert.equal(response.status,200);
+ assert.equal(recipients.length,1005);
+ assert.equal(new Set(recipients.map(item=>item.name)).size,1005);
+ const pages=calls.filter(call=>call.url.pathname==="/rest/v1/follows"&&call.headers.range);
+ assert.deepEqual(pages.map(call=>call.headers.range),["0-999","1000-1999","0-999"]);
+});
+
+test("profile notification pagination does not broadcast a partial first page after a later page fails",async t=>{
+ const followerRows=Array.from({length:1005},(_,index)=>({
+  follower_id:"50000000-0000-4000-8000-"+String(index+1).padStart(12,"0"),
+  following_id:USER_ID
+ }));
+ const calls=mockSupabase(t,{followerRows,failFollowOffset:1000});
+ const recipients=[];
+ const REALTIME={idFromName:name=>name,get:name=>({fetch:async(input,init={})=>{
+  recipients.push(name);
+  return jsonResponse({ok:true,connected:true,delivered:1});
+ }})};
+ const response=await worker.fetch(new Request("https://example.test/api/me",{
+  method:"PATCH",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({name:"部分ページ拒否確認"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,REALTIME});
+ assert.equal(response.status,200);
+ assert.equal(recipients.length,0);
+ assert.ok(calls.some(call=>call.url.pathname==="/rest/v1/follows"&&call.headers.range==="1000-1999"));
 });

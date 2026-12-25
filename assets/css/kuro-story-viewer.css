@@ -1,19 +1,88 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-
-for (const [label, root, href] of [['desktop', '', '/assets/css/'], ['mobile', 'mobile/', './assets/css/']]) {
-  test(`${label} story viewer loads the Instagram-style stylesheet above the bottom nav`, () => {
-    const html = readFileSync(`${root}index.html`, 'utf8');
-    assert.ok(html.includes(`${href}kuro-story-viewer.css?v=20261224-storyui1`), 'index.html must link the story viewer stylesheet');
-    const css = readFileSync(`${root}assets/css/kuro-story-viewer.css`, 'utf8');
-    const z = Number(/\.story-modal\{z-index:(\d+)/.exec(css)?.[1]);
-    assert.ok(z > 190, 'story viewer must sit above the mobile bottom nav (180) and the compose button (190)');
-    for (const id of ['storyprev', 'storynext', 'storydelete', 'storyreplytext', 'storyreplysend', 'storyreactions']) {
-      assert.ok(html.includes(`id="${id}"`), `${id} must still exist in the markup`);
-    }
-  });
+/* KURO SNS ストーリー表示画面（インスタ風）。HTMLは変えず、見た目だけ上書きする。 */
+.story-modal{z-index:10060;background:rgba(0,0,0,.88)}
+.story-modal>div.story-stage{
+  position:relative;display:block;width:min(420px,100vw);height:min(90dvh,800px);padding:0;gap:0;overflow:hidden;
+  border:0;border-radius:16px;background:#000;color:#fff;box-shadow:0 20px 70px rgba(0,0,0,.6);
 }
-test('desktop and mobile story stylesheets are identical', () => {
-  assert.equal(readFileSync('assets/css/kuro-story-viewer.css', 'utf8'), readFileSync('mobile/assets/css/kuro-story-viewer.css', 'utf8'));
-});
+/* 本体: 画像は枠いっぱい、文字だけのときはグラデーション背景 */
+.story-modal .story-content{position:absolute;inset:0;z-index:0;min-height:0;gap:0;justify-content:center;background:#000}
+.story-modal .story-content:not(:has(.story-image)){background:linear-gradient(160deg,#4f46e5 0%,#8b5cf6 55%,#ec4899 100%)}
+.story-modal .story-image{width:100%;height:100%;max-width:none;max-height:none;border-radius:0;object-fit:contain}
+.story-modal .story-caption{
+  width:100%;max-height:none;padding:0 28px;text-align:center;font-size:24px;font-weight:800;line-height:1.5;
+  text-shadow:0 2px 10px rgba(0,0,0,.25);cursor:default;
+}
+.story-modal .story-content:has(.story-image) .story-caption{
+  position:absolute;left:0;right:0;bottom:150px;width:auto;max-height:8.5em;margin:0 14px;padding:10px 14px;
+  border-radius:12px;background:rgba(0,0,0,.5);font-size:15px;font-weight:600;text-align:left;text-shadow:none;cursor:pointer;
+}
+.story-modal .story-caption.is-expandable{cursor:pointer}
+.story-modal .story-caption.is-expandable::after{color:rgba(255,255,255,.75)}
+.story-modal .story-caption.expanded{max-height:50%;overflow:auto;border:0;background:rgba(0,0,0,.72)}
+/* 上部: 進捗バー + 投稿者 */
+.story-modal .story-progress{position:absolute;z-index:3;top:10px;left:10px;right:10px;gap:4px}
+.story-modal .story-progress i{height:3px;border-radius:2px;background:rgba(255,255,255,.35)}
+.story-modal .story-progress i.done,.story-modal .story-progress i.current{background:#fff}
+.story-modal .story-head{
+  position:absolute;z-index:3;top:20px;left:0;right:0;padding:14px 12px 28px;
+  background:linear-gradient(rgba(0,0,0,.55),transparent);text-shadow:0 1px 6px rgba(0,0,0,.5);
+}
+.story-modal .story-head>div{display:flex;align-items:baseline;gap:8px;min-width:0;flex-wrap:wrap}
+.story-modal .story-head b{font-size:14px;font-weight:800}
+.story-modal .story-head small{display:inline;margin:0;color:rgba(255,255,255,.78);font-size:12px}
+.story-modal #storyclose{width:36px;height:36px;font-size:26px;line-height:1;background:transparent;border:0}
+/* 前へ/次へ: 画面の左右タップ、削除は右上の小さなボタン */
+.story-modal .story-controls{position:absolute;inset:0;z-index:2;display:block;pointer-events:none}
+.story-modal .story-controls .btn{
+  position:absolute;top:84px;bottom:150px;width:34%;height:auto;padding:0;border:0;border-radius:0;
+  background:transparent;color:transparent;font-size:0;box-shadow:none;pointer-events:auto;cursor:pointer;
+}
+.story-modal #storyprev{left:0}
+.story-modal #storynext{right:0}
+.story-modal #storyprev:disabled{pointer-events:none}
+.story-modal #storyprev::after,.story-modal #storynext::after{
+  content:"";position:absolute;top:50%;width:34px;height:34px;margin-top:-17px;border-radius:50%;
+  background:rgba(0,0,0,.4) center/14px no-repeat;opacity:0;transition:opacity .15s;
+}
+.story-modal #storyprev::after{left:10px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 5l-7 7 7 7'/%3E%3C/svg%3E")}
+.story-modal #storynext::after{right:10px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E")}
+@media(hover:hover){
+  .story-modal #storyprev:hover:not(:disabled)::after,.story-modal #storynext:hover::after{opacity:1}
+}
+.story-modal .story-controls .btn:focus-visible{outline:3px solid #8dc1ff;outline-offset:-3px}
+.story-modal .story-controls .btn:focus-visible::after{opacity:1}
+.story-modal .story-controls .story-delete{
+  bottom:auto;right:12px;left:auto;top:62px;width:auto;height:30px;padding:0 12px;border:1px solid rgba(255,255,255,.35);
+  border-radius:15px;background:rgba(0,0,0,.5);color:#fff;font-size:12px;font-weight:700;
+}
+.story-modal .story-controls .story-delete::after{display:none}
+.story-modal .story-controls .story-delete[hidden]{display:none}
+/* 下部: リアクション + 返信（インスタ風のピル） */
+.story-modal .story-interactions{
+  position:absolute;z-index:4;left:0;right:0;bottom:0;display:flex;flex-direction:column-reverse;gap:12px;
+  padding:48px 14px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.72));
+}
+.story-modal .story-interactions[hidden]{display:none}
+.story-modal .story-reactions{justify-content:space-between;gap:4px;flex-wrap:nowrap;padding:0 4px}
+.story-modal .story-reaction{
+  min-width:0;height:44px;padding:0 8px;border:0;border-radius:22px;background:transparent;color:#fff;font-size:26px;line-height:1;
+  transition:transform .12s;
+}
+.story-modal .story-reaction:active{transform:scale(1.25)}
+.story-modal .story-reaction[aria-pressed="true"]{background:rgba(255,255,255,.22);box-shadow:0 0 0 1.5px rgba(255,255,255,.85) inset;font-size:24px}
+.story-modal .story-reply-row{gap:6px}
+.story-modal .story-reply-row input{
+  height:46px;padding:0 18px;border:1.5px solid rgba(255,255,255,.75);border-radius:23px;background:rgba(0,0,0,.25);color:#fff;font-size:14px;
+}
+.story-modal .story-reply-row input::placeholder{color:rgba(255,255,255,.85)}
+.story-modal .story-reply-row input:focus{border-color:#fff;background:rgba(0,0,0,.45)}
+.story-modal .story-reply-row button{height:46px;padding:0 12px;border-radius:23px;background:transparent;color:#fff;font-size:14px;font-weight:800}
+.story-modal .story-reply-row button:disabled{opacity:.5}
+@media(max-width:760px){
+  .story-modal>div.story-stage{width:100vw;height:100dvh;max-height:100dvh;padding:0;border-radius:0}
+  .story-modal .story-progress{top:calc(10px + env(safe-area-inset-top))}
+  .story-modal .story-head{top:calc(20px + env(safe-area-inset-top))}
+  .story-modal .story-controls .story-delete{top:calc(62px + env(safe-area-inset-top))}
+  .story-modal .story-content:not(:has(.story-image)) .story-caption{font-size:22px}
+}
+@media(prefers-reduced-motion:reduce){.story-modal .story-reaction{transition:none}}

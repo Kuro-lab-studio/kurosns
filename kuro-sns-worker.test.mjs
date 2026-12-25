@@ -3651,6 +3651,28 @@ test("realtime retry queue acknowledges a successful delivery",async()=>{
  assert.equal(requestBody.eventId,"retry-event-1");
 });
 
+test("queued realtime delivery is acknowledged as offline for history catch-up instead of retrying to DLQ",async()=>{
+ let acked=0,retried=0,sendAttempts=0;
+ const message={
+  attempts:4,
+  body:{version:1,userId:USER_ID,event:{type:"message",eventId:"queued-then-offline-message"}},
+  ack(){acked++},
+  retry(){retried++}
+ };
+ const env={REALTIME:{
+  idFromName:name=>name,
+  get:name=>({fetch:async()=>{
+   sendAttempts++;
+   return new Response(JSON.stringify({ok:true,connected:false,delivered:0}),{status:200,headers:{"content-type":"application/json"}});
+  }})
+ }};
+ const result=await processRealtimeRetryBatch({messages:[message]},env);
+ assert.deepEqual(result,{received:1,acknowledged:1,retried:0,offlineAcknowledged:1});
+ assert.equal(sendAttempts,1,"a definite offline acknowledgement does not need more immediate publish attempts");
+ assert.equal(acked,1,"the queue entry is acknowledged because durable message history will recover it");
+ assert.equal(retried,0,"offline recipients must not consume retry attempts or reach the DLQ");
+});
+
 test("realtime retry queue schedules failed delivery with exponential backoff",async()=>{
  let acked=0,retryOptions=null;
  const message={

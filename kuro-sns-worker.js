@@ -3212,8 +3212,22 @@ async function route(request,env,u,ctx){
   return json({id:group.id,name:group.title,description:String(settings.description||""),avatar:group.avatar_url||"",muted:Number(group.muted)===1,group:true,createdBy:group.created_by,role:String(group.viewer_role||"member"),participants:members.map(row=>row.user_id),members:members.map(row=>{const profile=profiles.get(String(row.user_id)),person=profile?profileFromRow(profile):null;return{id:row.user_id,name:person?.name||"ユーザー",handle:person?.handle||"",avatar:person?.avatar||"",role:String(row.role||"member"),joinedAt:row.joined_at||null};})});
  }
  if(p==="/conversations/group"&&m==="POST"){
-  const b=await body(request),handles=Array.isArray(b.handles)?b.handles:[],memberIds=[];
-  for(const handle of handles){const resolved=await resolveUserId(env,handle,u._accessToken);if(resolved&&resolved!==u.id&&!memberIds.includes(resolved))memberIds.push(resolved);}
+  const b=await body(request);
+  if(!Array.isArray(b.handles))return bad("招待メンバーの形式が正しくありません",400);
+  const handles=b.handles;
+  // Match the existing group-member endpoint and reject oversized input before
+  // performing any Supabase lookups or D1 writes. Count raw input as well as
+  // deduplicated members so duplicate handles cannot amplify server work.
+  if(handles.length>50)return bad("グループに招待できるメンバーは50人までです",400);
+  const memberIds=[];
+  for(const handle of handles){
+   const resolved=await resolveUserId(env,handle,u._accessToken);
+   if(!resolved||resolved===u.id||memberIds.includes(resolved))continue;
+   // Keep block semantics consistent with POST /groups/:id/members. The
+   // blocked() lookup checks both directions, so either user's block is final.
+   if(env.DB_SOCIAL&&await blocked(env,u.id,resolved))return bad("ブロック関係にあるユーザーはグループに追加できません",403);
+   memberIds.push(resolved);
+  }
   if(!memberIds.length)return bad("グループに追加するメンバーを選んでください");
   const avatar=String(b.avatarUrl||"").trim().slice(0,1000);
   if(avatar){try{if(new URL(avatar).protocol!=="https:")return bad("グループ画像はHTTPS URLを指定してください");}catch{return bad("グループ画像URLが正しくありません");}}

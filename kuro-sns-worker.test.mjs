@@ -184,9 +184,8 @@ function mockSupabase(t,{updatedProfile,followerRows=[],failFollowOffset=null}={
    const rows=followerRows.filter(row=>(followerFilter?String(row.follower_id)===followerFilter.slice(4):String(row.following_id)===String(followingFilter||"").slice(4)));
    const range=String(init.headers?.range||"");
    if(range){
-    const match=range.match(/^(\\d+)-(\\d+)$/);
-    if(!match)throw new Error("Unexpected follows Range header: "+range);
-    const start=Number(match[1]),end=Number(match[2]);
+    const dash=range.indexOf("-"),start=Number(range.slice(0,dash)),end=Number(range.slice(dash+1));
+    if(dash<1||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start)throw new Error("Unexpected follows Range header: "+range);
     if(failFollowOffset!==null&&start===failFollowOffset)return new Response("temporary follows failure",{status:503});
     const page=rows.slice(start,end+1);
     const contentRange=page.length?start+"-"+(start+page.length-1)+"/"+rows.length:"*/"+rows.length;
@@ -395,9 +394,9 @@ function mockSupabaseProfiles(t){
    if(url.searchParams.get("follower_id")==="eq."+USER_ID)rows=[{following_id:PEER_ID}];
    const range=String(init.headers?.range||"");
    if(range){
-    const match=range.match(/^(\\d+)-(\\d+)$/);
-    if(!match)throw new Error("Unexpected follows Range header: "+range);
-    const start=Number(match[1]),end=Number(match[2]),page=rows.slice(start,end+1);
+    const dash=range.indexOf("-"),start=Number(range.slice(0,dash)),end=Number(range.slice(dash+1));
+    if(dash<1||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start)throw new Error("Unexpected follows Range header: "+range);
+    const page=rows.slice(start,end+1);
     const contentRange=page.length?start+"-"+(start+page.length-1)+"/"+rows.length:"*/"+rows.length;
     return new Response(JSON.stringify(page),{status:200,headers:{"content-type":"application/json","content-range":contentRange}});
    }

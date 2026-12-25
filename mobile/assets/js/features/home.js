@@ -274,6 +274,7 @@ export function addStoryBubble(button,story){
 }
 
 export function renderStories(){
+  setupStoriesAutoHide();
   const box=$('#stories');if(!box)return;box.innerHTML='';
   const own=storyList.filter(s=>String(s.uid)===String(ME.id));
   const ownLatest=own.length?latestStoryItem(own):null;
@@ -339,10 +340,13 @@ export function renderStoryViewer(){
   if(storyExpiresAt(s)<=Date.now()){purgeExpiredStories();return}
   markStorySeen(s);
   scheduleStoryExpiry();
-  $('#storyowner').textContent=s.name+'  @'+s.handle;
+  $('#storyowner').textContent=s.name;$('#storyowner').title='@'+s.handle;
+  let headAv=$('#storyheadav');
+  if(!headAv){headAv=h('span','story-head-av');headAv.id='storyheadav';$('#storyowner').parentElement.insertBefore(headAv,$('#storyowner'))}
+  headAv.replaceChildren(av(s.name,34,s.avatar));
   const age=ago(s.ts);$('#storytime').textContent=age==='たった今'?age:age+'前';
   const progress=$('#storyprogress');progress.innerHTML='';
-  storyGroup.forEach((x,i)=>{const bar=h('i');if(i<storyIndex)bar.classList.add('done');if(i===storyIndex)bar.classList.add('current');progress.appendChild(bar)});
+  storyGroup.forEach((x,i)=>{const bar=h('i');if(i<storyIndex)bar.classList.add('done');if(i===storyIndex){bar.classList.add('current');bar.style.setProperty('--story-ms',storyDurationMs(x)+'ms')}progress.appendChild(bar)});
   const content=$('#storycontent');content.innerHTML='';
   if(s.img){const im=h('img','story-image');im.src=s.img;im.alt='ストーリー画像';content.appendChild(im)}
   if(s.text){
@@ -398,6 +402,26 @@ export async function sendStoryReply(){
 export function closeStoryViewer(){$('#storyviewer').hidden=true}
 
 /* ストーリーを上下にスワイプ: 上=次、下=前（ショート動画のように）。端では前後の人のストーリーへ移る。 */
+/* ストーリーの表示時間: 文字が多いほど少し長く（5〜15秒） */
+function storyDurationMs(story){const n=String(story&&story.text||'').length;return Math.min(15000,Math.max(5000,4000+n*70))}
+/* ホーム: 下にスクロールするとストーリーの列を引っ込め、上にスクロールすると戻す */
+let storiesAutoHideReady=false;
+function setupStoriesAutoHide(){
+  const scroller=$('#feed'),bar=$('#stories');
+  if(storiesAutoHideReady||!scroller||!bar)return;
+  storiesAutoHideReady=true;
+  let last=scroller.scrollTop,lockUntil=0;
+  scroller.addEventListener('scroll',()=>{
+    const top=scroller.scrollTop,delta=top-last;last=top;
+    if(Date.now()<lockUntil)return;
+    let collapse=null;
+    if(top<=12)collapse=false;else if(delta>8)collapse=true;else if(delta<-8)collapse=false;
+    if(collapse!==null&&bar.classList.contains('stories-collapsed')!==collapse){
+      bar.classList.toggle('stories-collapsed',collapse);
+      lockUntil=Date.now()+350;
+    }
+  },{passive:true});
+}
 let storySwipeReady=false;
 function storyOwnerOrder(){
   const now=Date.now(),live=storyList.filter(s=>storyExpiresAt(s)>now),mineId=String(ME&&ME.id||'');
@@ -428,6 +452,11 @@ function setupStorySwipe(){
   const stage=$('#storyviewer .story-stage');
   if(storySwipeReady||!stage)return;
   storySwipeReady=true;
+  const setPaused=on=>stage.classList.toggle('story-paused',on);
+  stage.addEventListener('pointerdown',event=>{if(!(event.target.closest&&event.target.closest('input,textarea,button.story-reaction,#storyreplysend,#storyclose,#storydelete,#storyreport')))setPaused(true)});
+  ['pointerup','pointercancel','pointerleave'].forEach(type=>stage.addEventListener(type,()=>setPaused(false)));
+  $('#storyprogress').addEventListener('animationend',event=>{if(event.target.classList&&event.target.classList.contains('current'))storySwipe('up')});
+  stage.addEventListener('mousedown',event=>{if(event.target.closest&&event.target.closest('.story-reaction'))event.preventDefault()});
   let startX=0,startY=0,startAt=0,tracking=false;
   const ignore=target=>target&&target.closest&&target.closest('input,textarea,.story-reaction,#storyreplysend,#storyclose,#storydelete,#storyreport,.story-caption.expanded');
   stage.addEventListener('pointerdown',event=>{

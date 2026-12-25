@@ -96,3 +96,43 @@
   .story-modal .story-content:not(:has(.story-image)) .story-caption{font-size:22px}
 }
 @media(prefers-reduced-motion:reduce){.story-modal .story-reaction{transition:none}}
+
+/* ===== インスタ風の仕上げ ===== */
+/* 上: 丸いアイコン + 名前 + 時間 */
+.story-modal .story-head>div{align-items:center;gap:8px}
+.story-modal .story-head-av{flex:none;display:inline-flex}
+.story-modal .story-head-av .avatar{width:34px!important;height:34px!important;font-size:13px!important;border:1.5px solid rgba(255,255,255,.9)}
+/* 進捗バー: いまのストーリーの分がゆっくり白く伸びて、終わると次へ進む */
+.story-modal .story-progress i{position:relative;overflow:hidden}
+.story-modal .story-progress i.done{background:#fff}
+.story-modal .story-progress i.current{background:rgba(255,255,255,.35)}
+.story-modal .story-progress i.current::after{
+  content:"";position:absolute;inset:0;background:#fff;transform-origin:left center;transform:scaleX(0);
+  animation:kuroStoryFill var(--story-ms,6000ms) linear forwards;
+}
+@keyframes kuroStoryFill{to{transform:scaleX(1)}}
+/* 長押し・返信入力中・長い文章を開いている間は止める */
+.story-modal .story-stage.story-paused .story-progress i.current::after,
+.story-modal .story-stage:has(#storyreplytext:focus) .story-progress i.current::after,
+.story-modal .story-stage:has(#storyreplytext:not(:placeholder-shown)) .story-progress i.current::after,
+.story-modal .story-stage:has(.story-caption.expanded) .story-progress i.current::after{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){
+  .story-modal .story-progress i.current::after{animation:none;transform:scaleX(1)}
+}
+/* 下: 「メッセージを送信」の丸い欄 + ハート。入力中は絵文字が上に広がる */
+.story-modal .story-interactions{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 6px}
+.story-modal .story-reply-row{grid-column:1;grid-row:2;min-width:0}
+.story-modal .story-reactions{grid-column:2;grid-row:2;display:flex;flex-wrap:nowrap;justify-content:flex-end;gap:0;padding:0}
+.story-modal .story-reaction:not(:first-child){display:none}
+.story-modal .story-reaction:first-child{height:46px;min-width:46px;font-size:28px}
+.story-modal .story-interactions:has(#storyreplytext:focus) .story-reactions{grid-column:1/-1;grid-row:1;justify-content:space-between;padding:0 4px}
+.story-modal .story-interactions:has(#storyreplytext:focus) .story-reaction{display:inline-flex;align-items:center;justify-content:center}
+.story-modal .story-interactions:has(#storyreplytext:focus) .story-reaction:first-child{height:44px;min-width:0;font-size:26px}
+.story-modal #storyreplytext:placeholder-shown~#storyreplysend{display:none}
+/* ホーム: 下にスクロールしたらストーリーの列を引っ込める */
+.stories{max-height:240px;transition:max-height .22s ease,min-height .22s ease,padding .22s ease,opacity .18s ease,border-color .22s ease,visibility 0s}
+html body .stories.stories-collapsed{
+  max-height:0;min-height:0;padding-top:0;padding-bottom:0;opacity:0;border-bottom-color:transparent;visibility:hidden;
+  transition:max-height .22s ease,min-height .22s ease,padding .22s ease,opacity .18s ease,border-color .22s ease,visibility 0s linear .22s;
+}
+@media(prefers-reduced-motion:reduce){.stories,html body .stories.stories-collapsed{transition:none}}

@@ -114,8 +114,8 @@ function versionsFromFeatureDependencies(root,features){
 
 test("desktop and mobile Service Worker precache URLs match their lazy module versions and local imports",()=>{
  const targets=[
-  {loader:"assets/js/kuro-sns-feature-loader.js",root:"assets/js",worker:"sw.js",generation:"20261225-motion3"},
-  {loader:"mobile/assets/js/kuro-sns-feature-loader.js",root:"mobile/assets/js",worker:"mobile/mobile-sw.js",generation:"20261225-motion3"}
+  {loader:"assets/js/kuro-sns-feature-loader.js",root:"assets/js",worker:"sw.js",generation:"20261225-storyinsta1"},
+  {loader:"mobile/assets/js/kuro-sns-feature-loader.js",root:"mobile/assets/js",worker:"mobile/mobile-sw.js",generation:"20261225-storyinsta1"}
  ];
  for(const target of targets){
   const loader=fs.readFileSync(new URL("./"+target.loader,import.meta.url),"utf8");
@@ -169,7 +169,7 @@ test("desktop and mobile call screens use the responsive Teams-inspired meeting 
   assert.doesNotMatch(calls,/for\(const tile of \$\(/,target.calls+" must not iterate a single-element query");
   assert.ok(calls.includes("appendChild(box);syncKuroCallParticipantList();"),target.calls+" participant insertion sync");
   assert.ok(calls.includes("delete kuroCall.remoteProfiles[uid]"),target.calls+" leave roster cleanup");
-  assert.ok(worker.includes("20261225-motion3"),target.worker+" current service worker cache generation");
+  assert.ok(worker.includes("20261225-storyinsta1"),target.worker+" current service worker cache generation");
   assert.ok(worker.includes("features/calls.js?v=20261224-teamscallui4"),target.worker+" precached current call module");
  }
 });

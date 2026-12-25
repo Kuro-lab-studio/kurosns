@@ -1721,7 +1721,7 @@ async function handlePushEventRoute(request,env,user){
 }
 async function saveNotificationSettings(env,userId,value){
  const source=value&&typeof value==="object"?value:{};
- let storedMotionSettings=source.motionSettings,motionSettingsConfigured=source.motionSettingsConfigured===true;
+ let storedMotionSettings=source.motionSettings,motionSettingsConfigured=source.motionSettingsConfigured===true||(source.motionSettings&&typeof source.motionSettings==="object"&&!Array.isArray(source.motionSettings));
  if(!storedMotionSettings||typeof storedMotionSettings!=="object"||Array.isArray(storedMotionSettings)){
   const existing=await first(stmt(env.DB_SOCIAL,"SELECT preferences_json FROM notification_preferences WHERE user_id=? LIMIT 1",userId));
   let existingPreferences={};

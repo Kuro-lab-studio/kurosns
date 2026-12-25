@@ -389,9 +389,16 @@ function mockSupabaseProfiles(t){
   }
   if(url.pathname==="/rest/v1/follows"){
    const method=init.method||"GET";
+   if(method==="HEAD"){
+    const count=url.searchParams.get("select")==="follower_id"?4:5;
+    return new Response(null,{status:200,headers:{"content-range":"0-0/"+count}});
+   }
    if(method==="POST")return jsonResponse([{follower_id:USER_ID,following_id:PEER_ID}],201);
+   const followerFilter=url.searchParams.get("follower_id"),followingFilter=url.searchParams.get("following_id");
    let rows=[];
-   if(url.searchParams.get("follower_id")==="eq."+USER_ID)rows=[{following_id:PEER_ID}];
+   if(followerFilter==="eq."+USER_ID&&followingFilter==="eq."+PEER_ID)rows=[];
+   else if(followerFilter==="eq."+USER_ID)rows=[{following_id:PEER_ID}];
+   else if(followingFilter==="eq."+USER_ID)rows=[];
    const range=String(init.headers?.range||"");
    if(range){
     const dash=range.indexOf("-"),start=Number(range.slice(0,dash)),end=Number(range.slice(dash+1));

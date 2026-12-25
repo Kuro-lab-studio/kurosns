@@ -1195,7 +1195,7 @@ export function realtimeRetryDelaySeconds(attempts){
 }
 export async function processRealtimeRetryBatch(batch,env){
  const messages=Array.isArray(batch?.messages)?batch.messages:[];
- let acknowledged=0,retried=0;
+ let acknowledged=0,retried=0,offlineAcknowledged=0;
  // Work serially within a batch so queued events do not overtake each other.
  for(const message of messages){
   const payload=message?.body;
@@ -1210,6 +1210,15 @@ export async function processRealtimeRetryBatch(batch,env){
   if(result.ok){
    message.ack();
    acknowledged++;
+  }else if(result.reason==="no_connected_clients"){
+   // Chat content was committed to D1 before realtime publish. An offline
+   // recipient catches it up from message history / the mutation change log
+   // after reconnecting, so retrying a transient queue item would only send it
+   // to the DLQ while the recipient remains offline.
+   logRealtimeNormalOutcome("offline",userId,event);
+   message.ack();
+   acknowledged++;
+   offlineAcknowledged++;
   }else{
    const delaySeconds=realtimeRetryDelaySeconds(message.attempts);
    console.warn("[kuro-sns-worker] queued realtime delivery retry",{userId,eventId:event.eventId,status:result.status||null,attempts:message.attempts||1,delaySeconds,reason:result.reason});
@@ -1217,7 +1226,9 @@ export async function processRealtimeRetryBatch(batch,env){
    retried++;
   }
  }
- return{received:messages.length,acknowledged,retried};
+ const summary={received:messages.length,acknowledged,retried};
+ if(offlineAcknowledged)summary.offlineAcknowledged=offlineAcknowledged;
+ return summary;
 }
 function shouldSampleRealtimeOutcomeLog(eventId){
  const value=String(eventId||"");

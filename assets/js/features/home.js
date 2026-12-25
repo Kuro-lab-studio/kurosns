@@ -413,6 +413,7 @@ export function openStoryGroup(uid){
   purgeExpiredStories();
   storyGroup=storyList.filter(s=>String(s.uid)===String(uid)&&storyExpiresAt(s)>Date.now()).sort((a,b)=>a.ts-b.ts);
   storyIndex=0;if(!storyGroup.length)return;
+  setupStorySwipe();
   $('#storyviewer').hidden=false;renderStoryViewer();
 }
 
@@ -482,6 +483,56 @@ export async function sendStoryReply(){
 }
 
 export function closeStoryViewer(){$('#storyviewer').hidden=true}
+
+/* ストーリーを上下にスワイプ: 上=次、下=前（ショート動画のように）。端では前後の人のストーリーへ移る。 */
+let storySwipeReady=false;
+function storyOwnerOrder(){
+  const now=Date.now(),live=storyList.filter(s=>storyExpiresAt(s)>now),mineId=String(ME&&ME.id||'');
+  const latest=new Map();
+  live.forEach(s=>{const k=String(s.uid);latest.set(k,Math.max(latest.get(k)||0,Number(s.ts)||0))});
+  const others=[...latest.keys()].filter(k=>k!==mineId).sort((a,b)=>latest.get(b)-latest.get(a));
+  return (latest.has(mineId)?[mineId]:[]).concat(others);
+}
+function moveStoryOwner(step){
+  purgeExpiredStories();
+  const order=storyOwnerOrder(),cur=String(storyGroup[0]&&storyGroup[0].uid),i=order.indexOf(cur)+step;
+  if(i<0||i>=order.length)return false;
+  const next=storyList.filter(s=>String(s.uid)===order[i]&&storyExpiresAt(s)>Date.now()).sort((a,b)=>a.ts-b.ts);
+  if(!next.length)return false;
+  storyGroup=next;storyIndex=step>0?0:next.length-1;renderStoryViewer();return true;
+}
+export function storySwipe(direction){
+  if(!storyGroup.length)return;
+  if(direction==='up'){
+    if(storyIndex<storyGroup.length-1){storyIndex++;renderStoryViewer()}
+    else if(!moveStoryOwner(1))closeStoryViewer();
+  }else if(direction==='down'){
+    if(storyIndex>0){storyIndex--;renderStoryViewer()}
+    else moveStoryOwner(-1);
+  }
+}
+function setupStorySwipe(){
+  const stage=$('#storyviewer .story-stage');
+  if(storySwipeReady||!stage)return;
+  storySwipeReady=true;
+  let startX=0,startY=0,startAt=0,tracking=false;
+  const ignore=target=>target&&target.closest&&target.closest('input,textarea,.story-reaction,#storyreplysend,#storyclose,#storydelete,#storyreport,.story-caption.expanded');
+  stage.addEventListener('pointerdown',event=>{
+    if(event.pointerType==='mouse'&&event.button!==0)return;
+    tracking=!ignore(event.target);startX=event.clientX;startY=event.clientY;startAt=Date.now();
+  });
+  stage.addEventListener('pointercancel',()=>{tracking=false});
+  stage.addEventListener('pointerup',event=>{
+    if(!tracking)return;tracking=false;
+    const dx=event.clientX-startX,dy=event.clientY-startY;
+    if(Math.abs(dy)<60||Math.abs(dy)<Math.abs(dx)*1.5||Date.now()-startAt>900)return;
+    event.preventDefault();
+    stage.dataset.swiped='1';setTimeout(()=>{delete stage.dataset.swiped},0);
+    storySwipe(dy<0?'up':'down');
+  });
+  /* スワイプのあとに前へ/次へのタップとして誤作動しないようにする */
+  stage.addEventListener('click',event=>{if(stage.dataset.swiped){event.stopPropagation();event.preventDefault()}},true);
+}
 
 export function postMediaList(post){
   let media=Array.isArray(post&&post.media)?post.media:[];

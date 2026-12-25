@@ -41,6 +41,169 @@ function setupSettingsLayout(){
   select(entries[0]);
   syncSettingsNav();
 }
+
+const KURO_MOTION_STORAGE_KEY='kuro-sns-motion-settings-v1';
+const KURO_MOTION_DEFAULTS=Object.freeze({allOff:false,transitionsOff:false,hoverOff:false,loadingOff:false,decorationsOff:false,autoplayOff:false});
+function cleanKuroMotionSettings(value){
+  const source=value&&typeof value==='object'&&!Array.isArray(value)?value:{};
+  return Object.fromEntries(Object.keys(KURO_MOTION_DEFAULTS).map(key=>[key,source[key]===true]));
+}
+function readKuroMotionSettings(){
+  try{return cleanKuroMotionSettings(JSON.parse(localStorage.getItem(KURO_MOTION_STORAGE_KEY)||'{}'))}
+  catch(_){return{...KURO_MOTION_DEFAULTS}}
+}
+function hasLocalKuroMotionSettings(){
+  try{return localStorage.getItem(KURO_MOTION_STORAGE_KEY)!==null}catch(_){return false}
+}
+let kuroMotionSettings=readKuroMotionSettings();
+let kuroMotionRevision=0;
+let kuroMotionAccount='';
+let kuroMotionRemotePromise=null;
+let kuroMotionRemoteSettings=null;
+let kuroMotionSaveQueue=Promise.resolve();
+let kuroMotionObserver=null;
+function processKuroMotionVideos(node,restore=false){
+  if(!node||node.nodeType!==1)return;
+  const videos=[];
+  if(node.matches&&node.matches('video'))videos.push(node);
+  if(node.querySelectorAll)videos.push(...node.querySelectorAll('video'));
+  videos.forEach(video=>{
+    if(restore){
+      if(video.dataset.kuroAutoplayDisabled==='true'){
+        video.removeAttribute('data-kuro-autoplay-disabled');
+        video.setAttribute('autoplay','');
+        if(video.muted||video.hasAttribute('muted'))video.play().catch(()=>{});
+      }
+    }else if(video.hasAttribute('autoplay')){
+      video.dataset.kuroAutoplayDisabled='true';
+      video.removeAttribute('autoplay');
+      video.pause();
+    }
+  });
+}
+function applyKuroMotionSettings(value){
+  const settings=cleanKuroMotionSettings(value),root=document.documentElement;
+  root.classList.toggle('kuro-motion-all-off',settings.allOff);
+  root.classList.toggle('kuro-motion-transitions-off',settings.transitionsOff);
+  root.classList.toggle('kuro-motion-hover-off',settings.hoverOff);
+  root.classList.toggle('kuro-motion-loading-off',settings.loadingOff);
+  root.classList.toggle('kuro-motion-decorations-off',settings.decorationsOff);
+  const stopAutoplay=settings.allOff||settings.autoplayOff;
+  if(stopAutoplay){
+    processKuroMotionVideos(document.documentElement);
+    if(!kuroMotionObserver&&typeof MutationObserver==='function'){
+      kuroMotionObserver=new MutationObserver(records=>records.forEach(record=>record.addedNodes.forEach(node=>processKuroMotionVideos(node))));
+      kuroMotionObserver.observe(document.documentElement,{childList:true,subtree:true});
+    }
+  }else{
+    if(kuroMotionObserver){kuroMotionObserver.disconnect();kuroMotionObserver=null}
+    document.querySelectorAll('video[data-kuro-autoplay-disabled="true"]').forEach(video=>processKuroMotionVideos(video,true));
+  }
+}
+function saveLocalKuroMotionSettings(){
+  try{localStorage.setItem(KURO_MOTION_STORAGE_KEY,JSON.stringify(kuroMotionSettings))}
+  catch(_){if(typeof toast==='function')toast('この端末に設定を保存できませんでした')}
+}
+function saveKuroMotionSettingsToAccount(baseSettings){
+  const payload={
+    notificationPrefs:baseSettings&&baseSettings.notificationPrefs||{},
+    mutedWords:Array.isArray(baseSettings&&baseSettings.mutedWords)?baseSettings.mutedWords:[],
+    motionSettings:kuroMotionSettings
+  };
+  return API.saveNotificationSettings(payload).then(saved=>{
+    kuroMotionRemoteSettings=saved;
+    return saved;
+  });
+}
+function ensureKuroMotionRemoteSettings(){
+  const account=String(ME&&(ME.id||ME.userId||ME.user_id||ME.handle)||'');
+  if(!account||!API||typeof API.notificationSettings!=='function')return Promise.resolve(null);
+  if(kuroMotionAccount===account&&kuroMotionRemotePromise)return kuroMotionRemotePromise;
+  kuroMotionAccount=account;
+  const startRevision=kuroMotionRevision,hadLocal=hasLocalKuroMotionSettings();
+  kuroMotionRemotePromise=API.notificationSettings().then(async remote=>{
+    kuroMotionRemoteSettings=remote||{};
+    if(kuroMotionRevision!==startRevision){
+      return saveKuroMotionSettingsToAccount(kuroMotionRemoteSettings);
+    }
+    if(remote&&remote.motionSettingsConfigured===true){
+      kuroMotionSettings=cleanKuroMotionSettings(remote.motionSettings);
+      saveLocalKuroMotionSettings();
+      applyKuroMotionSettings(kuroMotionSettings);
+      if(typeof renderKuroMotionControls==='function')renderKuroMotionControls();
+    }else if(hadLocal){
+      return saveKuroMotionSettingsToAccount(kuroMotionRemoteSettings);
+    }
+    return kuroMotionRemoteSettings;
+  }).catch(error=>{
+    console.warn('KURO SNS motion settings sync failed:',error);
+    kuroMotionRemoteSettings=null;
+    return null;
+  });
+  return kuroMotionRemotePromise;
+}
+function queueKuroMotionAccountSave(){
+  if(!ME||!API||typeof API.saveNotificationSettings!=='function')return;
+  kuroMotionSaveQueue=kuroMotionSaveQueue.then(async()=>{
+    let remote=await ensureKuroMotionRemoteSettings();
+    if(!remote)throw new Error('アカウント設定を読み込めませんでした');
+    const same=remote.motionSettingsConfigured===true&&JSON.stringify(cleanKuroMotionSettings(remote.motionSettings))===JSON.stringify(kuroMotionSettings);
+    if(!same)remote=await saveKuroMotionSettingsToAccount(remote);
+  }).catch(error=>{
+    console.warn('KURO SNS motion settings save failed:',error);
+    if(typeof toast==='function')toast('端末には保存しましたが、アカウントへの同期に失敗しました');
+  });
+}
+let renderKuroMotionControls=()=>{};
+function setupKuroMotionSettings(){
+  const densityBox=$('#settings-density');
+  const densityEntry=densityBox&&densityBox.closest('.settings-entry');
+  const group=densityEntry&&densityEntry.closest('.settings-group');
+  if(!densityEntry||!group)return;
+  let entry=$('#settings-motion-entry');
+  if(!entry){
+    entry=h('div','settings-entry');entry.id='settings-motion-entry';
+    entry.dataset.settingsEntry='アニメーション 動作 視覚効果 画面遷移 ホバー ボタン ローディング 背景 装飾 動画 自動再生';
+    const row=h('div','settings-setting-row'),icon=h('span','settings-link-icon','✦');
+    const body=h('div','settings-setting-body');
+    body.append(h('b',null,'アニメーション・動作'),h('small',null,'画面効果や動画の自動再生を調整します'));
+    const options=h('div','kuro-motion-options');options.id='kuro-motion-options';
+    body.appendChild(options);row.append(icon,body);entry.appendChild(row);
+    densityEntry.after(entry);
+  }
+  const options=$('#kuro-motion-options',entry);
+  const definitions=[
+    ['allOff','すべてのアニメーションをOFF'],
+    ['transitionsOff','画面遷移・フェード効果をOFF'],
+    ['hoverOff','ホバー・ボタン演出をOFF'],
+    ['loadingOff','ローディングアニメーションをOFF'],
+    ['decorationsOff','背景・装飾アニメーションをOFF'],
+    ['autoplayOff','動画の自動再生をOFF']
+  ];
+  renderKuroMotionControls=()=>{
+    options.replaceChildren();
+    definitions.forEach(([key,label])=>{
+      const option=h('label','kuro-motion-option'),text=h('span','kuro-motion-option-label',label);
+      const input=h('input');input.type='checkbox';input.checked=!!kuroMotionSettings[key];
+      input.setAttribute('aria-label',label);
+      const switchUi=h('span','kuro-motion-switch');switchUi.setAttribute('aria-hidden','true');
+      input.addEventListener('change',()=>{
+        kuroMotionSettings=cleanKuroMotionSettings({...kuroMotionSettings,[key]:input.checked});
+        kuroMotionRevision++;
+        saveLocalKuroMotionSettings();
+        applyKuroMotionSettings(kuroMotionSettings);
+        renderKuroMotionControls();
+        queueKuroMotionAccountSave();
+      });
+      option.append(text,input,switchUi);options.appendChild(option);
+    });
+  };
+  renderKuroMotionControls();
+  applyKuroMotionSettings(kuroMotionSettings);
+  void ensureKuroMotionRemoteSettings();
+}
+applyKuroMotionSettings(kuroMotionSettings);
+
 export function loadSettingsPage(){
   const themeBox=$('#settings-theme'),densityBox=$('#settings-density'),blockedBox=$('#settings-blocked');
   if(!themeBox||!densityBox||!blockedBox)return;
@@ -69,6 +232,7 @@ export function loadSettingsPage(){
   if(search){search.value='';search.oninput=()=>{const q=search.value.trim().toLowerCase();let shown=0;$$('[data-settings-group]').forEach(group=>{let count=0;group.querySelectorAll('[data-settings-entry]').forEach(entry=>{const visible=!q||entry.dataset.settingsEntry.toLowerCase().includes(q)||entry.textContent.toLowerCase().includes(q);entry.hidden=!visible;if(visible)count++});group.hidden=count===0;if(count)shown+=count});$('#settings-no-results').hidden=shown!==0;syncSettingsNav();};}
   $('#settings-profile').onclick=()=>{viewHandle=null;go('profile')};
   $('#settings-logout').onclick=()=>$('#logoutbtn').click();
+  setupKuroMotionSettings();
   setupSettingsLayout();
   blockedBox.replaceChildren(h('small','hint','ブロック一覧を読み込んでいます…'));
   API.blockedUsers().then(users=>{

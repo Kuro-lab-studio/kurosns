@@ -2007,6 +2007,43 @@ test("saving notification preferences preserves existing motion preferences",asy
  assert.equal(saved.notificationPrefs.like,false);
 });
 
+test("notification-only save on a fresh account does not mark default motion settings as configured",async t=>{
+ mockSupabase(t);
+ const db={
+  row:null,
+  calls:[],
+  prepare(sql){
+   const owner=this;
+   return{bind(...args){return{
+    first:async()=>{owner.calls.push({sql,args,kind:"first"});return owner.row},
+    all:async()=>({results:[]}),
+    run:async()=>{
+     owner.calls.push({sql,args,kind:"run"});
+     if(sql.includes("INSERT INTO notification_preferences"))owner.row={preferences_json:String(args[1]),muted_words_json:String(args[2])};
+     return{success:true};
+    }
+   }}}
+  }
+ };
+ const env={SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:db};
+ const put=await worker.fetch(new Request("https://example.test/api/notification-settings",{
+  method:"PUT",headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({notificationPrefs:{like:false},mutedWords:["quiet"]})
+ }),env);
+ assert.equal(put.status,200);
+ const saved=await put.json();
+ assert.equal(saved.motionSettingsConfigured,false);
+ assert.deepEqual(saved.motionSettings,{allOff:false,transitionsOff:false,hoverOff:false,loadingOff:false,decorationsOff:false,autoplayOff:false});
+ const get=await worker.fetch(new Request("https://example.test/api/notification-settings",{
+  headers:{authorization:"Bearer verified-access-token"}
+ }),env);
+ assert.equal(get.status,200);
+ const reloaded=await get.json();
+ assert.equal(reloaded.motionSettingsConfigured,false);
+ assert.deepEqual(reloaded.motionSettings,saved.motionSettings);
+ assert.equal(JSON.parse(db.row.preferences_json).motionSettingsConfigured,false);
+});
+
 test("liking a post creates one persisted like notification for its author",async t=>{
  mockSupabase(t);
  const postsDb=new FakeD1({firstValue:sql=>sql.includes("SELECT author_id FROM posts")?{author_id:PEER_ID}:null});

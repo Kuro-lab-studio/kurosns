@@ -18,7 +18,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .nvmrc
       - name: Run Bot platform regression tests
         run: node --test kurosns-bots.test.mjs
       - name: Run GitHub Bot integration regression tests
@@ -28,4 +28,4 @@ jobs:
       - name: Run report regression tests
         run: node --test kuro-sns-reports.test.mjs kuro-sns-hardening.test.mjs
       - name: Run existing tests
-        run: node --test push-permission.test.cjs mobile-message-menu-position.test.mjs kuro-sns-worker.test.mjs kuro-sns-admin-user-social-stats.test.mjs kuro-sns-supabase-proxy.test.mjs kuro-sns-push.test.mjs community-settings.test.cjs community-invites.test.mjs community-role-settings.test.mjs community-presence.test.mjs kuro2-supabase-gateway/worker.test.mjs
+        run: node --test push-permission.test.cjs mobile-message-menu-position.test.mjs kuro-sns-worker.test.mjs kuro-sns-admin-user-social-stats.test.mjs kuro-sns-supabase-proxy.test.mjs kuro-sns-push.test.mjs community-settings.test.cjs community-invites.test.mjs community-role-settings.test.mjs community-presence.test.mjs kuro2-supabase-gateway/worker.test.mjs mobile-read-refresh.test.mjs settings-redesign.test.mjs

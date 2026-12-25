@@ -4687,3 +4687,37 @@ test("chat rejected mutations produce neither realtime packets nor change-log ro
  assert.equal(ctx.published.length,0);
  assert.equal(ctx.DB_DM.changes.length+ctx.DB_GROUP.changes.length,0);
 });
+
+test("POST /conversations/group rejects more than 50 invite handles before lookup or writes",async t=>{
+ const calls=mockSupabaseProfiles(t);
+ const groupsDb=new FakeD1();
+ const response=await worker.fetch(new Request("https://example.test/api/conversations/group",{
+  method:"POST",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({handles:Array.from({length:51},(_,index)=>"peer_"+index),name:"上限確認"})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_GROUP:groupsDb});
+ assert.equal(response.status,400);
+ assert.equal(calls.some(call=>call.url.searchParams.has("username")),false);
+ assert.equal(groupsDb.calls.length,0);
+ assert.equal(groupsDb.reads.length,0);
+});
+
+test("POST /conversations/group rejects either direction of a block before creating partial group data",async t=>{
+ for(const pair of [[USER_ID,PEER_ID],[PEER_ID,USER_ID]]){
+  const groupsDb=new FakeD1();
+  const socialDb=new FakeD1({firstValue:(sql,args)=>{
+   if(!sql.includes("FROM blocks"))return null;
+   const matches=(args[0]===pair[0]&&args[1]===pair[1])||(args[2]===pair[0]&&args[3]===pair[1]);
+   return matches?{blocked:1}:null;
+  }});
+  mockSupabaseProfiles(t);
+  const response=await worker.fetch(new Request("https://example.test/api/conversations/group",{
+   method:"POST",
+   headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+   body:JSON.stringify({handles:["peer_user"],name:"ブロック検証"})
+  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_GROUP:groupsDb,DB_SOCIAL:socialDb});
+  assert.equal(response.status,403);
+  assert.equal(groupsDb.calls.length,0);
+  assert.equal(socialDb.reads.filter(read=>read.sql.includes("FROM blocks")).length,1);
+ }
+});

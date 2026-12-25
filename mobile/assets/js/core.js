@@ -4298,6 +4298,14 @@ function enter(){
     if(!IS_GUEST){upd();startEvents();startLiveSync();}
     window.dispatchEvent(new Event('kuro-sns-ready'));
   }).catch(error=>console.error('KURO SNS home feature load failed:',error));
+  if(!IS_GUEST&&REMOTE){
+    const motionOwner=String(ME&&ME.id||'');
+    void window.KuroSNSFeatures.load('settings').then(module=>{
+      if(IS_GUEST||String(ME&&ME.id||'')!==motionOwner)return null;
+      if(typeof module.syncKuroMotionSettingsForAccount==='function')return module.syncKuroMotionSettingsForAccount();
+      return null;
+    }).catch(error=>console.warn('KURO SNS account motion settings sync failed:',error));
+  }
   if(!IS_GUEST){void window.KuroSNSFeatures.restorePendingCall();}
   void refreshKuroPushStatus();
 }

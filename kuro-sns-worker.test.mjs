@@ -3655,7 +3655,7 @@ test("queued realtime delivery is acknowledged as offline for history catch-up i
  let acked=0,retried=0,sendAttempts=0;
  const message={
   attempts:4,
-  body:{version:1,userId:USER_ID,event:{type:"message",eventId:"queued-then-offline-message"}},
+  body:{version:1,userId:USER_ID,event:{type:"message",eventId:"queued-then-offline-message",conversationId:"conversation-1",message:{id:"message-1"}}},
   ack(){acked++},
   retry(){retried++}
  };
@@ -3671,6 +3671,24 @@ test("queued realtime delivery is acknowledged as offline for history catch-up i
  assert.equal(sendAttempts,1,"a definite offline acknowledgement does not need more immediate publish attempts");
  assert.equal(acked,1,"the queue entry is acknowledged because durable message history will recover it");
  assert.equal(retried,0,"offline recipients must not consume retry attempts or reach the DLQ");
+});
+
+test("offline queue acknowledgements are limited to durable DM and group history events",async()=>{
+ let acked=0,retried=0;
+ const messages=[
+  {attempts:2,body:{userId:USER_ID,event:{type:"message",eventId:"offline-chat-message",conversationId:"conversation-1",message:{id:"message-1"}}},ack(){acked++},retry(){retried++}},
+  {attempts:2,body:{userId:USER_ID,event:{type:"message_update",eventId:"offline-chat-edit",conversationId:"conversation-1",action:"edit",messageId:"message-1"}},ack(){acked++},retry(){retried++}},
+  {attempts:2,body:{userId:USER_ID,event:{type:"read_receipt",eventId:"offline-chat-read",conversationId:"conversation-1",readerId:USER_ID,messageIds:["message-1"]}},ack(){acked++},retry(){retried++}},
+  {attempts:2,body:{userId:USER_ID,event:{type:"group_membership",eventId:"offline-group-membership",groupId:"group-1"}},ack(){acked++},retry(){retried++}}
+ ];
+ const env={REALTIME:{
+  idFromName:name=>name,
+  get:name=>({fetch:async()=>new Response(JSON.stringify({ok:true,connected:false,delivered:0}),{status:200,headers:{"content-type":"application/json"}})})
+ }};
+ const result=await processRealtimeRetryBatch({messages},env);
+ assert.deepEqual(result,{received:4,acknowledged:3,retried:1,offlineAcknowledged:3});
+ assert.equal(acked,3,"only chat events with durable history fallback should be acknowledged offline");
+ assert.equal(retried,1,"non-chat events must remain queued until delivered or dead-lettered");
 });
 
 test("realtime retry queue schedules failed delivery with exponential backoff",async()=>{

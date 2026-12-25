@@ -165,8 +165,8 @@ test("desktop and mobile call screens use the responsive Teams-inspired meeting 
   assert.ok(css.includes("@media(max-width:700px)"),target.css+" mobile responsive rules");
   assert.ok(css.includes('data-layout="speaker"'),target.css+" speaker layout styles");
   assert.ok(calls.includes("export function syncKuroCallParticipantList()"),target.calls+" participant renderer");
-  assert.ok(calls.includes("for(const tile of $('#kuroCallVideos .kuro-call-tile'))"),target.calls+" iterates every call tile");
-  assert.ok(!calls.includes("for(const tile of $('#kuroCallVideos .kuro-call-tile'))"),target.calls+" must not iterate a single-element query");
+  assert.match(calls,/for\(const tile of \$\$\(/,target.calls+" iterates a NodeList of call tiles");
+  assert.doesNotMatch(calls,/for\(const tile of \$\(/,target.calls+" must not iterate a single-element query");
   assert.ok(calls.includes("appendChild(box);syncKuroCallParticipantList();"),target.calls+" participant insertion sync");
   assert.ok(calls.includes("delete kuroCall.remoteProfiles[uid]"),target.calls+" leave roster cleanup");
   assert.ok(worker.includes("20261225-motion3"),target.worker+" current service worker cache generation");

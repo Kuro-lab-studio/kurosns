@@ -36,7 +36,18 @@ function mockSupabaseProfiles(t){
  globalThis.fetch=async(input,init={})=>{
   const url=new URL(typeof input==="string"?input:input.url);
   if(url.pathname==="/auth/v1/user")return jsonResponse(authUser);
-  if(url.pathname==="/rest/v1/follows")return jsonResponse(url.searchParams.get("follower_id")==="eq."+USER_ID?[{following_id:PEER_ID}]:[]);
+  if(url.pathname==="/rest/v1/follows"){
+   const rows=url.searchParams.get("follower_id")==="eq."+USER_ID?[{following_id:PEER_ID}]:[];
+   const range=String(init.headers?.range||"");
+   if(range){
+    const dash=range.indexOf("-"),start=Number(range.slice(0,dash)),end=Number(range.slice(dash+1));
+    if(dash<1||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start)throw new Error("Unexpected follows Range header: "+range);
+    const page=rows.slice(start,end+1);
+    const contentRange=page.length?start+"-"+(start+page.length-1)+"/"+rows.length:"*/"+rows.length;
+    return new Response(JSON.stringify(page),{status:200,headers:{"content-type":"application/json","content-range":contentRange}});
+   }
+   return jsonResponse(rows);
+  }
   if(url.pathname==="/rest/v1/profiles"){
    if(url.searchParams.has("username"))return jsonResponse([peerProfile]);
    const idFilter=url.searchParams.get("id")||"";

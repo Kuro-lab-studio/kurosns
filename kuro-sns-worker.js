@@ -1193,6 +1193,21 @@ export function realtimeRetryDelaySeconds(attempts){
  const exponent=Math.min(6,Math.max(0,Math.floor(Number(attempts)||1)-1));
  return Math.min(300,5*(2**exponent));
 }
+function hasDurableChatFallback(event){
+ const conversationId=String(event?.conversationId||"").trim();
+ if(!conversationId)return false;
+ const type=String(event?.type||"");
+ if(type==="message")return !!String(event?.message?.id||"").trim();
+ if(type==="message_update"){
+  const action=String(event?.action||"");
+  const messageId=String(event?.messageId||event?.message?.id||"").trim();
+  return !!messageId&&["edit","delete","reaction","read"].includes(action);
+ }
+ if(type==="read_receipt"){
+  return !!String(event?.readerId||"").trim()&&Array.isArray(event?.messageIds)&&event.messageIds.length>0;
+ }
+ return false;
+}
 export async function processRealtimeRetryBatch(batch,env){
  const messages=Array.isArray(batch?.messages)?batch.messages:[];
  let acknowledged=0,retried=0,offlineAcknowledged=0;
@@ -1210,7 +1225,7 @@ export async function processRealtimeRetryBatch(batch,env){
   if(result.ok){
    message.ack();
    acknowledged++;
-  }else if(result.reason==="no_connected_clients"){
+  }else if(result.reason==="no_connected_clients"&&hasDurableChatFallback(event)){
    // Chat content was committed to D1 before realtime publish. An offline
    // recipient catches it up from message history / the mutation change log
    // after reconnecting, so retrying a transient queue item would only send it

@@ -1,6 +1,36 @@
 <!doctype html>
 <html lang="ja">
 <head>
+<script id="kuro-motion-preference-bootstrap">
+(() => {
+  try {
+    const prefs=JSON.parse(localStorage.getItem('kuro-sns-motion-settings-v1')||'{}');
+    const root=document.documentElement;
+    const classes={allOff:'kuro-motion-all-off',transitionsOff:'kuro-motion-transitions-off',hoverOff:'kuro-motion-hover-off',loadingOff:'kuro-motion-loading-off',decorationsOff:'kuro-motion-decorations-off'};
+    Object.entries(classes).forEach(([key,className])=>root.classList.toggle(className,prefs[key]===true));
+    if(prefs.allOff===true||prefs.autoplayOff===true){
+      const stopVideos=node=>{
+        if(!node||node.nodeType!==1)return;
+        const videos=[];
+        if(node.matches&&node.matches('video'))videos.push(node);
+        if(node.querySelectorAll)videos.push(...node.querySelectorAll('video'));
+        videos.forEach(video=>{
+          if(video.hasAttribute('autoplay')){
+            video.dataset.kuroAutoplayDisabled='true';
+            video.removeAttribute('autoplay');
+            video.pause();
+          }
+        });
+      };
+      const observer=new MutationObserver(records=>records.forEach(record=>record.addedNodes.forEach(stopVideos)));
+      observer.observe(root,{childList:true,subtree:true});
+      window.__kuroMotionAutoplayObserver=observer;
+      if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>stopVideos(root),{once:true});
+      else stopVideos(root);
+    }
+  } catch (_) {}
+})();
+</script>
 <style>
 #llocalform{display:none!important}
 </style>
@@ -1643,7 +1673,7 @@ body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;
   html.kuro-chat-max .convlist{display:none!important}
 }
 </style>
-<link rel="stylesheet" href="/assets/kuro-design-system.css?v=20261223-1">
+<link rel="stylesheet" href="/assets/kuro-design-system.css?v=20261225-motion1">
 <link rel="stylesheet" href="/christmas.css?v=20261224-1">
 <script src="/christmas-special/christmas-special.js?v=20261224-1" defer></script>
 </head>

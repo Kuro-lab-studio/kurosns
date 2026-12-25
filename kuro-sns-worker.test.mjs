@@ -397,7 +397,7 @@ function mockSupabaseProfiles(t){
    const followerFilter=url.searchParams.get("follower_id"),followingFilter=url.searchParams.get("following_id");
    let rows=[];
    if(followerFilter==="eq."+USER_ID&&followingFilter==="eq."+PEER_ID)rows=[];
-   else if(followerFilter==="eq."+USER_ID)rows=[{following_id:PEER_ID}];
+   else if(followerFilter==="eq."+USER_ID)rows=[{follower_id:USER_ID,following_id:PEER_ID}];
    else if(followingFilter==="eq."+USER_ID)rows=[];
    const range=String(init.headers?.range||"");
    if(range){

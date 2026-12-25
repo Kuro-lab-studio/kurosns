@@ -3,7 +3,10 @@
 .story-modal>div.story-stage{
   position:relative;display:block;width:min(420px,100vw);height:min(90dvh,800px);padding:0;gap:0;overflow:hidden;
   border:0;border-radius:16px;background:#000;color:#fff;box-shadow:0 20px 70px rgba(0,0,0,.6);
+  touch-action:none;user-select:none;-webkit-user-select:none;
 }
+.story-modal input{user-select:text;-webkit-user-select:text}
+.story-modal .story-caption.expanded{touch-action:pan-y}
 /* 本体: 画像は枠いっぱい、文字だけのときはグラデーション背景 */
 .story-modal .story-content{position:absolute;inset:0;z-index:0;min-height:0;gap:0;justify-content:center;background:#000}
 .story-modal .story-content:not(:has(.story-image)){background:linear-gradient(160deg,#4f46e5 0%,#8b5cf6 55%,#ec4899 100%)}

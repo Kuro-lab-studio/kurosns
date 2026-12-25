@@ -1361,7 +1361,8 @@ function cleanNotificationSettings(preferences,mutedWords){
  const notificationPrefs={...DEFAULT_NOTIFICATION_PREFS};
  for(const key of Object.keys(DEFAULT_NOTIFICATION_PREFS))if(typeof source[key]==="boolean")notificationPrefs[key]=source[key];
  const words=[...new Set((Array.isArray(mutedWords)?mutedWords:[]).map(value=>String(value||"").trim().toLowerCase().slice(0,100)).filter(Boolean))].slice(0,50);
- const motionSettingsConfigured=source.motionSettingsConfigured===true||(source.motionSettings&&typeof source.motionSettings==="object"&&!Array.isArray(source.motionSettings));
+ const hasMotionSettings=!!(source.motionSettings&&typeof source.motionSettings==="object"&&!Array.isArray(source.motionSettings));
+ const motionSettingsConfigured=typeof source.motionSettingsConfigured==="boolean"?source.motionSettingsConfigured:hasMotionSettings;
  return{notificationPrefs,mutedWords:words,motionSettings:cleanMotionSettings(source.motionSettings),motionSettingsConfigured};
 }
 function cleanCommunityNotificationSettings(value){
@@ -1721,13 +1722,16 @@ async function handlePushEventRoute(request,env,user){
 }
 async function saveNotificationSettings(env,userId,value){
  const source=value&&typeof value==="object"?value:{};
- let storedMotionSettings=source.motionSettings,motionSettingsConfigured=source.motionSettingsConfigured===true||(source.motionSettings&&typeof source.motionSettings==="object"&&!Array.isArray(source.motionSettings));
- if(!storedMotionSettings||typeof storedMotionSettings!=="object"||Array.isArray(storedMotionSettings)){
+ const sourceHasMotionSettings=!!(source.motionSettings&&typeof source.motionSettings==="object"&&!Array.isArray(source.motionSettings));
+ let storedMotionSettings=sourceHasMotionSettings?source.motionSettings:null;
+ let motionSettingsConfigured=typeof source.motionSettingsConfigured==="boolean"?source.motionSettingsConfigured:sourceHasMotionSettings;
+ if(!sourceHasMotionSettings){
   const existing=await first(stmt(env.DB_SOCIAL,"SELECT preferences_json FROM notification_preferences WHERE user_id=? LIMIT 1",userId));
   let existingPreferences={};
   try{existingPreferences=JSON.parse(existing&&existing.preferences_json||"{}")}catch{}
   storedMotionSettings=existingPreferences.motionSettings;
-  motionSettingsConfigured=existingPreferences.motionSettingsConfigured===true||(storedMotionSettings&&typeof storedMotionSettings==="object"&&!Array.isArray(storedMotionSettings));
+  const existingHasMotionSettings=!!(storedMotionSettings&&typeof storedMotionSettings==="object"&&!Array.isArray(storedMotionSettings));
+  motionSettingsConfigured=typeof existingPreferences.motionSettingsConfigured==="boolean"?existingPreferences.motionSettingsConfigured:existingHasMotionSettings;
  }
  const settings=cleanNotificationSettings({...((source.notificationPrefs&&typeof source.notificationPrefs==="object"&&!Array.isArray(source.notificationPrefs))?source.notificationPrefs:{}),motionSettings:storedMotionSettings,motionSettingsConfigured},source.mutedWords);
  const storedPreferences={...settings.notificationPrefs,motionSettings:settings.motionSettings,motionSettingsConfigured:settings.motionSettingsConfigured};

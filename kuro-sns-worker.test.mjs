@@ -1991,6 +1991,22 @@ test("GET and PUT /notification-settings read and persist per-user preferences",
  assert.ok(db.calls.some(call=>call.sql.includes("INSERT INTO notification_preferences")));
 });
 
+test("saving notification preferences preserves existing motion preferences",async t=>{
+ mockSupabase(t);
+ const storedMotion={allOff:true,transitionsOff:true,hoverOff:false,loadingOff:true,decorationsOff:false,autoplayOff:true};
+ const db=new FakeD1({firstValue:sql=>sql.includes("SELECT preferences_json")?{preferences_json:JSON.stringify({motionSettings:storedMotion,motionSettingsConfigured:true})}:null});
+ const response=await worker.fetch(new Request("https://example.test/api/notification-settings",{
+  method:"PUT",
+  headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+  body:JSON.stringify({notificationPrefs:{like:false},mutedWords:["quiet"]})
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:db});
+ assert.equal(response.status,200);
+ const saved=await response.json();
+ assert.deepEqual(saved.motionSettings,storedMotion);
+ assert.equal(saved.motionSettingsConfigured,true);
+ assert.equal(saved.notificationPrefs.like,false);
+});
+
 test("liking a post creates one persisted like notification for its author",async t=>{
  mockSupabase(t);
  const postsDb=new FakeD1({firstValue:sql=>sql.includes("SELECT author_id FROM posts")?{author_id:PEER_ID}:null});

@@ -4323,6 +4323,14 @@ function enter(){
       if(typeof toast==='function')toast(error&&error.message||'チャットを開けませんでした。');
     });
   }
+  if(!IS_GUEST&&REMOTE){
+    const motionOwner=String(ME&&ME.id||'');
+    void window.KuroSNSFeatures.load('settings').then(module=>{
+      if(IS_GUEST||String(ME&&ME.id||'')!==motionOwner)return null;
+      if(typeof module.syncKuroMotionSettingsForAccount==='function')return module.syncKuroMotionSettingsForAccount();
+      return null;
+    }).catch(error=>console.warn('KURO SNS account motion settings sync failed:',error));
+  }
   if(!IS_GUEST){void window.KuroSNSFeatures.restorePendingCall();}
   void refreshKuroPushStatus();
 }

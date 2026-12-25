@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const roots = [
-  { name: "PC", html: "index.html", js: "assets/js/features/settings.js" },
-  { name: "mobile", html: "mobile/index.html", js: "mobile/assets/js/features/settings.js" },
+  { name: "PC", html: "index.html", js: "assets/js/features/settings.js", core: "assets/js/core.js" },
+  { name: "mobile", html: "mobile/index.html", js: "mobile/assets/js/features/settings.js", core: "mobile/assets/js/core.js" },
 ];
 const read = (p) => fs.readFileSync(p, "utf8");
 
@@ -36,6 +36,24 @@ for (const r of roots) {
     for (const key of ["allOff", "transitionsOff", "hoverOff", "loadingOff", "decorationsOff", "autoplayOff"]) {
       assert.ok(js.includes(key), ` ${key} を制御する`);
     }
+  });
+
+  test(`${r.name}: ログイン直後にアカウント設定を同期し、動画監視は自動再生オフ時だけ動かす`, () => {
+    const html = read(r.html);
+    const js = read(r.js);
+    const core = read(r.core);
+    assert.ok(core.includes("KuroSNSFeatures.load('settings')"));
+    assert.ok(core.includes("module.syncKuroMotionSettingsForAccount()"));
+    assert.ok(js.includes("export function syncKuroMotionSettingsForAccount()"));
+    assert.ok(js.includes("const stopAutoplay=settings.autoplayOff"));
+    assert.ok(js.includes("kuro-sns-motion-account-v1"));
+    assert.ok(!js.includes("settings.allOff||settings.autoplayOff"));
+    const bootstrap = html.slice(html.indexOf("kuro-motion-preference-bootstrap"), html.indexOf("</script>"));
+    assert.ok(bootstrap.includes("if(prefs.autoplayOff===true)"));
+    assert.ok(!bootstrap.includes("prefs.allOff===true"));
+    assert.ok(bootstrap.includes("video[autoplay]"));
+    assert.ok(!html.includes("christmas-special/christmas-special.js"));
+    assert.ok(!html.includes("/christmas.css"));
   });
 
   test(`${r.name}: アカウントカードと項目リストを組み立て、検索と連動する`, () => {

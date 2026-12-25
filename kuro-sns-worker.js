@@ -386,24 +386,80 @@ async function getSupabaseProfileByUsername(env,token,username){
  const rows=await supabaseRest(env,token,"profiles?"+query.toString());
  return Array.isArray(rows)?rows[0]||null:null;
 }
-async function getSupabaseFollowingIds(env,token,userId){
+async function getSupabaseFollowIds(env,token,filterColumn,selectColumn,userId){
  if(!userId)return new Set();
- const query=new URLSearchParams({select:"following_id",follower_id:"eq."+String(userId||"")});
- const rows=await supabaseRest(env,token,"follows?"+query.toString());
- return new Set((Array.isArray(rows)?rows:[]).map(row=>String(row.following_id||"")).filter(value=>PROFILE_UUID.test(value)));
+ if(!["follower_id","following_id"].includes(filterColumn)||!["follower_id","following_id"].includes(selectColumn)||filterColumn===selectColumn)throw new Error("Invalid Supabase follow pagination columns");
+ const base=String(env.SUPABASE_URL||"").replace(/\\/$/,"");
+ if(!base||!env.SUPABASE_ANON_KEY)throw Object.assign(new Error("Supabaseフォロー一覧の取得設定がありません"),{status:503});
+ const query=new URLSearchParams({select:selectColumn,[filterColumn]:"eq."+String(userId),order:selectColumn+".asc"});
+ const ids=new Set(),pageSize=1000,maxPages=100,maxRows=100000;
+ let offset=0,total=null;
+ for(let page=0;page<maxPages;page++){
+  const rangeEnd=offset+pageSize-1;
+  let response=null,lastError=null;
+  for(let attempt=0;attempt<3;attempt++){
+   try{
+    response=await fetch(base+"/rest/v1/follows?"+query.toString(),{
+     headers:{
+      apikey:env.SUPABASE_ANON_KEY,
+      ...(token?{authorization:"Bearer "+token}:{}),
+      "range-unit":"items",
+      range:offset+"-"+rangeEnd,
+      prefer:"count=exact"
+     },
+     signal:AbortSignal.timeout(8000)
+    });
+    lastError=null;
+   }catch(error){
+    lastError=error;
+   }
+   const status=Number(response?.status||0),retryable=!!lastError||[408,425,429,500,502,503,504,520].includes(status);
+   if(!retryable||attempt===2)break;
+   if(response?.body){try{await response.body.cancel()}catch{}}
+   await new Promise(resolve=>setTimeout(resolve,80*(attempt+1)));
+  }
+  if(lastError)throw Object.assign(new Error("Supabaseフォロー一覧の取得に失敗しました"),{status:502,cause:lastError});
+  if(!response||!response.ok)throw Object.assign(new Error("Supabaseフォロー一覧の取得に失敗しました"),{status:response?.status===401?401:response?.status===403?403:502});
+  const rows=await response.json();
+  if(!Array.isArray(rows))throw Object.assign(new Error("Supabaseフォロー一覧の応答が正しくありません"),{status:502});
+  const contentRange=String(response.headers.get("content-range")||"");
+  const emptyMatch=contentRange.match(/^\\*\\/(\\d+)$/);
+  if(emptyMatch&&rows.length===0){
+   const emptyTotal=Number(emptyMatch[1]);
+   if(!Number.isFinite(emptyTotal)||emptyTotal!==0||offset!==0)throw Object.assign(new Error("Supabaseフォロー一覧のページ範囲が不正です"),{status:502});
+   return ids;
+  }
+  const rangeMatch=contentRange.match(/^(\\d+)-(\\d+)\\/(\\d+|\\*)$/);
+  if(!rangeMatch||rangeMatch[3]==="*")throw Object.assign(new Error("Supabaseフォロー一覧の件数情報を確認できません"),{status:502});
+  const returnedStart=Number(rangeMatch[1]),returnedEnd=Number(rangeMatch[2]),pageTotal=Number(rangeMatch[3]);
+  if(!Number.isSafeInteger(pageTotal)||pageTotal<0||pageTotal>maxRows)throw Object.assign(new Error("フォロー件数が取得上限を超えています"),{status:502});
+  if(total===null)total=pageTotal;
+  else if(total!==pageTotal)throw Object.assign(new Error("Supabaseフォロー一覧の件数がページ間で変化しました"),{status:502});
+  if(returnedStart!==offset||returnedEnd<returnedStart||returnedEnd>rangeEnd||rows.length!==returnedEnd-returnedStart+1)throw Object.assign(new Error("Supabaseフォロー一覧に欠落したページがあります"),{status:502});
+  for(const row of rows){
+   const value=String(row?.[selectColumn]||"");
+   if(PROFILE_UUID.test(value))ids.add(value);
+  }
+  offset=returnedEnd+1;
+  if(offset>=total)return ids;
+ }
+ throw Object.assign(new Error("Supabaseフォロー一覧のページ数が上限を超えています"),{status:502});
+}
+async function getSupabaseFollowingIds(env,token,userId){
+ return getSupabaseFollowIds(env,token,"follower_id","following_id",userId);
+}
+async function getSupabaseFollowerIds(env,token,userId){
+ return getSupabaseFollowIds(env,token,"following_id","follower_id",userId);
 }
 async function getProfileUpdateRecipients(env,token,userId){
  const recipients=new Set();
  try{
-  const [followingIds,followerRows]=await Promise.all([
+  const [followingIds,followerIds]=await Promise.all([
    getSupabaseFollowingIds(env,token,userId),
-   supabaseRest(env,token,"follows?"+new URLSearchParams({select:"follower_id",following_id:"eq."+String(userId),limit:"500"}).toString())
+   getSupabaseFollowerIds(env,token,userId)
   ]);
   for(const target of followingIds)if(target!==String(userId))recipients.add(target);
-  for(const row of Array.isArray(followerRows)?followerRows:[]){
-   const target=String(row.follower_id||"");
-   if(PROFILE_UUID.test(target)&&target!==String(userId))recipients.add(target);
-  }
+  for(const target of followerIds)if(target!==String(userId))recipients.add(target);
  }catch(error){
   console.warn("[kuro-sns-worker] profile update social recipients unavailable",String(error?.message||error).slice(0,180));
  }
@@ -425,7 +481,7 @@ async function getProfileUpdateRecipients(env,token,userId){
    if(PROFILE_UUID.test(target)&&target!==String(userId))recipients.add(target);
   }
  }
- return [...recipients].slice(0,500);
+ return [...recipients];
 }
 async function getSupabaseFollowCount(env,token,column,userId){
  if(!["follower_id","following_id"].includes(column))throw new Error("Invalid follows count column");

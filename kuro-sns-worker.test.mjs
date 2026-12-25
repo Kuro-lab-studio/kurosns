@@ -390,7 +390,7 @@ function mockSupabaseProfiles(t){
   if(url.pathname==="/rest/v1/follows"){
    const method=init.method||"GET";
    if(method==="HEAD"){
-    const count=url.searchParams.get("select")==="follower_id"?4:5;
+    const count=url.searchParams.get("select")==="following_id"?4:5;
     return new Response(null,{status:200,headers:{"content-range":"0-0/"+count}});
    }
    if(method==="POST")return jsonResponse([{follower_id:USER_ID,following_id:PEER_ID}],201);

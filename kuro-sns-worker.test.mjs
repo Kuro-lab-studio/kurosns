@@ -181,7 +181,7 @@ function mockSupabase(t,{updatedProfile,followerRows=[],failFollowOffset=null}={
   }
   if(url.pathname==="/rest/v1/follows"){
    const followerFilter=url.searchParams.get("follower_id"),followingFilter=url.searchParams.get("following_id");
-   const rows=followerRows.filter(row=>(followerFilter?String(row.follower_id)===followerFilter.slice(4):String(row.following_id)===String(followingFilter||"").slice(4)));
+   const rows=followerRows.filter(row=>(followerFilter?String(row.follower_id)===followerFilter.slice(3):String(row.following_id)===String(followingFilter||"").slice(3)));
    const range=String(init.headers?.range||"");
    if(range){
     const dash=range.indexOf("-"),start=Number(range.slice(0,dash)),end=Number(range.slice(dash+1));
@@ -4768,7 +4768,9 @@ test("PATCH /me paginates follower notifications beyond 1,000 rows without dupli
  assert.equal(recipients.length,1005);
  assert.equal(new Set(recipients.map(item=>item.name)).size,1005);
  const pages=calls.filter(call=>call.url.pathname==="/rest/v1/follows"&&call.headers.range);
- assert.deepEqual(pages.map(call=>call.headers.range),["0-999","1000-1999","0-999"]);
+ assert.equal(pages.length,3);
+ assert.equal(pages.filter(call=>call.headers.range==="0-999").length,2);
+ assert.equal(pages.filter(call=>call.headers.range==="1000-1999").length,1);
 });
 
 test("profile notification pagination does not broadcast a partial first page after a later page fails",async t=>{

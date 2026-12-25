@@ -139,6 +139,7 @@ function ensureKuroMotionRemoteSettings(){
   }).catch(error=>{
     console.warn('KURO SNS motion settings sync failed:',error);
     kuroMotionRemoteSettings=null;
+    kuroMotionRemotePromise=null;
     return null;
   });
   return kuroMotionRemotePromise;

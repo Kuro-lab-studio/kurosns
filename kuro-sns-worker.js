@@ -1351,12 +1351,18 @@ async function ensureDirectConversation(env,userA,userB,createdAt=now()){
 }
 const DEFAULT_NOTIFICATION_PREFS=Object.freeze({follow:true,mention:true,reply:true,like:true,quote:true,dm:true,community:true});
 const DEFAULT_COMMUNITY_NOTIFICATION_SETTINGS=Object.freeze({notificationMode:"mentions",channelNotifications:{},desktopNotifications:false});
+const DEFAULT_MOTION_SETTINGS=Object.freeze({allOff:false,transitionsOff:false,hoverOff:false,loadingOff:false,decorationsOff:false,autoplayOff:false});
+function cleanMotionSettings(value){
+ const source=value&&typeof value==="object"&&!Array.isArray(value)?value:{};
+ return Object.fromEntries(Object.keys(DEFAULT_MOTION_SETTINGS).map(key=>[key,source[key]===true]));
+}
 function cleanNotificationSettings(preferences,mutedWords){
  const source=preferences&&typeof preferences==="object"&&!Array.isArray(preferences)?preferences:{};
  const notificationPrefs={...DEFAULT_NOTIFICATION_PREFS};
  for(const key of Object.keys(DEFAULT_NOTIFICATION_PREFS))if(typeof source[key]==="boolean")notificationPrefs[key]=source[key];
  const words=[...new Set((Array.isArray(mutedWords)?mutedWords:[]).map(value=>String(value||"").trim().toLowerCase().slice(0,100)).filter(Boolean))].slice(0,50);
- return{notificationPrefs,mutedWords:words};
+ const motionSettingsConfigured=source.motionSettingsConfigured===true||(source.motionSettings&&typeof source.motionSettings==="object"&&!Array.isArray(source.motionSettings));
+ return{notificationPrefs,mutedWords:words,motionSettings:cleanMotionSettings(source.motionSettings),motionSettingsConfigured};
 }
 function cleanCommunityNotificationSettings(value){
  const source=value&&typeof value==="object"&&!Array.isArray(value)?value:{};
@@ -1714,9 +1720,11 @@ async function handlePushEventRoute(request,env,user){
  return json(result);
 }
 async function saveNotificationSettings(env,userId,value){
- const settings=cleanNotificationSettings(value&&value.notificationPrefs,value&&value.mutedWords);
- await run(stmt(env.DB_SOCIAL,"INSERT INTO notification_preferences(user_id,preferences_json,muted_words_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET preferences_json=excluded.preferences_json,muted_words_json=excluded.muted_words_json,updated_at=excluded.updated_at",userId,JSON.stringify(settings.notificationPrefs),JSON.stringify(settings.mutedWords),now()));
- return settings;
+ const source=value&&typeof value==="object"?value:{};
+ const settings=cleanNotificationSettings({...((source.notificationPrefs&&typeof source.notificationPrefs==="object"&&!Array.isArray(source.notificationPrefs))?source.notificationPrefs:{}),motionSettings:source.motionSettings,motionSettingsConfigured:true},source.mutedWords);
+ const storedPreferences={...settings.notificationPrefs,motionSettings:settings.motionSettings,motionSettingsConfigured:true};
+ await run(stmt(env.DB_SOCIAL,"INSERT INTO notification_preferences(user_id,preferences_json,muted_words_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET preferences_json=excluded.preferences_json,muted_words_json=excluded.muted_words_json,updated_at=excluded.updated_at",userId,JSON.stringify(storedPreferences),JSON.stringify(settings.mutedWords),now()));
+ return{...settings,motionSettingsConfigured:true};
 }
 async function saveCommunityNotificationSettings(env,userId,communityId,value){
  const settings=cleanCommunityNotificationSettings(value);

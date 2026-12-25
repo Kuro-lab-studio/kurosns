@@ -299,32 +299,329 @@ export function renderStories(){
   });
 }
 
+/* ---------- ストーリー作成エディタ（背景・文字・スタンプ・お絵かき・フィルター） ---------- */
+const STORY_CANVAS_W=1080,STORY_CANVAS_H=1920;
+const STORY_BG_PRESETS=[
+  ['#4f46e5','#8b5cf6','#ec4899'],['#f97316','#ef4444'],['#06b6d4','#3b82f6'],['#22c55e','#14b8a6'],['#facc15','#f97316'],
+  ['#0f172a','#334155'],['#111827','#7c3aed'],['#fda4af','#fcd34d'],['#a7f3d0','#93c5fd'],['#ec4899','#f43f5e'],
+  ['#000000'],['#ffffff'],['#ef4444'],['#f59e0b'],['#22c55e'],['#3b82f6'],['#8b5cf6'],['#ec4899']
+];
+const STORY_PATTERNS=[['none','なし'],['dots','ドット'],['stripes','ストライプ'],['grid','格子'],['stars','星']];
+const STORY_FILTERS=[['none','なし'],['mono','モノクロ'],['sepia','セピア'],['vivid','あざやか'],['cool','ひんやり'],['warm','あたたか'],['fade','フェード'],['dark','ムーディ']];
+const STORY_FONTS=[
+  ['sans','ゴシック','-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif'],
+  ['serif','明朝','"Hiragino Mincho ProN","Noto Serif JP",serif'],
+  ['round','まる','"Hiragino Maru Gothic ProN","M PLUS Rounded 1c","Arial Rounded MT Bold",sans-serif'],
+  ['mono','等幅','ui-monospace,Menlo,Consolas,monospace'],
+  ['hand','手書き','"Bradley Hand","Segoe Print","Yuji Syuku",cursive'],
+  ['impact','極太','Impact,"Arial Black","Hiragino Kaku Gothic StdN",sans-serif']
+];
+const STORY_TEXT_COLORS=['#ffffff','#000000','#ef4444','#f97316','#facc15','#22c55e','#06b6d4','#3b82f6','#8b5cf6','#ec4899'];
+const STORY_TEXT_STYLES=[['plain','なし'],['bg','背景'],['outline','ふち'],['shadow','影'],['neon','ネオン']];
+const STORY_STICKERS=['😀','😂','🥹','😍','😎','🤔','😭','🥳','🔥','❤️','💯','✨','🎉','👍','👏','🙏','🌈','⭐','🌸','🍕','🍰','☕','🎮','🎵','🐶','🐱','🌙','☀️','⚡','💀','👀','💬'];
+const STORY_INFO_STICKERS=[['time','🕒 時刻'],['date','📅 日付'],['tag','＃タグ'],['me','＠自分']];
+
+function storyFilterPixels(data,kind){
+  const clamp=v=>v<0?0:v>255?255:v;
+  for(let i=0;i<data.length;i+=4){
+    let r=data[i],g=data[i+1],b=data[i+2];
+    const lum=.299*r+.587*g+.114*b;
+    if(kind==='mono'){r=g=b=lum}
+    else if(kind==='sepia'){const nr=.393*r+.769*g+.189*b,ng=.349*r+.686*g+.168*b,nb=.272*r+.534*g+.131*b;r=nr;g=ng;b=nb}
+    else if(kind==='vivid'){r=lum+(r-lum)*1.6;g=lum+(g-lum)*1.6;b=lum+(b-lum)*1.6;r=(r-128)*1.08+128;g=(g-128)*1.08+128;b=(b-128)*1.08+128}
+    else if(kind==='cool'){r*=.92;b*=1.12;g*=1.02}
+    else if(kind==='warm'){r*=1.1;g*=1.03;b*=.88}
+    else if(kind==='fade'){r=r*.8+50;g=g*.8+50;b=b*.8+54}
+    else if(kind==='dark'){r=(r-128)*1.15+100;g=(g-128)*1.15+98;b=(b-128)*1.15+108;const l=.299*r+.587*g+.114*b;r=l+(r-l)*.8;g=l+(g-l)*.8;b=l+(b-l)*.8}
+    data[i]=clamp(r);data[i+1]=clamp(g);data[i+2]=clamp(b);
+  }
+}
+function storyRoundRect(ctx,x,y,w,hh,r){
+  r=Math.min(r,w/2,hh/2);ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+hh,r);ctx.arcTo(x+w,y+hh,x,y+hh,r);ctx.arcTo(x,y+hh,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+}
+function storyContrastColor(hex){
+  const m=/^#?([0-9a-f]{6})$/i.exec(hex||'');if(!m)return '#000';
+  const n=parseInt(m[1],16),r=n>>16,g=(n>>8)&255,b=n&255;
+  return (.299*r+.587*g+.114*b)>150?'#000000':'#ffffff';
+}
+function storyLayerFont(layer){
+  const f=STORY_FONTS.find(x=>x[0]===layer.font)||STORY_FONTS[0];
+  return (layer.bold?'800 ':'600 ')+layer.size+'px '+f[2];
+}
+function measureStoryLayer(ctx,layer){
+  ctx.font=storyLayerFont(layer);
+  const lines=String(layer.text||'').split('\n'),lh=layer.size*1.25;
+  let w=0;lines.forEach(l=>{w=Math.max(w,ctx.measureText(l).width)});
+  return {lines,lh,w:Math.max(w,layer.size*.6),h:Math.max(lines.length,1)*lh};
+}
+function drawStoryLayer(ctx,layer,m){
+  ctx.save();
+  ctx.translate(layer.x*STORY_CANVAS_W,layer.y*STORY_CANVAS_H);ctx.rotate(layer.rot||0);
+  ctx.font=storyLayerFont(layer);ctx.textBaseline='middle';
+  const pad=layer.size*.28,align=layer.align||'center';
+  const ax=align==='left'?-m.w/2:align==='right'?m.w/2:0;
+  ctx.textAlign=align;
+  if(layer.kind==='emoji'){ctx.textAlign='center';ctx.fillText(layer.text,0,0);ctx.restore();return}
+  if(layer.style==='bg'){
+    ctx.fillStyle=layer.color;storyRoundRect(ctx,-m.w/2-pad,-m.h/2-pad*.4,m.w+pad*2,m.h+pad*.8,layer.size*.25);ctx.fill();
+    ctx.fillStyle=storyContrastColor(layer.color);
+  }else ctx.fillStyle=layer.color;
+  m.lines.forEach((line,i)=>{
+    const y=-m.h/2+m.lh*(i+.5);
+    if(layer.style==='outline'){ctx.lineJoin='round';ctx.lineWidth=layer.size*.16;ctx.strokeStyle=storyContrastColor(layer.color);ctx.strokeText(line,ax,y)}
+    if(layer.style==='shadow'){ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=layer.size*.25;ctx.shadowOffsetY=layer.size*.08}
+    if(layer.style==='neon'){ctx.shadowColor=layer.color;ctx.shadowBlur=layer.size*.5;ctx.fillStyle='#fff';ctx.fillText(line,ax,y);ctx.shadowBlur=layer.size*.2;ctx.fillStyle=layer.color}
+    ctx.fillText(line,ax,y);
+    ctx.shadowColor='transparent';ctx.shadowBlur=0;ctx.shadowOffsetY=0;
+  });
+  ctx.restore();
+}
+function drawStoryPattern(ctx,kind){
+  if(kind==='none')return;
+  ctx.save();ctx.fillStyle='rgba(255,255,255,.16)';ctx.strokeStyle='rgba(255,255,255,.16)';ctx.lineWidth=6;
+  const W=STORY_CANVAS_W,H=STORY_CANVAS_H;
+  if(kind==='dots'){for(let y=40;y<H;y+=90)for(let x=((y/90)%2?0:45)+40;x<W;x+=90){ctx.beginPath();ctx.arc(x,y,16,0,7);ctx.fill()}}
+  else if(kind==='stripes'){ctx.lineWidth=36;for(let x=-H;x<W;x+=120){ctx.beginPath();ctx.moveTo(x,H);ctx.lineTo(x+H,0);ctx.stroke()}}
+  else if(kind==='grid'){ctx.lineWidth=4;for(let x=0;x<W;x+=90){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke()}for(let y=0;y<H;y+=90){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}}
+  else if(kind==='stars'){ctx.font='44px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';for(let y=60;y<H;y+=170)for(let x=((y/170)%2?0:85)+60;x<W;x+=170)ctx.fillText('✦',x,y)}
+  ctx.restore();
+}
+function renderStoryScene(ctx,st,opts){
+  const W=STORY_CANVAS_W,H=STORY_CANVAS_H;
+  ctx.clearRect(0,0,W,H);
+  if(st.bg.type==='photo'&&st.photoCanvas){
+    ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+    const p=st.photoCanvas,base=Math.max(W/p.width,H/p.height)*st.photo.scale,dw=p.width*base,dh=p.height*base;
+    ctx.drawImage(p,W/2-dw/2+st.photo.ox*W,H/2-dh/2+st.photo.oy*H,dw,dh);
+  }else{
+    const c=st.bg.colors;
+    if(c.length>1){const g=ctx.createLinearGradient(0,0,W*.55,H);c.forEach((col,i)=>g.addColorStop(i/(c.length-1),col));ctx.fillStyle=g}
+    else ctx.fillStyle=c[0];
+    ctx.fillRect(0,0,W,H);drawStoryPattern(ctx,st.bg.pattern);
+  }
+  if(st.vignette){const g=ctx.createRadialGradient(W/2,H/2,H*.3,W/2,H/2,H*.7);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.55)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H)}
+  ctx.lineCap='round';ctx.lineJoin='round';
+  st.strokes.concat(st.current?[st.current]:[]).forEach(s=>{
+    if(!s.pts.length)return;
+    ctx.strokeStyle=s.color;ctx.fillStyle=s.color;ctx.lineWidth=s.width;
+    if(s.pts.length===1){ctx.beginPath();ctx.arc(s.pts[0][0],s.pts[0][1],s.width/2,0,7);ctx.fill();return}
+    ctx.beginPath();ctx.moveTo(s.pts[0][0],s.pts[0][1]);s.pts.slice(1).forEach(p=>ctx.lineTo(p[0],p[1]));ctx.stroke();
+  });
+  st.layers.forEach(layer=>{
+    const m=measureStoryLayer(ctx,layer);layer.m=m;drawStoryLayer(ctx,layer,m);
+    if(opts&&opts.guides&&layer===st.sel){
+      ctx.save();ctx.translate(layer.x*W,layer.y*H);ctx.rotate(layer.rot||0);
+      const pad=layer.size*.35;ctx.setLineDash([14,10]);ctx.lineWidth=4;ctx.strokeStyle='rgba(255,255,255,.9)';
+      ctx.shadowColor='rgba(0,0,0,.6)';ctx.shadowBlur=6;ctx.strokeRect(-m.w/2-pad,-m.h/2-pad,m.w+pad*2,m.h+pad*2);ctx.restore();
+    }
+  });
+}
+function storyHitLayer(st,x,y){
+  for(let i=st.layers.length-1;i>=0;i--){
+    const l=st.layers[i];if(!l.m)continue;
+    const dx=x-l.x*STORY_CANVAS_W,dy=y-l.y*STORY_CANVAS_H,c=Math.cos(-(l.rot||0)),s=Math.sin(-(l.rot||0));
+    const lx=dx*c-dy*s,ly=dx*s+dy*c,pad=l.size*.35;
+    if(Math.abs(lx)<=l.m.w/2+pad&&Math.abs(ly)<=l.m.h/2+pad)return l;
+  }
+  return null;
+}
+async function storyLoadPhoto(file){
+  let bmp;
+  try{bmp=await createImageBitmap(file,{imageOrientation:'from-image'})}catch(_){bmp=await createImageBitmap(file)}
+  const k=Math.min(1,2160/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');
+  c.width=Math.max(1,Math.round(bmp.width*k));c.height=Math.max(1,Math.round(bmp.height*k));
+  c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);if(bmp.close)bmp.close();
+  return c;
+}
+function storyApplyFilter(st){
+  if(!st.photoBase)return;
+  const c=document.createElement('canvas');c.width=st.photoBase.width;c.height=st.photoBase.height;
+  const x=c.getContext('2d');x.drawImage(st.photoBase,0,0);
+  if(st.filter!=='none'){const d=x.getImageData(0,0,c.width,c.height);storyFilterPixels(d.data,st.filter);x.putImageData(d,0,0)}
+  st.photoCanvas=c;
+}
+
 export function openStoryComposer(){
-  dlg('ストーリーを作成',(b,close)=>{
-    const t=h('textarea');t.maxLength=160;t.placeholder='いま伝えたいこと（160文字まで）';
-    const preview=h('div','prev');let img='';
-    const show=()=>{preview.innerHTML='';if(img){const i=h('img');i.src=img;i.alt='ストーリー画像';const rm=h('button','del','画像を外す');rm.type='button';rm.onclick=()=>{img='';show()};preview.append(i,rm)}};
-    const uploadButton=bx('写真を追加','ghost',async()=>{
-      if(uploadButton.disabled)return;
-      uploadButton.disabled=true;
-      try{const u=await pickUpload();if(u){img=u;show()}}
-      catch(error){toast(error.message||'ストーリーの写真を追加できませんでした')}
-      finally{uploadButton.disabled=false}
+  const old=document.getElementById('storycomposer');if(old)old.remove();
+  const st={
+    bg:{type:'gradient',colors:STORY_BG_PRESETS[0],pattern:'none'},photoBase:null,photoCanvas:null,photo:{scale:1,ox:0,oy:0},
+    filter:'none',vignette:false,layers:[],sel:null,strokes:[],current:null,tool:'bg',pen:{color:'#ffffff',width:18},busy:false
+  };
+  const ov=h('div','sc-overlay');ov.id='storycomposer';ov.setAttribute('role','dialog');ov.setAttribute('aria-label','ストーリーを作成');
+  const top=h('div','sc-top'),closeBtn=h('button','sc-icon','✕');closeBtn.type='button';closeBtn.setAttribute('aria-label','閉じる');
+  const postBtn=h('button','sc-post','投稿');postBtn.type='button';
+  top.append(closeBtn,h('b',null,'ストーリーを作成'),postBtn);
+  const wrap=h('div','sc-stage-wrap'),canvas=h('canvas','sc-canvas');canvas.width=STORY_CANVAS_W;canvas.height=STORY_CANVAS_H;
+  wrap.appendChild(canvas);
+  const tabs=h('div','sc-tabs'),panel=h('div','sc-panel');
+  const ctx=canvas.getContext('2d');
+  let raf=0;
+  const draw=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>renderStoryScene(ctx,st,{guides:true}))};
+  const TOOLS=[['bg','背景'],['text','文字'],['sticker','スタンプ'],['draw','描く'],['filter','写真']];
+  const tabBtns={};
+  TOOLS.forEach(([k,label])=>{const b=h('button','sc-tab',label);b.type='button';b.onclick=()=>{st.tool=k;buildPanel()};tabBtns[k]=b;tabs.appendChild(b)});
+
+  const chip=(label,active,fn,cls)=>{const b=h('button','sc-chip'+(cls?' '+cls:'')+(active?' on':''),label);b.type='button';b.onclick=fn;return b};
+  const swatch=(color,active,fn)=>{const b=h('button','sc-sw'+(active?' on':''));b.type='button';b.style.background=color;b.setAttribute('aria-label',color);b.onclick=fn;return b};
+  const slider=(label,min,max,step,val,fn)=>{
+    const l=h('label','sc-range');l.appendChild(h('span',null,label));
+    const i=h('input');i.type='range';i.min=min;i.max=max;i.step=step;i.value=val;i.oninput=()=>fn(Number(i.value));l.appendChild(i);return l;
+  };
+  const rowOf=(...k)=>{const d=h('div','sc-row');d.append(...k);return d};
+  const addLayer=(layer)=>{st.layers.push(layer);st.sel=layer;draw();return layer};
+  const newText=(text,extra)=>addLayer({kind:'text',text,x:.5,y:.45,size:90,rot:0,color:'#ffffff',font:'sans',bold:true,align:'center',style:'plain',...extra});
+
+  function bgPanel(){
+    const grid=h('div','sc-swatches');
+    STORY_BG_PRESETS.forEach(c=>{
+      const b=h('button','sc-sw'+(st.bg.type!=='photo'&&st.bg.colors===c?' on':''));b.type='button';
+      b.style.background=c.length>1?'linear-gradient(135deg,'+c.join(',')+')':c[0];
+      b.onclick=()=>{st.bg={type:'gradient',colors:c,pattern:st.bg.pattern||'none'};draw();buildPanel()};grid.appendChild(b);
     });
-    const createButton=bx('作成','',async()=>{
-      if(createButton.disabled)return;
-      createButton.disabled=true;
+    const custom=h('input','sc-color');custom.type='color';custom.value='#4f46e5';custom.title='好きな色';
+    custom.oninput=()=>{st.bg={type:'gradient',colors:[custom.value],pattern:st.bg.pattern||'none'};draw()};
+    const second=h('input','sc-color');second.type='color';second.value='#ec4899';second.title='グラデーションの2色目';
+    const mix=()=>{st.bg={type:'gradient',colors:[custom.value,second.value],pattern:st.bg.pattern||'none'};draw()};
+    custom.onchange=mix;second.oninput=mix;
+    const pat=h('div','sc-row sc-scroll');
+    STORY_PATTERNS.forEach(([k,label])=>pat.appendChild(chip(label,(st.bg.pattern||'none')===k,()=>{if(st.bg.type==='photo')st.bg={type:'gradient',colors:STORY_BG_PRESETS[0],pattern:k};else st.bg.pattern=k;draw();buildPanel()})));
+    const photoBtn=chip(st.photoBase?'📷 写真を変更':'📷 写真から選ぶ',st.bg.type==='photo',async()=>{
       try{
-        const text=t.value.trim();
-        if(!text&&!img){toast('文章か写真を追加してください');return}
-        await API.createStory({text,img});
-        close();await loadStories();openStoryGroup(ME.id);toast('ストーリーを投稿しました');
-      }catch(error){toast(error.message||'ストーリーを投稿できませんでした')}
-      finally{createButton.disabled=false}
-    });
-    b.append(sec('テキスト'),fld('文章（任意）',t),sec('写真'),row(uploadButton,createButton),preview);
-    b.appendChild(h('small',null,'ストーリーは投稿から24時間で自動的に消えます。'));
-  },true);
+        const f=await pick();if(!f)return;
+        if(!String(f.type||'').startsWith('image/')){toast('画像を選んでください');return}
+        const c=await storyLoadPhoto(f);st.photoBase=c;st.photo={scale:1,ox:0,oy:0};st.bg={type:'photo',colors:['#000']};storyApplyFilter(st);st.tool='filter';buildPanel();draw();
+      }catch(error){toast(error.message||'写真を読み込めませんでした')}
+    },'wide');
+    const hint=h('small',null,'色・グラデーション・柄を選べる。写真は背景にして、あとから文字やスタンプを重ねられる。');
+    panel.append(grid,rowOf(h('span','sc-lbl','好きな色'),custom,second),h('div','sc-lbl','柄'),pat,photoBtn,hint);
+  }
+  function textPanel(){
+    const l=st.sel&&st.sel.kind==='text'?st.sel:null;
+    const add=chip('＋ 文字を追加',false,()=>{newText('テキスト');buildPanel();const t=panel.querySelector('textarea');if(t){t.focus();t.select()}},'wide');
+    if(!l){panel.append(add,h('small',null,'画面の文字を触ると編集できる。ドラッグで移動、2本指で拡大・回転。'));return}
+    const ta=h('textarea','sc-text');ta.value=l.text;ta.maxLength=120;ta.rows=2;ta.placeholder='文字を入力';
+    ta.oninput=()=>{l.text=ta.value||' ';draw()};
+    const colors=h('div','sc-swatches sc-scroll');STORY_TEXT_COLORS.forEach(c=>colors.appendChild(swatch(c,l.color===c,()=>{l.color=c;draw();buildPanel()})));
+    const ci=h('input','sc-color');ci.type='color';ci.value=l.color;ci.oninput=()=>{l.color=ci.value;draw()};colors.appendChild(ci);
+    const fonts=h('div','sc-row sc-scroll');STORY_FONTS.forEach(([k,label,stack])=>{const b=chip(label,l.font===k,()=>{l.font=k;draw();buildPanel()});b.style.fontFamily=stack;fonts.appendChild(b)});
+    const styles=h('div','sc-row sc-scroll');STORY_TEXT_STYLES.forEach(([k,label])=>styles.appendChild(chip(label,l.style===k,()=>{l.style=k;draw();buildPanel()})));
+    const aligns=rowOf(chip('左',l.align==='left',()=>{l.align='left';draw();buildPanel()}),chip('中央',l.align==='center',()=>{l.align='center';draw();buildPanel()}),chip('右',l.align==='right',()=>{l.align='right';draw();buildPanel()}),chip('太字',!!l.bold,()=>{l.bold=!l.bold;draw();buildPanel()}));
+    const ops=rowOf(chip('複製',false,()=>{const c={...l,x:Math.min(.9,l.x+.05),y:Math.min(.9,l.y+.05),m:null};addLayer(c);buildPanel()}),chip('前へ',false,()=>{const i=st.layers.indexOf(l);if(i<st.layers.length-1){st.layers.splice(i,1);st.layers.splice(i+1,0,l);draw()}}),chip('後ろへ',false,()=>{const i=st.layers.indexOf(l);if(i>0){st.layers.splice(i,1);st.layers.splice(i-1,0,l);draw()}}),chip('🗑 削除','',()=>{st.layers=st.layers.filter(x=>x!==l);st.sel=null;draw();buildPanel()},'danger'));
+    panel.append(rowOf(add),ta,colors,fonts,styles,aligns,slider('大きさ',30,260,2,l.size,v=>{l.size=v;draw()}),slider('かたむき',-180,180,1,Math.round((l.rot||0)*180/Math.PI),v=>{l.rot=v*Math.PI/180;draw()}),ops);
+  }
+  function stickerPanel(){
+    const grid=h('div','sc-emojis');
+    STORY_STICKERS.forEach(e=>{const b=h('button','sc-emoji',e);b.type='button';b.onclick=()=>{addLayer({kind:'emoji',text:e,x:.5,y:.45,size:200,rot:0,color:'#fff',font:'sans',bold:false,align:'center',style:'plain'})};grid.appendChild(b)});
+    const info=h('div','sc-row sc-scroll');
+    STORY_INFO_STICKERS.forEach(([k,label])=>info.appendChild(chip(label,false,()=>{
+      const d=new Date();let text='';
+      if(k==='time')text=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+      else if(k==='date')text=(d.getMonth()+1)+'月'+d.getDate()+'日';
+      else if(k==='tag')text='#KURO';
+      else text='@'+(ME&&ME.handle||'me');
+      newText(text,{size:76,style:'bg',color:'#ffffff'});st.tool='text';buildPanel();
+    })));
+    const sel=st.sel&&st.sel.kind==='emoji'?st.sel:null;
+    panel.append(grid,h('div','sc-lbl','情報スタンプ'),info);
+    if(sel)panel.append(slider('大きさ',60,520,4,sel.size,v=>{sel.size=v;draw()}),slider('かたむき',-180,180,1,Math.round((sel.rot||0)*180/Math.PI),v=>{sel.rot=v*Math.PI/180;draw()}),rowOf(chip('🗑 削除','',()=>{st.layers=st.layers.filter(x=>x!==sel);st.sel=null;draw();buildPanel()},'danger')));
+  }
+  function drawPanel(){
+    const colors=h('div','sc-swatches sc-scroll');
+    ['#ffffff','#000000','#ef4444','#f97316','#facc15','#22c55e','#06b6d4','#3b82f6','#8b5cf6','#ec4899'].forEach(c=>colors.appendChild(swatch(c,st.pen.color===c,()=>{st.pen.color=c;buildPanel()})));
+    const ci=h('input','sc-color');ci.type='color';ci.value=st.pen.color;ci.oninput=()=>{st.pen.color=ci.value};colors.appendChild(ci);
+    panel.append(h('small',null,'画面を指でなぞると描ける。'),colors,slider('太さ',4,80,1,st.pen.width,v=>{st.pen.width=v}),rowOf(chip('↩ 1つ戻す',false,()=>{st.strokes.pop();draw()}),chip('全部消す','',()=>{st.strokes=[];draw()},'danger')));
+  }
+  function filterPanel(){
+    if(!st.photoBase){
+      const b=chip('📷 写真を選ぶ',false,()=>tabBtns.bg.click(),'wide');
+      panel.append(h('small',null,'写真を背景にすると、フィルターや位置合わせが使える。'),b);return;
+    }
+    const fl=h('div','sc-row sc-scroll');
+    STORY_FILTERS.forEach(([k,label])=>fl.appendChild(chip(label,st.filter===k,()=>{st.filter=k;storyApplyFilter(st);draw();buildPanel()})));
+    panel.append(h('div','sc-lbl','フィルター'),fl,
+      slider('ズーム',100,300,1,Math.round(st.photo.scale*100),v=>{st.photo.scale=v/100;draw()}),
+      rowOf(chip('ふち暗く',st.vignette,()=>{st.vignette=!st.vignette;draw();buildPanel()}),chip('位置を戻す',false,()=>{st.photo={scale:1,ox:0,oy:0};draw();buildPanel()}),chip('写真を外す','',()=>{st.photoBase=st.photoCanvas=null;st.bg={type:'gradient',colors:STORY_BG_PRESETS[0],pattern:'none'};st.tool='bg';buildPanel();draw()},'danger')),
+      h('small',null,'写真は画面をドラッグして位置を動かせる（文字のないところ）。'));
+  }
+  function buildPanel(){
+    panel.innerHTML='';
+    Object.keys(tabBtns).forEach(k=>tabBtns[k].classList.toggle('on',k===st.tool));
+    canvas.style.touchAction='none';canvas.dataset.tool=st.tool;
+    ({bg:bgPanel,text:textPanel,sticker:stickerPanel,draw:drawPanel,filter:filterPanel})[st.tool]();
+  }
+
+  /* ----- ポインター操作（移動・2本指で拡大回転・お絵かき・写真の移動） ----- */
+  const ptrs=new Map();let drag=null,gesture=null;
+  const toCanvas=e=>{const r=canvas.getBoundingClientRect();return [(e.clientX-r.left)/r.width*STORY_CANVAS_W,(e.clientY-r.top)/r.height*STORY_CANVAS_H]};
+  canvas.addEventListener('pointerdown',e=>{
+    e.preventDefault();try{canvas.setPointerCapture(e.pointerId)}catch(_){}
+    const [x,y]=toCanvas(e);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(ptrs.size===2&&st.sel){
+      const [a,b]=[...ptrs.values()];
+      gesture={size:st.sel.size,rot:st.sel.rot||0,d:Math.hypot(a.x-b.x,a.y-b.y)||1,ang:Math.atan2(b.y-a.y,b.x-a.x)};drag=null;st.current=null;return;
+    }
+    if(ptrs.size>1)return;
+    if(st.tool==='draw'){st.current={color:st.pen.color,width:st.pen.width,pts:[[x,y]]};draw();return}
+    const hit=storyHitLayer(st,x,y);
+    if(hit){
+      const was=st.sel===hit;st.sel=hit;
+      drag={layer:hit,dx:x-hit.x*STORY_CANVAS_W,dy:y-hit.y*STORY_CANVAS_H,moved:false,was};
+      if(st.tool!=='text'&&hit.kind==='text'){st.tool='text';buildPanel()}else if(hit.kind==='emoji'&&st.tool!=='sticker'){st.tool='sticker';buildPanel()}else if(!was)buildPanel();
+    }else{
+      if(st.sel){st.sel=null;buildPanel()}
+      if(st.bg.type==='photo'&&st.photoCanvas)drag={photo:true,sx:x,sy:y,ox:st.photo.ox,oy:st.photo.oy};
+    }
+    draw();
+  });
+  canvas.addEventListener('pointermove',e=>{
+    if(!ptrs.has(e.pointerId))return;
+    ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(gesture&&ptrs.size>=2&&st.sel){
+      const [a,b]=[...ptrs.values()],d=Math.hypot(a.x-b.x,a.y-b.y)||1,ang=Math.atan2(b.y-a.y,b.x-a.x);
+      st.sel.size=Math.max(24,Math.min(560,gesture.size*d/gesture.d));st.sel.rot=gesture.rot+(ang-gesture.ang);draw();return;
+    }
+    const [x,y]=toCanvas(e);
+    if(st.current){st.current.pts.push([x,y]);draw();return}
+    if(!drag)return;
+    if(drag.layer){drag.moved=true;drag.layer.x=Math.min(1.1,Math.max(-.1,(x-drag.dx)/STORY_CANVAS_W));drag.layer.y=Math.min(1.1,Math.max(-.1,(y-drag.dy)/STORY_CANVAS_H))}
+    else if(drag.photo){st.photo.ox=drag.ox+(x-drag.sx)/STORY_CANVAS_W;st.photo.oy=drag.oy+(y-drag.sy)/STORY_CANVAS_H}
+    draw();
+  });
+  const endPtr=e=>{
+    ptrs.delete(e.pointerId);
+    if(st.current&&ptrs.size===0){st.strokes.push(st.current);st.current=null;draw()}
+    if(ptrs.size<2)gesture=null;
+    if(ptrs.size===0){
+      if(drag&&drag.layer&&!drag.moved&&drag.was&&drag.layer.kind==='text'){const t=panel.querySelector('textarea');if(t){t.focus();t.select()}}
+      drag=null;
+    }
+  };
+  canvas.addEventListener('pointerup',endPtr);canvas.addEventListener('pointercancel',endPtr);
+
+  const hasContent=()=>st.layers.length>0||st.strokes.length>0||st.bg.type==='photo';
+  const close=()=>{cancelAnimationFrame(raf);document.removeEventListener('keydown',onKey);ov.remove()};
+  const onKey=e=>{if(e.key==='Escape'){if(hasContent()&&!confirm('編集中の内容は破棄されるよ。閉じる？'))return;close()}};
+  document.addEventListener('keydown',onKey);
+  closeBtn.onclick=()=>{if(hasContent()&&!confirm('編集中の内容は破棄されるよ。閉じる？'))return;close()};
+
+  postBtn.onclick=async()=>{
+    if(st.busy)return;
+    if(!hasContent()&&st.bg.pattern==='none'&&st.bg.colors===STORY_BG_PRESETS[0]){toast('背景に写真を選ぶか、文字やスタンプを追加してね');return}
+    st.busy=true;postBtn.disabled=true;postBtn.textContent='投稿中…';
+    try{
+      st.sel=null;const out=document.createElement('canvas');out.width=STORY_CANVAS_W;out.height=STORY_CANVAS_H;
+      renderStoryScene(out.getContext('2d'),st,{guides:false});
+      const blob=await new Promise(r=>out.toBlob(r,'image/jpeg',.9));
+      if(!blob)throw new Error('画像を作成できませんでした');
+      const file=new File([blob],'story-'+Date.now()+'.jpg',{type:'image/jpeg',lastModified:Date.now()});
+      const img=await API.upload(file);
+      await API.createStory({text:'',img});
+      close();await loadStories();openStoryGroup(ME.id);toast('ストーリーを投稿しました');
+    }catch(error){toast(error.message||'ストーリーを投稿できませんでした');st.busy=false;postBtn.disabled=false;postBtn.textContent='投稿'}
+  };
+
+  ov.append(top,wrap,tabs,panel);document.body.appendChild(ov);
+  buildPanel();draw();
 }
 
 export function openStoryGroup(uid){

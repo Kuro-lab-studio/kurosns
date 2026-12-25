@@ -2938,8 +2938,7 @@ test("DELETE /stories/:id rejects another user's story without deleting it",asyn
 
 test("story upload and deletion handlers recover from API errors and prevent duplicate actions",()=>{
  const html=readFrontendSource("./kuro-sns.html");
- assert.ok(html.includes("uploadButton.disabled=true"));
- assert.ok(html.includes("createButton.disabled=true"));
+ assert.ok(html.includes("if(st.busy)return;")&&html.includes("postBtn.disabled=true"));
  assert.ok(html.includes("toast(error.message||'ストーリーを投稿できませんでした')"));
  assert.ok(html.includes("button.disabled=true;\n  try{\n    if(!await ask('このストーリーを削除しますか？',false))return;"));
  assert.ok(html.includes("toast(error.message||'ストーリーを削除できませんでした')"));

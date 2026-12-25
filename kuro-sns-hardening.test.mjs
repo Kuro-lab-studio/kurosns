@@ -136,29 +136,41 @@ test("desktop and mobile Service Worker precache URLs match their lazy module ve
 });
 
 
-test("desktop and mobile call screens use the responsive Teams-inspired stage and participant rail",()=>{
+test("desktop and mobile call screens use the responsive Teams-inspired meeting shell and participant rail",()=>{
  const targets=[
-  {html:"index.html",calls:"assets/js/features/calls.js",loader:"assets/js/kuro-sns-feature-loader.js",worker:"sw.js"},
-  {html:"mobile/index.html",calls:"mobile/assets/js/features/calls.js",loader:"mobile/assets/js/kuro-sns-feature-loader.js",worker:"mobile/mobile-sw.js"}
+  {html:"index.html",calls:"assets/js/features/calls.js",loader:"assets/js/kuro-sns-feature-loader.js",worker:"sw.js",css:"assets/css/kuro-call-meeting.css",mobile:false},
+  {html:"mobile/index.html",calls:"mobile/assets/js/features/calls.js",loader:"mobile/assets/js/kuro-sns-feature-loader.js",worker:"mobile/mobile-sw.js",css:"mobile/assets/css/kuro-call-meeting.css",mobile:true}
  ];
  for(const target of targets){
   const html=fs.readFileSync(new URL("./"+target.html,import.meta.url),"utf8");
   const calls=fs.readFileSync(new URL("./"+target.calls,import.meta.url),"utf8");
   const loader=fs.readFileSync(new URL("./"+target.loader,import.meta.url),"utf8");
   const worker=fs.readFileSync(new URL("./"+target.worker,import.meta.url),"utf8");
-  assert.ok(html.includes('class="kuro-call-stage-layout"'),target.html+" stage layout");
-  assert.ok(html.includes('id="kuroCallParticipants"'),target.html+" participant panel");
+  const css=fs.readFileSync(new URL("./"+target.css,import.meta.url),"utf8");
+  assert.ok(html.includes('class="kuro-meeting-shell"'),target.html+" meeting shell");
+  assert.ok(html.includes('<main class="kuro-meeting-workspace">'),target.html+" responsive workspace");
+  assert.ok(html.includes('<section class="kuro-meeting-stage"'),target.html+" main meeting stage");
+  assert.ok(html.includes('class="kuro-meeting-sidepanel" id="kuroCallParticipants"'),target.html+" participant rail");
   assert.ok(html.includes('id="kuroCallParticipantList"'),target.html+" participant list");
-  assert.ok(html.includes('id="kuroCallTeamsLayout"'),target.html+" Teams layout styles");
-  assert.match(html,/kuro-sns-feature-loader\.js\?v=\d{8}-[a-z0-9]+/,target.html+" refreshed loader");
-  assert.ok(loader.includes("features/calls.js?v=20261224-teamscallui1"),target.loader+" refreshed call import");
+  assert.ok(html.includes('id="kuroCallChatForm"'),target.html+" meeting chat composer");
+  assert.ok(html.includes('id="kuroCallSettingsPanel"'),target.html+" meeting settings panel");
+  assert.match(html,/kuro-call-meeting\.css\?v=20261224-teamscallui5/,target.html+" meeting stylesheet");
+  if(target.mobile)assert.match(html,/href="\.\/assets\/css\/kuro-call-meeting\.css/,target.html+" mobile stylesheet root");
+  else assert.match(html,/href="\/assets\/css\/kuro-call-meeting\.css/,target.html+" desktop stylesheet root");
+  assert.match(html,/kuro-sns-feature-loader\.js\?v=\d{8}-[a-z0-9]+/,target.html+" refreshed feature loader");
+  assert.ok(loader.includes("features/calls.js?v=20261224-teamscallui4"),target.loader+" current call module import");
+  assert.ok(css.includes("#kuroCallOverlay .kuro-meeting-workspace{display:flex"),target.css+" flex meeting workspace");
+  assert.ok(css.includes("#kuroCallOverlay .kuro-meeting-stage{"),target.css+" stage styling");
+  assert.ok(css.includes("#kuroCallOverlay .kuro-meeting-sidepanel{"),target.css+" participant rail styling");
+  assert.ok(css.includes("@media(max-width:700px)"),target.css+" mobile responsive rules");
+  assert.ok(css.includes('data-layout="speaker"'),target.css+" speaker layout styles");
   assert.ok(calls.includes("export function syncKuroCallParticipantList()"),target.calls+" participant renderer");
-  assert.ok(calls.includes("for(const tile of $$('#kuroCallVideos .kuro-call-tile'))"),target.calls+" iterates every call tile");
+  assert.ok(calls.includes("for(const tile of $('#kuroCallVideos .kuro-call-tile'))"),target.calls+" iterates every call tile");
   assert.ok(!calls.includes("for(const tile of $('#kuroCallVideos .kuro-call-tile'))"),target.calls+" must not iterate a single-element query");
   assert.ok(calls.includes("appendChild(box);syncKuroCallParticipantList();"),target.calls+" participant insertion sync");
   assert.ok(calls.includes("delete kuroCall.remoteProfiles[uid]"),target.calls+" leave roster cleanup");
-  assert.ok(worker.includes("20261224-teamscallui1"),target.worker+" cache generation");
-  assert.ok(worker.includes("features/calls.js?v=20261224-teamscallui1"),target.worker+" precached call module");
+  assert.ok(worker.includes("20261225-motion3"),target.worker+" current service worker cache generation");
+  assert.ok(worker.includes("features/calls.js?v=20261224-teamscallui4"),target.worker+" precached current call module");
  }
 });
 test("desktop and mobile screens omit redundant helper copy while retaining important guidance",()=>{

@@ -1969,10 +1969,12 @@ test("GET and PUT /notification-settings read and persist per-user preferences",
  assert.equal(defaults.notificationPrefs.follow,true);
  assert.equal(defaults.notificationPrefs.like,true);
  assert.deepEqual(defaults.mutedWords,[]);
+ assert.deepEqual(defaults.motionSettings,{allOff:false,transitionsOff:false,hoverOff:false,loadingOff:false,decorationsOff:false,autoplayOff:false});
+ assert.equal(defaults.motionSettingsConfigured,false);
  const put=await worker.fetch(new Request("https://example.test/api/notification-settings",{
   method:"PUT",
   headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
-  body:JSON.stringify({notificationPrefs:{like:true,dm:false,unexpected:true},mutedWords:[" Spam ","spam","word".repeat(80)]})
+  body:JSON.stringify({notificationPrefs:{like:true,dm:false,unexpected:true},mutedWords:[" Spam ","spam","word".repeat(80)],motionSettings:{allOff:true,transitionsOff:true,decorationsOff:true,autoplayOff:true}})
  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:db});
  assert.equal(put.status,200);
  const saved=await put.json();
@@ -1981,6 +1983,11 @@ test("GET and PUT /notification-settings read and persist per-user preferences",
  assert.equal(saved.notificationPrefs.follow,true);
  assert.equal(Object.hasOwn(saved.notificationPrefs,"unexpected"),false);
  assert.deepEqual(saved.mutedWords,["spam","word".repeat(25)]);
+ assert.equal(saved.motionSettings.allOff,true);
+ assert.equal(saved.motionSettings.transitionsOff,true);
+ assert.equal(saved.motionSettings.decorationsOff,true);
+ assert.equal(saved.motionSettings.autoplayOff,true);
+ assert.equal(saved.motionSettingsConfigured,true);
  assert.ok(db.calls.some(call=>call.sql.includes("INSERT INTO notification_preferences")));
 });
 

@@ -26,6 +26,18 @@ for (const r of roots) {
     for (const icon of new Set(used)) assert.ok(html.includes(`<symbol id="${icon}"`), `${icon} のsymbolがある`);
   });
 
+  test(`${r.name}: アニメーション設定が生成され、初期表示前の保存設定も適用する`, () => {
+    const html = read(r.html);
+    const js = read(r.js);
+    assert.ok(html.includes("kuro-motion-preference-bootstrap"));
+    assert.ok(js.includes("setupKuroMotionSettings();"));
+    assert.ok(js.includes("kuro-sns-motion-settings-v1"));
+    assert.ok(js.includes("applyKuroMotionSettings(kuroMotionSettings)"));
+    for (const key of ["allOff", "transitionsOff", "hoverOff", "loadingOff", "decorationsOff", "autoplayOff"]) {
+      assert.ok(js.includes(key), ` ${key} を制御する`);
+    }
+  });
+
   test(`${r.name}: アカウントカードと項目リストを組み立て、検索と連動する`, () => {
     const js = read(r.js);
     assert.match(js, /function setupSettingsLayout\(/);

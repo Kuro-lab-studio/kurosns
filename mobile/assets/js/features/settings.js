@@ -61,7 +61,7 @@ let kuroMotionAccount='';
 let kuroMotionRemotePromise=null;
 let kuroMotionRemoteSettings=null;
 let kuroMotionSaveQueue=Promise.resolve();
-let kuroMotionObserver=null;
+let kuroMotionObserver=window.__kuroMotionAutoplayObserver||null;
 function processKuroMotionVideos(node,restore=false){
   if(!node||node.nodeType!==1)return;
   const videos=[];
@@ -94,9 +94,10 @@ function applyKuroMotionSettings(value){
     if(!kuroMotionObserver&&typeof MutationObserver==='function'){
       kuroMotionObserver=new MutationObserver(records=>records.forEach(record=>record.addedNodes.forEach(node=>processKuroMotionVideos(node))));
       kuroMotionObserver.observe(document.documentElement,{childList:true,subtree:true});
+      window.__kuroMotionAutoplayObserver=kuroMotionObserver;
     }
   }else{
-    if(kuroMotionObserver){kuroMotionObserver.disconnect();kuroMotionObserver=null}
+    if(kuroMotionObserver){kuroMotionObserver.disconnect();kuroMotionObserver=null;window.__kuroMotionAutoplayObserver=null}
     document.querySelectorAll('video[data-kuro-autoplay-disabled="true"]').forEach(video=>processKuroMotionVideos(video,true));
   }
 }

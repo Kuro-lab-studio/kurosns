@@ -25,6 +25,10 @@ jobs:
         run: node --test kurosns-github-bot-integrations.test.mjs
       - name: Run realtime Worker and Durable Object regression tests
         run: node --test --test-name-pattern='[Rr]ealtime|D1' kuro-sns-worker.test.mjs
+      - name: Run motion settings regression tests
+        run: |
+          node --test --test-name-pattern='notification-settings|notification preferences|notification-only' kuro-sns-worker.test.mjs
+          node --test settings-redesign.test.mjs
       - name: Run report regression tests
         run: node --test kuro-sns-reports.test.mjs kuro-sns-hardening.test.mjs
       - name: Run existing tests

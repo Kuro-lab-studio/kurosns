@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const importers = {
-    "home": () => import("./features/home.js?v=20261225-storyinsta1"),
+    "home": () => import("./features/home.js?v=20261225-storyedit1"),
     "search": () => import("./features/search.js?v=20261223-copycleanup1"),
     "posts": () => import("./features/posts.js?v=20261221-guestmode1"),
     "community": () => import("./features/community.js?v=20261223-copycleanup1"),

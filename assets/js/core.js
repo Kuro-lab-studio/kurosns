@@ -47,6 +47,81 @@ if("serviceWorker" in navigator && !window.location.pathname.startsWith("/mobile
 
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+
+/* "/" focuses the active screen's primary composer without inserting a slash. */
+(function installKuroSlashFocusShortcut(){
+  if(window.__kuroSlashFocusShortcutInstalled)return;
+  window.__kuroSlashFocusShortcutInstalled=true;
+
+  const isVisible=element=>!!(
+    element&&element.isConnected&&
+    element.getAttribute('aria-hidden')!=='true'&&
+    element.getClientRects().length
+  );
+  const isUsableInput=element=>!!(
+    isVisible(element)&&
+    !element.disabled&&
+    !element.readOnly&&
+    element.matches('input,textarea')
+  );
+  const isEditable=element=>!!(
+    element&&(
+      element.isContentEditable||
+      (element.matches&&element.matches('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]'))
+    )
+  );
+  const hasOpenModal=()=>[
+    '#dlg','#ask','#compose-modal','[role="dialog"]','[aria-modal="true"]','dialog[open]'
+  ].some(selector=>[...document.querySelectorAll(selector)].some(isVisible));
+
+  document.addEventListener('keydown',event=>{
+    if(
+      event.defaultPrevented||
+      event.key!=='/'||
+      event.repeat||
+      event.isComposing||
+      event.keyCode===229||
+      event.ctrlKey||event.metaKey||event.altKey
+    )return;
+
+    // Do not steal "/" from a field where the user is already typing.
+    if(isEditable(document.activeElement)||isEditable(event.target)||hasOpenModal())return;
+
+    const activeView=document.querySelector('.view.active');
+    if(!activeView)return;
+
+    // When a post's inline reply panel is open, use that composer first.
+    const inlineReplies=[...activeView.querySelectorAll(
+      '.inline-thread:not([hidden]) .inline-thread-composer textarea'
+    )].filter(isUsableInput);
+    let target=inlineReplies.length?inlineReplies[inlineReplies.length-1]:null;
+
+    if(!target){
+      const selectorByView={
+        'view-home':'#composer',
+        'view-chat':'#msg',
+        'view-community':'#cinput',
+        'view-thread':'#rtext',
+        'view-search':'#kuro-search-input'
+      };
+      const selector=selectorByView[activeView.id];
+      target=selector?activeView.querySelector(selector):null;
+    }
+
+    if(!isUsableInput(target))return;
+
+    event.preventDefault();
+    try{target.focus({preventScroll:true})}
+    catch(_){target.focus()}
+    if(typeof target.setSelectionRange==='function'){
+      try{
+        const end=target.value.length;
+        target.setSelectionRange(end,end);
+      }catch(_){}
+    }
+  });
+})();
+
 const OFFICIAL_PUBLIC_HOSTS = new Set(['kurosns.cc.cd','www.kurosns.cc.cd','kuro2.cc.cd','www.kuro2.cc.cd']);
 const IS_OFFICIAL_PUBLIC_HOST = OFFICIAL_PUBLIC_HOSTS.has(String(window.location.hostname||'').toLowerCase());
 const LOCAL_DEMO_MODE_ALLOWED = !REMOTE_API_ENABLED && !IS_OFFICIAL_PUBLIC_HOST && window.KURO_SNS_ENABLE_LOCAL_DEMO === true;

@@ -1721,10 +1721,18 @@ async function handlePushEventRoute(request,env,user){
 }
 async function saveNotificationSettings(env,userId,value){
  const source=value&&typeof value==="object"?value:{};
- const settings=cleanNotificationSettings({...((source.notificationPrefs&&typeof source.notificationPrefs==="object"&&!Array.isArray(source.notificationPrefs))?source.notificationPrefs:{}),motionSettings:source.motionSettings,motionSettingsConfigured:true},source.mutedWords);
- const storedPreferences={...settings.notificationPrefs,motionSettings:settings.motionSettings,motionSettingsConfigured:true};
+ let storedMotionSettings=source.motionSettings,motionSettingsConfigured=source.motionSettingsConfigured===true;
+ if(!storedMotionSettings||typeof storedMotionSettings!=="object"||Array.isArray(storedMotionSettings)){
+  const existing=await first(stmt(env.DB_SOCIAL,"SELECT preferences_json FROM notification_preferences WHERE user_id=? LIMIT 1",userId));
+  let existingPreferences={};
+  try{existingPreferences=JSON.parse(existing&&existing.preferences_json||"{}")}catch{}
+  storedMotionSettings=existingPreferences.motionSettings;
+  motionSettingsConfigured=existingPreferences.motionSettingsConfigured===true||(storedMotionSettings&&typeof storedMotionSettings==="object"&&!Array.isArray(storedMotionSettings));
+ }
+ const settings=cleanNotificationSettings({...((source.notificationPrefs&&typeof source.notificationPrefs==="object"&&!Array.isArray(source.notificationPrefs))?source.notificationPrefs:{}),motionSettings:storedMotionSettings,motionSettingsConfigured},source.mutedWords);
+ const storedPreferences={...settings.notificationPrefs,motionSettings:settings.motionSettings,motionSettingsConfigured:settings.motionSettingsConfigured};
  await run(stmt(env.DB_SOCIAL,"INSERT INTO notification_preferences(user_id,preferences_json,muted_words_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET preferences_json=excluded.preferences_json,muted_words_json=excluded.muted_words_json,updated_at=excluded.updated_at",userId,JSON.stringify(storedPreferences),JSON.stringify(settings.mutedWords),now()));
- return{...settings,motionSettingsConfigured:true};
+ return settings;
 }
 async function saveCommunityNotificationSettings(env,userId,communityId,value){
  const settings=cleanCommunityNotificationSettings(value);

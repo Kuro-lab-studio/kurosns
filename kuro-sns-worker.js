@@ -389,7 +389,7 @@ async function getSupabaseProfileByUsername(env,token,username){
 async function getSupabaseFollowIds(env,token,filterColumn,selectColumn,userId){
  if(!userId)return new Set();
  if(!["follower_id","following_id"].includes(filterColumn)||!["follower_id","following_id"].includes(selectColumn)||filterColumn===selectColumn)throw new Error("Invalid Supabase follow pagination columns");
- const base=String(env.SUPABASE_URL||"").replace(/\\/$/,"");
+ const rawBase=String(env.SUPABASE_URL||""),base=rawBase.endsWith("/")?rawBase.slice(0,-1):rawBase;
  if(!base||!env.SUPABASE_ANON_KEY)throw Object.assign(new Error("Supabaseフォロー一覧の取得設定がありません"),{status:503});
  const query=new URLSearchParams({select:selectColumn,[filterColumn]:"eq."+String(userId),order:selectColumn+".asc"});
  const ids=new Set(),pageSize=1000,maxPages=100,maxRows=100000;
@@ -422,16 +422,15 @@ async function getSupabaseFollowIds(env,token,filterColumn,selectColumn,userId){
   if(!response||!response.ok)throw Object.assign(new Error("Supabaseフォロー一覧の取得に失敗しました"),{status:response?.status===401?401:response?.status===403?403:502});
   const rows=await response.json();
   if(!Array.isArray(rows))throw Object.assign(new Error("Supabaseフォロー一覧の応答が正しくありません"),{status:502});
-  const contentRange=String(response.headers.get("content-range")||"");
-  const emptyMatch=contentRange.match(/^\\*\\/(\\d+)$/);
-  if(emptyMatch&&rows.length===0){
-   const emptyTotal=Number(emptyMatch[1]);
-   if(!Number.isFinite(emptyTotal)||emptyTotal!==0||offset!==0)throw Object.assign(new Error("Supabaseフォロー一覧のページ範囲が不正です"),{status:502});
+  const contentRange=String(response.headers.get("content-range")||""),separator=contentRange.lastIndexOf("/");
+  const rangePart=separator>=0?contentRange.slice(0,separator):"",totalPart=separator>=0?contentRange.slice(separator+1):"";
+  if(rangePart==="*"&&rows.length===0&&totalPart==="0"){
+   if(offset!==0)throw Object.assign(new Error("Supabaseフォロー一覧のページ範囲が不正です"),{status:502});
    return ids;
   }
-  const rangeMatch=contentRange.match(/^(\\d+)-(\\d+)\\/(\\d+|\\*)$/);
-  if(!rangeMatch||rangeMatch[3]==="*")throw Object.assign(new Error("Supabaseフォロー一覧の件数情報を確認できません"),{status:502});
-  const returnedStart=Number(rangeMatch[1]),returnedEnd=Number(rangeMatch[2]),pageTotal=Number(rangeMatch[3]);
+  const dash=rangePart.indexOf("-");
+  if(dash<1||!totalPart||totalPart==="*")throw Object.assign(new Error("Supabaseフォロー一覧の件数情報を確認できません"),{status:502});
+  const returnedStart=Number(rangePart.slice(0,dash)),returnedEnd=Number(rangePart.slice(dash+1)),pageTotal=Number(totalPart);
   if(!Number.isSafeInteger(pageTotal)||pageTotal<0||pageTotal>maxRows)throw Object.assign(new Error("フォロー件数が取得上限を超えています"),{status:502});
   if(total===null)total=pageTotal;
   else if(total!==pageTotal)throw Object.assign(new Error("Supabaseフォロー一覧の件数がページ間で変化しました"),{status:502});

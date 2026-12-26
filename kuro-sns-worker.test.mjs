@@ -2539,8 +2539,11 @@ test("KURO SNS desktop and mobile calls use a standalone Teams-style meeting she
   assert.match(html,/class="kuro-meeting-sidepanel" id="kuroCallParticipants"/,path+" is missing the meeting side panel");
   assert.match(html,/id="kuroCallChatForm"/,path+" is missing the meeting chat composer");
   assert.match(html,/id="kuroCallSettingsPanel"/,path+" is missing meeting settings");
-  assert.match(html,/kuro-call-meeting\.css\?v=20261224-teamscallui5/,path+" is not loading the new meeting stylesheet");
-  if(path==="./mobile/index.html")assert.match(html,/href="\.\/assets\/css\/kuro-call-meeting\.css/,path+" is not using its own asset root");
+  const loaderPath=path==="./mobile/index.html"?"./mobile/assets/js/kuro-sns-feature-loader.js":"./assets/js/kuro-sns-feature-loader.js";
+  const loader=fs.readFileSync(new URL(loaderPath,import.meta.url),"utf8");
+  const stylesheetPath=path==="./mobile/index.html"?"./assets/css/kuro-call-meeting.css":"/assets/css/kuro-call-meeting.css";
+  assert.ok(loader.includes('"calls": "'+stylesheetPath+'?v=20261224-teamscallui5"'),loaderPath+" must declare the lazy meeting stylesheet");
+  assert.ok(loader.includes('if (name === "calls") await loadStyle("calls");'),loaderPath+" must load the meeting stylesheet with the calls feature");
   assert.doesNotMatch(html,/class="kuro-call-panel"/,path+" still contains the legacy call modal panel");
   for(const legacyStyle of ["kuroAgoraCallStyles","kuroCallUiRefresh","kuroCallUiPolish","kuroCallScreenShareStyle","kuroCallTeamsLayout"])assert.doesNotMatch(html,new RegExp('style id="'+legacyStyle+'"'),path+" still contains "+legacyStyle);
  }
@@ -3856,6 +3859,8 @@ test("home post deletion prunes every feed cache and cached reply descendants wi
   window:{KuroPostCache:postCache},
   feedViewCache:feedCache,
   feedRequestId:10,
+  feedVirtualizer:{remove(keys){removedVirtualKeys.push([...keys].map(String))}},
+  removedVirtualKeys:[],
   feed:{tab:"latest"},
   feedEmptyMessage:()=>"投稿がありません。",
   document:{querySelectorAll:()=>[]},
@@ -3865,6 +3870,8 @@ test("home post deletion prunes every feed cache and cached reply descendants wi
  const remove=context.removeDeletedPostFromCaches;
  const removed=remove("root-1");
  assert.deepEqual([...removed].sort(),["reply-1","reply-2","root-1"]);
+ assert.deepEqual(context.removedVirtualKeys[0].sort(),["reply-1","reply-2","root-1"],
+  "the virtualized feed must remove the deleted post and descendants");
  for(const entry of feedCache.values())assert.equal(entry.items.some(item=>["root-1","reply-1","reply-2"].includes(String(item.id))),false);
  assert.equal(postCache.has("root-1"),false);
  assert.equal(postCache.has("reply-1"),false);
@@ -3879,13 +3886,17 @@ test("home post deletion prunes every feed cache and cached reply descendants wi
  const secondCache=new Map([["feed",{items:[parent]}]]);
  const secondPosts=new Map([["parent-1",parent],["child-1",child],["grandchild-1",grandchild]]);
  const secondContext=vm.createContext({
-  window:{KuroPostCache:secondPosts},feedViewCache:secondCache,feedRequestId:1,feed:{tab:"latest"},
+  window:{KuroPostCache:secondPosts},feedViewCache:secondCache,feedRequestId:1,
+  feedVirtualizer:{remove(keys){removedReplyVirtualKeys.push([...keys].map(String))}},
+  removedReplyVirtualKeys:[],feed:{tab:"latest"},
   feedEmptyMessage:()=>"投稿がありません。",document:{querySelectorAll:()=>[]},
   $:selector=>selector==="#posts"?{children:[{}]}:selector==="#empty"?{style:{},textContent:""}:null
  });
  vm.runInNewContext(helperSource+"\nremoveDeletedPostFromCaches",secondContext);
  const removedReply=secondContext.removeDeletedPostFromCaches("child-1");
  assert.deepEqual([...removedReply].sort(),["child-1","grandchild-1"]);
+ assert.deepEqual(secondContext.removedReplyVirtualKeys[0].sort(),["child-1","grandchild-1"],
+  "the virtualized feed must remove deleted reply descendants");
  assert.equal(secondPosts.has("child-1"),false);
  assert.equal(secondPosts.has("grandchild-1"),false);
  assert.equal(parent.replies,2,"deleting a reply decrements its cached parent's reply count once");

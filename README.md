@@ -85,3 +85,7 @@ Bot Developer Portal: https://kurosns.cc.cd/bots/
 - Initial release: community Bots, message events, slash-command events, and message sending.
 - GitHub integrations: each Bot can connect multiple repositories and send verified Issues / Pull Requests / review events to a selected existing community channel. Setup instructions are in `cloudflare/README.md`.
 - Deployment and secret setup: see `cloudflare/README.md`.
+
+## License
+
+Original materials in this repository for which KUROLAB owns or controls the necessary rights are subject to the [KUROLAB Proprietary License (KPL-1.0)](LICENSE). Third-party components and materials remain subject to their respective owners' terms and licenses. See `LICENSE` for details.

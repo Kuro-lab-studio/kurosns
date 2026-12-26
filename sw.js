@@ -1,23 +1,16 @@
 const KURO_STATIC_CACHE_PREFIX = "kuro-sns-shell-";
-const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261225-storyedit1";
+const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261226-lazymodules1-coreapi1";
 const KURO_APP_DOCUMENT_URL = "/";
+const KURO_LAZY_MODULE_PATH_PREFIX = "/assets/js/features/";
+const KURO_LOCAL_API_PATH = "/assets/js/core-local-api.js";
 const KURO_SUPABASE_SDK_URL = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0";
 const KURO_APP_SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
   "/auth/kuro-auth.css?v=20261207shared",
   "/kuro-sns-config.js?v=20261214-kuro2-same-origin3",
-  "/assets/js/kuro-sns-feature-loader.js?v=20261225-storyedit1",
-  "/assets/js/core.js?v=20261225-slash-focus1",
-  "/assets/js/features/home.js?v=20261225-storyedit1",
-  "/assets/js/features/search.js?v=20261223-copycleanup1",
-  "/assets/js/features/posts.js?v=20261221-guestmode1",
-  "/assets/js/features/community.js?v=20261223-copycleanup1",
-  "/assets/js/features/settings.js?v=20261225-motion3",
-  "/assets/js/features/chat.js?v=20261222-menufix3",
-  "/assets/js/features/notifications.js?v=20261222-pushpermission1",
-  "/assets/js/features/profile.js?v=20261223-copycleanup1",
-  "/assets/js/features/calls.js?v=20261224-teamscallui4",
+  "/assets/js/kuro-sns-feature-loader.js?v=20261226-performance1",
+  "/assets/js/core.js?v=20261226-coreapi1",
   "/logo/kurolab_icon_maru_48.png",
   "/logo/kurolab_icon_toumei_160.png",
   "/push-icon.svg"
@@ -118,7 +111,10 @@ self.addEventListener("fetch", event => {
     return;
   }
 
-  const sameOriginStatic = url.origin === self.location.origin && KURO_STATIC_ASSET_PATHS.has(url.pathname);
+  const sameOriginStatic = url.origin === self.location.origin &&
+    (KURO_STATIC_ASSET_PATHS.has(url.pathname) ||
+      url.pathname.startsWith(KURO_LAZY_MODULE_PATH_PREFIX) ||
+      url.pathname === KURO_LOCAL_API_PATH);
   const pinnedSdk = request.url === KURO_SUPABASE_SDK_URL;
   if (!sameOriginStatic && !pinnedSdk) return;
   event.respondWith(respondWithStaticAsset(request));

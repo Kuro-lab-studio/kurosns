@@ -1,5 +1,5 @@
 /* KURO SNS mobile home module. Uses shared runtime state from core.js. */
-import { createFeedVirtualizer } from "./feed-virtualizer.js?v=20261226-feedvirtual1";
+import { createFeedVirtualizer } from "./feed-virtualizer.js?v=20261226-feedvirtual3";
 
 function observeKuroPagination(button,root,edge,load){
   if(!button||typeof IntersectionObserver!=='function')return;

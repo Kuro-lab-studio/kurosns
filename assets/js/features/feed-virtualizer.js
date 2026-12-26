@@ -57,6 +57,8 @@ export function createFeedVirtualizer({ container, scrollRoot, renderItem, keyOf
   const mounted = new Map();
   const topSpacer = document.createElement("div");
   const bottomSpacer = document.createElement("div");
+  const originalOverflowAnchor = container.style.overflowAnchor;
+  const originalScrollRootOverflowAnchor = scrollRoot.style.overflowAnchor;
   let prefix = [0];
   let rangeStart = 0;
   let rangeEnd = 0;
@@ -69,6 +71,8 @@ export function createFeedVirtualizer({ container, scrollRoot, renderItem, keyOf
     spacer.setAttribute("aria-hidden", "true");
     spacer.style.cssText = "display:block;flex:none;height:0;pointer-events:none";
   }
+  container.style.overflowAnchor = "none";
+  scrollRoot.style.overflowAnchor = "none";
   container.replaceChildren(topSpacer, bottomSpacer);
 
   const rowHeight = entry => heights.get(entry.key) || estimate;
@@ -302,6 +306,8 @@ export function createFeedVirtualizer({ container, scrollRoot, renderItem, keyOf
     scrollRoot.removeEventListener("scroll", scheduleRender);
     window.removeEventListener("resize", scheduleRender);
     container.replaceChildren();
+    container.style.overflowAnchor = originalOverflowAnchor;
+    scrollRoot.style.overflowAnchor = originalScrollRootOverflowAnchor;
   }
 
   rebuildPrefix();

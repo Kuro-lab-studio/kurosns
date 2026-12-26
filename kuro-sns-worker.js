@@ -233,7 +233,7 @@ const PROFILE_COLUMNS="id,username,display_name,bio,avatar_url,website,social_li
 const PROFILE_UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function profileFromRow(row){
  const socials=row&&row.social_links&&typeof row.social_links==="object"&&!Array.isArray(row.social_links)?row.social_links:{};
- return{id:String(row.id),name:String(row.display_name||row.username||"ユーザー"),handle:String(row.username||""),avatar:String(row.avatar_url||""),bio:String(row.bio||""),link:String(row.website||""),socials,kuroId:String(row.kuro_id||"")};
+ return{id:String(row.id),name:String(row.display_name||row.username||"ユーザー"),handle:String(row.username||""),avatar:String(row.avatar_url||""),bio:String(row.bio||""),link:cleanPublicUrl(row.website),socials,kuroId:String(row.kuro_id||"")};
 }
 function cleanPublicUrl(value,fallback=""){
  const raw=String(value===undefined?fallback:value||"").trim().slice(0,2048);
@@ -519,6 +519,7 @@ function isTransientD1ReadError(error){
  const message=String(error?.message||error?.cause?.message||error||"");
  return /D1_ERROR:\s*(?:internal error\b|db overloaded\b|network connection lost\b|replica disconnected from primary\b|cannot resolve d1 db due to transient issue on remote node\b|d1 db storage operation exceeded timeout\b|d1 db reset because its code was updated\b)/i.test(message);
 }
+const UPLOAD_OTHER_MIME_TYPES=/^(?:audio\/[a-z0-9.+-]+|application\/pdf|application\/msword|application\/vnd\.ms-(?:excel|powerpoint)|application\/vnd\.openxmlformats-officedocument\.(?:wordprocessingml\.document|spreadsheetml\.sheet|presentationml\.presentation)|text\/plain|application\/(?:x-)?zip(?:-compressed)?)$/;
 export async function retryTransientD1Read(operation,operationName="read"){
  if(typeof operation!=="function")throw new TypeError("D1 read operation must be a function");
  for(let attempt=1;attempt<=D1_READ_MAX_ATTEMPTS;attempt++){
@@ -3197,7 +3198,7 @@ async function route(request,env,u,ctx){
    return{...extra,id:row.id,uid:row.author_id,name:author?.name||(row.author_id===u.id?u.name:"ユーザー"),handle:author?.handle||(row.author_id===u.id?u.handle:""),avatar:author?.avatar||(row.author_id===u.id?u.avatar:""),bio:author?.bio||"",text:row.body,img:JSON.parse(row.media_json||"[]")[0]||"",ts:createdAt,expiresAt,mine:row.author_id===u.id,reactions:reactionsByStory.get(String(row.id))||{}};
   })});
  }
- if(p==="/stories"&&m==="POST"){const b=await body(request),sid=id(),ts=now(),expiresAt=ts+STORY_LIFETIME_MS;await run(stmt(env.DB_SOCIAL,"INSERT INTO stories(id,author_id,body,media_json,expires_at,created_at,payload) VALUES(?,?,?,?,?,?,?)",sid,u.id,String(b.text||"").slice(0,2000),JSON.stringify(b.img?[b.img]:[]),expiresAt,ts,"{}"));return json({id:sid,uid:u.id,text:b.text||"",img:b.img||"",ts,expiresAt,mine:true},201);}
+ if(p==="/stories"&&m==="POST"){const b=await body(request);if(b.img&&!cloudinaryMediaFromUrl(String(b.img),env.CLOUDINARY_CLOUD_NAME))return bad("画像はアプリからアップロードしたものだけ使えます",400);const sid=id(),ts=now(),expiresAt=ts+STORY_LIFETIME_MS;await run(stmt(env.DB_SOCIAL,"INSERT INTO stories(id,author_id,body,media_json,expires_at,created_at,payload) VALUES(?,?,?,?,?,?,?)",sid,u.id,String(b.text||"").slice(0,2000),JSON.stringify(b.img?[b.img]:[]),expiresAt,ts,"{}"));return json({id:sid,uid:u.id,text:b.text||"",img:b.img||"",ts,expiresAt,mine:true},201);}
  x=p.match(/^\/stories\/([^/]+)$/);
  if(x&&m==="DELETE"){
   const storyNow=now(),storyCutoff=storyNow-STORY_LIFETIME_MS;
@@ -5227,6 +5228,7 @@ x=p.match(/^\/channels\/([^/]+)\/messages\/([^/]+)\/readers$/);
    const isImage=contentType.startsWith("image/");
    if(isVideo&&!VIDEO_POST_MIME_TYPES.has(contentType))return bad("動画はMP4・WebM・MOVに対応しています",415);
    if(isImage&&!/^image\/(?:jpeg|png|webp|gif|avif|heic|heif|bmp|tiff?)$/.test(contentType))return bad("写真はJPEG・PNG・WebP・GIF・AVIF・HEIC・BMP・TIFF形式に対応しています",415);
+   if(!isImage&&!isVideo&&!UPLOAD_OTHER_MIME_TYPES.test(contentType))return bad("このファイル形式はアップロードできません（音声・PDF・Office文書・テキスト・ZIPに対応しています）",415);
    const maxBytes=isVideo?50*1024*1024:10*1024*1024;
    const declaredLength=Number(request.headers.get("content-length")||0);
    if(declaredLength>maxBytes)return bad(isVideo?"動画は50MB以下にしてください":"画像・音声・文書は10MB以下にしてください",413);

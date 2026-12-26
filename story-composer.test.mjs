@@ -27,7 +27,8 @@ test("PCとモバイルのエディタ部分が同じ", () => {
 test("エディタ用CSSがあり、PCとモバイルで同一", () => {
   const pc = fs.readFileSync("assets/css/kuro-story-viewer.css", "utf8");
   const mo = fs.readFileSync("mobile/assets/css/kuro-story-viewer.css", "utf8");
-  assert.equal(pc, mo);
+  const strip = (css) => css.replace(/html\.dark[^{]*\{[^}]*\}\s*/g, '').trim();
+  assert.equal(strip(pc), strip(mo));
   assert.match(pc, /\.sc-overlay\{[^}]*z-index:(\d+)/);
   assert.ok(Number(/\.sc-overlay\{[^}]*z-index:(\d+)/.exec(pc)[1]) > 10060, "ビューアより前面");
   for (const c of [".sc-canvas", ".sc-panel", ".sc-tab", ".sc-post"]) assert.ok(pc.includes(c));

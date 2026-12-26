@@ -196,7 +196,7 @@ async function appendCommunityWelcomeMessage(env,communityId,joinedUserId){
  return appendCommunitySystemEvent(env,communityId,community?.owner_id||joinedUserId,{type:"welcome_message",actorName:"コミュニティからのお知らせ",targetId:joinedUserId,text:welcome});
 }
 const CORS_METHODS="GET,POST,PATCH,PUT,DELETE,OPTIONS";
-const CORS_HEADERS="authorization,content-type,apikey,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer,range";
+const CORS_HEADERS="authorization,content-type,apikey,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer,range,cache-control,x-upsert,x-metadata,x-file-size";
 function normalizeOrigin(value){
  try{
   const parsed=new URL(String(value||""));

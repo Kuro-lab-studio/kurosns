@@ -7,7 +7,8 @@ const frontendFeatures = ["home", "posts", "search", "community", "settings", "c
 const html = [
   fs.readFileSync(path.join(__dirname, "index.html"), "utf8"),
   ...frontendFeatures.map(name => fs.readFileSync(path.join(__dirname, "assets/js/features", name + ".js"), "utf8")),
-  fs.readFileSync(path.join(__dirname, "assets/js/core.js"), "utf8")
+  fs.readFileSync(path.join(__dirname, "assets/js/core.js"), "utf8"),
+  fs.readFileSync(path.join(__dirname, "assets/js/core-local-api.js"), "utf8")
 ].join("\n");
 
 test("community settings exposes Discord-style management sections", () => {

@@ -1,5 +1,5 @@
 const KURO_STATIC_CACHE_PREFIX = "kuro-sns-mobile-shell-";
-const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261226-lazymodules1-coreapi1";
+const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261226-lazymodules1-secfix1";
 const KURO_APP_DOCUMENT_URL = "/mobile/";
 const KURO_LAZY_MODULE_PATH_PREFIX = "/mobile/assets/js/features/";
 const KURO_LOCAL_API_PATH = "/mobile/assets/js/core-local-api.js";
@@ -9,7 +9,7 @@ const KURO_APP_SHELL_ASSETS = [
   "/mobile/manifest.webmanifest",
   "/auth/kuro-auth.css?v=20261207shared",
   "/kuro-sns-config.js?v=20261214-kuro2-same-origin3-mobile",
-  "/mobile/assets/js/kuro-sns-feature-loader.js?v=20261226-performance1",
+  "/mobile/assets/js/kuro-sns-feature-loader.js?v=20261226-secfix1",
   "/mobile/assets/js/core.js?v=20261226-mediacache1-coreapi1",
   "/logo/kurolab_icon_maru_48.png",
   "/logo/kurolab_icon_toumei_160.png",

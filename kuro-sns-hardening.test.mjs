@@ -87,52 +87,41 @@ test("write API fails closed when rate limiting is required but its binding is m
  assert.equal(response.status,503);
 });
 
-function versionsFromLoader(source){
- const versions=new Map();
- for(const match of source.matchAll(/import\("\.\/features\/([^/"]+)\.js\?v=([^"]+)"\)/g)){
-  versions.set(match[1],match[2]);
- }
- return versions;
-}
-function versionsFromServiceWorker(source){
- const versions=new Map();
- for(const match of source.matchAll(/["'](?:\/mobile)?\/assets\/js\/features\/([^/"]+)\.js\?v=([^"']+)["']/g)){
-  versions.set(match[1],match[2]);
- }
- return versions;
-}
-function versionsFromFeatureDependencies(root,features){
- const versions=new Map();
- for(const feature of features.keys()){
-  const source=fs.readFileSync(new URL("./"+root+"/features/"+feature+".js",import.meta.url),"utf8");
-  for(const match of source.matchAll(/from\s+["']\.\/([^/"]+)\.js\?v=([^"']+)["']/g)){
-   versions.set(match[1],match[2]);
-  }
- }
- return versions;
-}
-
-test("desktop and mobile Service Worker precache URLs match their lazy module versions and local imports",()=>{
+test("desktop and mobile Service Workers cache the shell immediately and lazy modules on demand",()=>{
  const targets=[
-  {loader:"assets/js/kuro-sns-feature-loader.js",root:"assets/js",worker:"sw.js",generation:"20261225-storyedit1"},
-  {loader:"mobile/assets/js/kuro-sns-feature-loader.js",root:"mobile/assets/js",worker:"mobile/mobile-sw.js",generation:"20261225-storyedit1"}
+  {html:"index.html",loader:"assets/js/kuro-sns-feature-loader.js",worker:"sw.js",lazyPrefix:"/assets/js/features/",localApi:"/assets/js/core-local-api.js"},
+  {html:"mobile/index.html",loader:"mobile/assets/js/kuro-sns-feature-loader.js",worker:"mobile/mobile-sw.js",lazyPrefix:"/mobile/assets/js/features/",localApi:"/mobile/assets/js/core-local-api.js"}
  ];
+ const generations=[];
  for(const target of targets){
+  const html=fs.readFileSync(new URL("./"+target.html,import.meta.url),"utf8");
   const loader=fs.readFileSync(new URL("./"+target.loader,import.meta.url),"utf8");
   const worker=fs.readFileSync(new URL("./"+target.worker,import.meta.url),"utf8");
-  const expected=versionsFromLoader(loader),dependencies=versionsFromFeatureDependencies(target.root,expected),actual=versionsFromServiceWorker(worker);
-  assert.equal(expected.size,9,target.loader+" must define all primary feature modules");
-  for(const [feature,version] of dependencies){
-   const existing=expected.get(feature);
-   assert.ok(!existing||existing===version,target.loader+" must not request conflicting versions for "+feature);
-   expected.set(feature,version);
+  const shell=worker.match(/const KURO_APP_SHELL_ASSETS = \[([\s\S]*?)\];/);
+  assert.ok(shell,target.worker+" must declare shell assets");
+  const scripts=[...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)].map(match=>match[1])
+    .filter(url=>/(?:core|kuro-sns-feature-loader)\.js\?v=/.test(url));
+  assert.equal(scripts.length,2,target.html+" must load only the core and feature loader as shell scripts");
+  for(const script of scripts){
+   const url=new URL(script,target.html.startsWith("mobile/")?"https://kurosns.example/mobile/":"https://kurosns.example/");
+   assert.ok(shell[1].includes(url.pathname+url.search),target.worker+" must precache "+url.pathname+url.search);
   }
-  assert.equal(actual.size,expected.size,target.worker+" must precache every module dependency");
-  for(const [feature,version] of expected){
-   assert.equal(actual.get(feature),version,target.worker+" must use the same version for "+feature);
-  }
-  assert.ok(worker.includes(target.generation),target.worker+" must rotate its cache generation");
+  assert.doesNotMatch(shell[1],/\/features\/[^"]+\.js\?v=/,
+    target.worker+" must not download feature modules during Service Worker installation");
+  assert.ok(loader.includes("features/calls.js?v=20261224-teamscallui4"),target.loader+" must retain the lazy calls module");
+  assert.ok(worker.includes('const KURO_LAZY_MODULE_PATH_PREFIX = "'+target.lazyPrefix+'"'),
+    target.worker+" must identify lazy feature modules");
+  assert.ok(worker.includes("url.pathname.startsWith(KURO_LAZY_MODULE_PATH_PREFIX)"),
+    target.worker+" must cache lazy feature modules after they are requested");
+  assert.ok(worker.includes('const KURO_LOCAL_API_PATH = "'+target.localApi+'"'),
+    target.worker+" must identify the development-only local API bundle");
+  assert.ok(worker.includes("url.pathname === KURO_LOCAL_API_PATH"),
+    target.worker+" must cache the local API bundle only when it is requested");
+  const generation=worker.match(/const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX \+ "([^"]+)"/)?.[1];
+  assert.ok(generation&&/^\d{8}-[a-z0-9-]+$/.test(generation),target.worker+" must define a dated cache generation");
+  generations.push(generation);
  }
+ assert.equal(generations[0],generations[1],"desktop and mobile must use the same cache generation");
 });
 
 
@@ -168,8 +157,10 @@ test("desktop and mobile call screens use the responsive Teams-inspired meeting 
   assert.doesNotMatch(calls,/for\(const tile of \$\(/,target.calls+" must not iterate a single-element query");
   assert.ok(calls.includes("appendChild(box);syncKuroCallParticipantList();"),target.calls+" participant insertion sync");
   assert.ok(calls.includes("delete kuroCall.remoteProfiles[uid]"),target.calls+" leave roster cleanup");
-  assert.ok(worker.includes("20261225-storyedit1"),target.worker+" current service worker cache generation");
-  assert.ok(worker.includes("features/calls.js?v=20261224-teamscallui4"),target.worker+" precached current call module");
+  const shell=worker.match(/const KURO_APP_SHELL_ASSETS = \[([\s\S]*?)\];/);
+  assert.ok(shell,target.worker+" shell asset list");
+  assert.doesNotMatch(shell[1],/features\/calls\.js\?v=/,target.worker+" must keep the call module out of the initial shell");
+  assert.ok(worker.includes("url.pathname.startsWith(KURO_LAZY_MODULE_PATH_PREFIX)"),target.worker+" must cache the call module when requested");
  }
 });
 test("desktop and mobile screens omit redundant helper copy while retaining important guidance",()=>{

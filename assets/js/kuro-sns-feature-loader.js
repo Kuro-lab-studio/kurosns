@@ -9,7 +9,7 @@
     "settings": () => import("./features/settings.js?v=20261226-motion1"),
     "chat": () => import("./features/chat.js?v=20261222-menufix3"),
     "notifications": () => import("./features/notifications.js?v=20261222-pushpermission1"),
-    "profile": () => import("./features/profile.js?v=20261223-copycleanup1"),
+    "profile": () => import("./features/profile.js?v=20261226-secfix1"),
     "calls": () => import("./features/calls.js?v=20261224-teamscallui4")
   };
   const styleUrls = {

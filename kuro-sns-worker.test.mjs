@@ -3855,12 +3855,13 @@ test("home post deletion prunes every feed cache and cached reply descendants wi
   ["root-1",root],["reply-1",reply],["reply-2",nestedReply],["quoted-1",quoted]
  ]);
  const empty={style:{},textContent:""};
+ const removedVirtualKeys=[];
  const context=vm.createContext({
   window:{KuroPostCache:postCache},
   feedViewCache:feedCache,
   feedRequestId:10,
   feedVirtualizer:{remove(keys){removedVirtualKeys.push([...keys].map(String))}},
-  removedVirtualKeys:[],
+  removedVirtualKeys,
   feed:{tab:"latest"},
   feedEmptyMessage:()=>"投稿がありません。",
   document:{querySelectorAll:()=>[]},
@@ -3885,10 +3886,11 @@ test("home post deletion prunes every feed cache and cached reply descendants wi
  const grandchild={id:"grandchild-1",parent:"child-1"};
  const secondCache=new Map([["feed",{items:[parent]}]]);
  const secondPosts=new Map([["parent-1",parent],["child-1",child],["grandchild-1",grandchild]]);
+ const removedReplyVirtualKeys=[];
  const secondContext=vm.createContext({
   window:{KuroPostCache:secondPosts},feedViewCache:secondCache,feedRequestId:1,
   feedVirtualizer:{remove(keys){removedReplyVirtualKeys.push([...keys].map(String))}},
-  removedReplyVirtualKeys:[],feed:{tab:"latest"},
+  removedReplyVirtualKeys,feed:{tab:"latest"},
   feedEmptyMessage:()=>"投稿がありません。",document:{querySelectorAll:()=>[]},
   $:selector=>selector==="#posts"?{children:[{}]}:selector==="#empty"?{style:{},textContent:""}:null
  });

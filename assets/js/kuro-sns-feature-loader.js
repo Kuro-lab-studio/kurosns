@@ -2,15 +2,19 @@
 (function () {
   "use strict";
   const importers = {
-    "home": () => import("./features/home.js?v=20261225-storyedit1"),
+    "home": () => import("./features/home.js?v=20261226-feedvirtual1"),
     "search": () => import("./features/search.js?v=20261223-copycleanup1"),
     "posts": () => import("./features/posts.js?v=20261221-guestmode1"),
     "community": () => import("./features/community.js?v=20261223-copycleanup1"),
-    "settings": () => import("./features/settings.js?v=20261225-motion3"),
+    "settings": () => import("./features/settings.js?v=20261226-motion1"),
     "chat": () => import("./features/chat.js?v=20261222-menufix3"),
     "notifications": () => import("./features/notifications.js?v=20261222-pushpermission1"),
     "profile": () => import("./features/profile.js?v=20261223-copycleanup1"),
     "calls": () => import("./features/calls.js?v=20261224-teamscallui4")
+  };
+  const styleUrls = {
+    "calls": "/assets/css/kuro-call-meeting.css?v=20261224-teamscallui5",
+    "story-viewer": "/assets/css/kuro-story-viewer.css?v=20261225-storyedit1"
   };
   const routes = {
     home: "home", search: "search", discover: "home", thread: "home", workspace: "home",
@@ -27,6 +31,33 @@
   };
   const loaded = new Map();
   const pending = new Map();
+  const loadedStyles = new Set();
+  const pendingStyles = new Map();
+  function loadStyle(name) {
+    if (loadedStyles.has(name)) return Promise.resolve();
+    if (pendingStyles.has(name)) return pendingStyles.get(name);
+    const href = styleUrls[name];
+    if (!href) return Promise.reject(new Error("Unknown KURO SNS feature stylesheet: " + name));
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = href;
+    link.dataset.kuroFeatureStyle = name;
+    const request = new Promise((resolve, reject) => {
+      link.onload = () => {
+        loadedStyles.add(name);
+        pendingStyles.delete(name);
+        resolve();
+      };
+      link.onerror = () => {
+        pendingStyles.delete(name);
+        link.remove();
+        reject(new Error("Unable to load KURO SNS feature stylesheet: " + name));
+      };
+    });
+    pendingStyles.set(name, request);
+    document.head.appendChild(link);
+    return request;
+  }
   function load(name) {
     if (loaded.has(name)) return Promise.resolve(loaded.get(name));
     if (!pending.has(name)) {
@@ -34,6 +65,7 @@
       if (!importer) return Promise.reject(new Error("Unknown KURO SNS feature: " + name));
       const request = (async () => {
         for (const dependency of dependencies[name] || []) await load(dependency);
+        if (name === "calls") await loadStyle("calls");
         const module = await importer();
         loaded.set(name, module);
         pending.delete(name);
@@ -70,5 +102,5 @@
       return true;
     }).catch(error => { console.error("KURO SNS pending call restore failed:", error); return false; });
   }
-  window.KuroSNSFeatures = { load, isLoaded: name => loaded.has(name), featureForRoute: name => routes[name] || null, restorePendingCall, dependencies };
+  window.KuroSNSFeatures = { load, loadStyle, isLoaded: name => loaded.has(name), featureForRoute: name => routes[name] || null, restorePendingCall, dependencies };
 })();

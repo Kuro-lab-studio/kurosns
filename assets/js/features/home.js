@@ -1,4 +1,6 @@
 /* KURO SNS desktop home module. Uses shared runtime state from core.js. */
+import { createFeedVirtualizer } from "./feed-virtualizer.js?v=20261226-feedvirtual1";
+
 function observeKuroPagination(button,root,edge,load){
   if(!button||typeof IntersectionObserver!=='function')return;
   if(button._kuroPageObserver)button._kuroPageObserver.disconnect();
@@ -11,6 +13,13 @@ function observeKuroPagination(button,root,edge,load){
   button._kuroPageObserver=observer;observer.observe(button);
   button.addEventListener('click',()=>observer.disconnect(),{once:true});
 }
+
+const feedVirtualizer=createFeedVirtualizer({
+  container:$('#posts'),
+  scrollRoot:$('#feed'),
+  renderItem:post=>postEl(post)
+});
+window.KuroFeedVirtualizer=feedVirtualizer;
 
 export function upd(){const n=ta.value.length;$('#cnt2').textContent=n+'/200';$('#cnt2').style.color=n>180?'var(--danger)':'';pb.disabled=!(ta.value.trim()||pimg||pvideoFile)||ta.disabled;ta.style.height='56px';ta.style.height=Math.min(ta.scrollHeight,200)+'px'}
 
@@ -88,6 +97,7 @@ export function removeDeletedPostFromCaches(postId){
     }
     deletedIds.forEach(id=>postCache.delete(id));
   }
+  feedVirtualizer.remove(deletedIds);
   const prunedPosts=new WeakSet();
   const prunePostReferences=post=>{
     if(!post||typeof post!=='object'||prunedPosts.has(post))return;
@@ -132,7 +142,7 @@ export function removeDeletedPostFromCaches(postId){
   // Ignore any feed request that started before deletion and could reinsert it.
   feedRequestId++;
   const box=$('#posts'),empty=$('#empty');
-  if(box&&empty&&!box.children.length){
+  if(box&&empty&&!feedVirtualizer.count){
     empty.textContent=feedEmptyMessage(feed.tab);
     empty.style.display='block';
   }
@@ -141,15 +151,15 @@ export function removeDeletedPostFromCaches(postId){
 
 export function renderCachedFeed(cache,tab){
   const box=$('#posts'),more=$('#more'),empty=$('#empty');
-  box.replaceChildren();
   if(tab==='following')feedFollowingIds=new Set((cache.followingIds||[]).map(String));
-  sortFeedItems(cache.items||[],tab).forEach(post=>box.appendChild(postEl(post)));
+  const items=sortFeedItems(cache.items||[],tab);
+  feedVirtualizer.setItems(items);
   feed.cursor=cache.cursor||null;
   more.style.display=feed.cursor?'':'none';
   more.disabled=false;
   if(cache.cursor)observeKuroPagination(more,$('#feed'),'bottom',()=>more.click());
-  empty.style.display=box.children.length?'none':'block';
-  if(!box.children.length)empty.textContent=feedEmptyMessage(tab);
+  empty.style.display=items.length?'none':'block';
+  if(!items.length)empty.textContent=feedEmptyMessage(tab);
 }
 
 export async function loadFeed(reset=true,options={}){
@@ -170,7 +180,7 @@ export async function loadFeed(reset=true,options={}){
   }
   if(!reset)more.disabled=true;
   if(reset){
-    box.replaceChildren();
+    feedVirtualizer.clear();
     const empty=$('#empty');empty.textContent=(modeLabels[tab]||'おすすめ')+'の投稿を読み込んでいます…';empty.style.display='block';
     more.style.display='none';
   }
@@ -179,10 +189,9 @@ export async function loadFeed(reset=true,options={}){
     if(requestId!==feedRequestId||query!==feed.q||tag!==feed.tag||tab!==feed.tab||collectionId!==(feed.tab==='saved'?savedCollectionFilter:''))return;
     const followingIds=tab==='following'&&Array.isArray(r.followingIds)?r.followingIds.map(String):[];
     if(tab==='following')feedFollowingIds=new Set(followingIds);
-    if(reset)box.innerHTML='';
     // APIの返却順に依存せず、表示中の投稿も新しい順に統一する。
     const items=sortFeedItems(r.items||[],tab);
-    items.forEach(p=>box.appendChild(postEl(p)));
+    if(reset)feedVirtualizer.setItems(items);else feedVirtualizer.append(items);
     const previous=reset?[]:(feedViewCache.get(cacheKey)?.items||[]);
     const merged=new Map(previous.map(post=>[String(post.id),post]));
     items.forEach(post=>merged.set(String(post.id),post));
@@ -190,7 +199,7 @@ export async function loadFeed(reset=true,options={}){
     feed.cursor=r.next;
     more.style.display=r.next?'':'none';
     if(r.next)observeKuroPagination(more,scrollRoot,'bottom',()=>more.click());
-    const empty=$('#empty'),hasPosts=box.children.length>0;
+    const empty=$('#empty'),hasPosts=feedVirtualizer.count>0;
     empty.style.display=hasPosts?'none':'block';
     if(!hasPosts)empty.textContent=feedEmptyMessage(tab);
     if(preserveScroll){
@@ -708,11 +717,18 @@ export function openStoryComposer(){
 }
 
 export function openStoryGroup(uid){
-  purgeExpiredStories();
-  storyGroup=storyList.filter(s=>String(s.uid)===String(uid)&&storyExpiresAt(s)>Date.now()).sort((a,b)=>a.ts-b.ts);
-  storyIndex=0;if(!storyGroup.length)return;
-  setupStorySwipe();
-  $('#storyviewer').hidden=false;renderStoryViewer();
+  const show=()=>{
+    purgeExpiredStories();
+    storyGroup=storyList.filter(s=>String(s.uid)===String(uid)&&storyExpiresAt(s)>Date.now()).sort((a,b)=>a.ts-b.ts);
+    storyIndex=0;if(!storyGroup.length)return;
+    setupStorySwipe();
+    $('#storyviewer').hidden=false;renderStoryViewer();
+  };
+  if(!window.KuroSNSFeatures||typeof window.KuroSNSFeatures.loadStyle!=='function')return show();
+  return window.KuroSNSFeatures.loadStyle('story-viewer').then(show).catch(error=>{
+    console.error('KURO SNS story viewer stylesheet failed:',error);
+    if(typeof toast==='function')toast('ストーリーを表示できませんでした。再度お試しください。');
+  });
 }
 
 export function renderStoryViewer(){
@@ -897,6 +913,7 @@ export function syncPostLikeState(postId,liked,likes){
       });
     });
   }
+  feedVirtualizer.update(id,state);
   document.querySelectorAll('#posts .post[data-post-id]').forEach(article=>{
     if(String(article.dataset.postId)!==id)return;
     const button=article.querySelector('.act.like');
@@ -923,6 +940,7 @@ export function syncPostRepostState(postId,reposted,reposts){
       });
     });
   }
+  feedVirtualizer.update(id,state);
   document.querySelectorAll('#posts .post[data-post-id]').forEach(article=>{
     if(String(article.dataset.postId)!==id)return;
     const button=article.querySelector('.act.rt');
@@ -954,6 +972,13 @@ export function syncSavedPostState(postId,saved,post){
       entry.items.unshift(statePost);
     }
   });
+  feedVirtualizer.update(id,{saved:!!saved});
+  if(!saved&&feed.tab==='saved'){
+    feedVirtualizer.remove(id);
+    const empty=$('#empty');
+    if(empty&&!feedVirtualizer.count){empty.textContent=feedEmptyMessage('saved');empty.style.display='block'}
+    return;
+  }
   const article=document.querySelector('#posts .post[data-post-id="'+CSS.escape(id)+'"]');
   if(!article)return;
   const button=article.querySelector('.act.save');
@@ -961,11 +986,6 @@ export function syncSavedPostState(postId,saved,post){
     button.classList.toggle('on',!!saved);
     button.setAttribute('aria-pressed',String(!!saved));
     button.setAttribute('aria-label',saved?'保存を解除':'保存');
-  }
-  if(!saved&&feed.tab==='saved'){
-    article.remove();
-    const empty=$('#empty'),box=$('#posts');
-    if(empty&&!box.children.length){empty.textContent=feedEmptyMessage('saved');empty.style.display='block'}
   }
 }
 

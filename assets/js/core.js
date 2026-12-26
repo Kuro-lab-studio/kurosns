@@ -1868,14 +1868,14 @@ function insertRealtimePost(post){
     if($('#view-home').classList.contains('active')&&feedCacheKey()===cacheKey)feed.cursor=cached.cursor;
   }
   if(!$('#view-home').classList.contains('active'))return;
-  const box=$('#posts'),feedBox=$('#feed');
-  if(box.querySelector('[data-post-id="'+CSS.escape(String(post.id))+'"]'))return;
-  const oldHeight=feedBox.scrollHeight,oldTop=feedBox.scrollTop,wasAtTop=oldTop<80;
-  const node=postEl({...post,mine:String(post.uid)===String(ME?.id)});
-  box.insertBefore(node,box.firstChild);
+  const box=$('#posts'),feedBox=$('#feed'),virtualizer=window.KuroFeedVirtualizer,postId=String(post.id);
+  if((virtualizer&&virtualizer.has(postId))||box.querySelector('[data-post-id="'+CSS.escape(postId)+'"]'))return;
+  const wasAtTop=feedBox.scrollTop<80;
+  const item={...post,mine:String(post.uid)===String(ME?.id)};
+  if(virtualizer)virtualizer.prepend(item,!wasAtTop);
+  else box.insertBefore(postEl(item),box.firstChild);
   $('#empty').style.display='none';
-  if(!wasAtTop)feedBox.scrollTop=oldTop+(feedBox.scrollHeight-oldHeight);
-  else feedBox.scrollTop=0;
+  if(wasAtTop)feedBox.scrollTop=0;
 }
 function applyRealtimePostReaction(event){
   const postId=String(event&&event.postId||''),likes=Math.max(0,Number(event&&event.likes)||0);
@@ -1884,6 +1884,7 @@ function applyRealtimePostReaction(event){
   const cachedPost=postCache&&typeof postCache.get==='function'?postCache.get(postId):null;
   if(cachedPost)cachedPost.likes=likes;
   if(typeof feedViewCache!=='undefined')feedViewCache.forEach(entry=>(Array.isArray(entry&&entry.items)?entry.items:[]).forEach(item=>{if(String(item.id)===postId)item.likes=likes}));
+  if(window.KuroFeedVirtualizer)window.KuroFeedVirtualizer.update(postId,{likes});
   document.querySelectorAll('.post[data-post-id]').forEach(article=>{
     if(String(article.dataset.postId)!==postId)return;
     const count=article.querySelector('.act.like .cnt');if(count)count.textContent=String(likes);
@@ -4400,7 +4401,7 @@ function enter(){
   }
   if(!IS_GUEST&&REMOTE){
     const motionOwner=String(ME&&ME.id||'');
-    void window.KuroSNSFeatures.load('settings').then(module=>{
+    void import('./features/motion-settings-sync.js?v=20261226-motion1').then(module=>{
       if(IS_GUEST||String(ME&&ME.id||'')!==motionOwner)return null;
       if(typeof module.syncKuroMotionSettingsForAccount==='function')return module.syncKuroMotionSettingsForAccount();
       return null;

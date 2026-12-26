@@ -173,3 +173,20 @@ html body .stories.stories-collapsed{
 .sc-emoji{padding:4px 0;border:0;border-radius:10px;background:rgba(255,255,255,.08);font-size:26px;line-height:1.3;cursor:pointer}
 @media (max-width:420px){.sc-emojis{grid-template-columns:repeat(6,1fr)}}
 @media (prefers-reduced-motion:no-preference){.sc-chip,.sc-tab,.sc-sw{transition:background .15s,color .15s}}
+
+html.dark .story-modal .story-reply-row input{
+  border-color:var(--line);background:var(--subtle);color:var(--ink)
+}
+html.dark .story-modal .story-reply-row input::placeholder{color:var(--muted)}
+html.dark .story-modal .story-reply-row input:focus{border-color:var(--accent);background:var(--subtle)}
+html.dark .sc-overlay{background:var(--bg);color:var(--ink)}
+html.dark .sc-icon,html.dark .sc-chip,html.dark .sc-emoji{background:var(--subtle);color:var(--ink)}
+html.dark .sc-icon,html.dark .sc-chip,html.dark .sc-text{border-color:var(--line)}
+html.dark .sc-post{background:var(--accent);color:#fff}
+html.dark .sc-tab{color:var(--muted)}
+html.dark .sc-tab.on,html.dark .sc-chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+html.dark .sc-chip.danger{border-color:rgba(248,113,113,.6);color:#fca5a5}
+html.dark .sc-text{background:var(--subtle);color:var(--ink)}
+html.dark .sc-panel small,html.dark .sc-lbl,html.dark .sc-range{color:var(--muted)}
+html.dark .sc-sw{border-color:var(--line)}
+html.dark .sc-sw.on{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}

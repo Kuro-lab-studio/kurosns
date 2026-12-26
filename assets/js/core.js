@@ -3967,13 +3967,15 @@ sub('#lform',async()=>{
   try{IS_GUEST=false;ME=await API.login({identifier,password});clearLoginPrompt();enter()}
   catch(err){IS_GUEST=true;ME={...GUEST_PROFILE};syncGuestChrome();showLoginPrompt();console.error(err);toast('ログインに失敗しました: '+err.message)}
 });
-sub('#llocalform',async()=>{
-  const identifier=$('#local-lidentifier').value.trim(),password=$('#local-lpass').value;
-  if(!identifier)return toast('IDまたは名前を入力してください');
-  if(!password||password.length<6)return toast('パスワードは6文字以上で入力してください');
-  try{IS_GUEST=false;ME=await API.login({identifier,password});clearLoginPrompt();enter()}
-  catch(err){IS_GUEST=true;ME={...GUEST_PROFILE};syncGuestChrome();showLoginPrompt();console.error(err);toast('ログインに失敗しました: '+err.message)}
-});
+function bindLocalLoginForm(){
+  sub('#llocalform',async()=>{
+    const identifier=$('#local-lidentifier').value.trim(),password=$('#local-lpass').value;
+    if(!identifier)return toast('IDまたは名前を入力してください');
+    if(!password||password.length<6)return toast('パスワードは6文字以上で入力してください');
+    try{IS_GUEST=false;ME=await API.login({identifier,password});clearLoginPrompt();enter()}
+    catch(err){IS_GUEST=true;ME={...GUEST_PROFILE};syncGuestChrome();showLoginPrompt();console.error(err);toast('ログインに失敗しました: '+err.message)}
+  });
+}
 sub('#signupform',async()=>{
   const username=$('#signup-username').value.trim();
   const email=$('#signup-email').value.trim().toLowerCase();
@@ -4113,6 +4115,7 @@ if(homeFeedScroll&&homeFeedHead){
       catch(e){REMOTE=false;console.error('KURO SNS API health check failed:',e)}
     }
   }
+  bindLocalLoginForm();
   window.dispatchEvent(new Event('kuro-sns-api-ready'));
   const standardLoginForm=$('#lform');
   const localLoginForm=$('#llocalform');

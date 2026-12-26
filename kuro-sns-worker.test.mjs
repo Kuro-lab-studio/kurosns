@@ -140,17 +140,32 @@ test("desktop and mobile profile paths read and write the canonical Worker endpo
     assert.match(source,/cache:'no-store'/);
     const htmlPath=path.startsWith("mobile/")?"mobile/index.html":"index.html";
     const html=fs.readFileSync(new URL("./"+htmlPath,import.meta.url),"utf8");
-    const coreAsset=html.match(/<script\b[^>]*\bsrc=["']([^"']*core\.js\?v=[^"']+)["']/i);
-    assert.ok(coreAsset,htmlPath+" must request the core bundle");
+    const shellAssets=html.match(/<script\b[^>]*\bsrc=["']([^"']*(?:core|kuro-sns-feature-loader)\.js\?v=[^"']+)["']/gi);
+    assert.ok(shellAssets&&shellAssets.length===2,htmlPath+" must request the core and feature-loader bundles");
     const serviceWorkerPath=path.startsWith("mobile/")?"mobile/mobile-sw.js":"sw.js";
     const serviceWorker=fs.readFileSync(new URL("./"+serviceWorkerPath,import.meta.url),"utf8");
-    const coreUrl=new URL(coreAsset[1],path.startsWith("mobile/")?"https://kurosns.example/mobile/":"https://kurosns.example/");
-    assert.ok(serviceWorker.includes(coreUrl.pathname+coreUrl.search),serviceWorkerPath+" must precache the current core bundle");
+    for(const asset of shellAssets){
+      const source=asset.match(/\bsrc=["']([^"']+)["']/i);
+      const assetUrl=new URL(source[1],path.startsWith("mobile/")?"https://kurosns.example/mobile/":"https://kurosns.example/");
+      assert.ok(serviceWorker.includes(assetUrl.pathname+assetUrl.search),serviceWorkerPath+" must precache the current shell bundle");
+    }
+    const appShellAssets=serviceWorker.match(/const KURO_APP_SHELL_ASSETS = \[([\s\S]*?)\];/);
+    assert.ok(appShellAssets,serviceWorkerPath+" must define shell assets");
+    assert.doesNotMatch(appShellAssets[1],/\/features\/[^"]+\.js\?/,
+      serviceWorkerPath+" must not preload lazy feature modules during installation");
+    const lazyModulePrefix=path.startsWith("mobile/")?"/mobile/assets/js/features/":"/assets/js/features/";
+    assert.ok(serviceWorker.includes('const KURO_LAZY_MODULE_PATH_PREFIX = "'+lazyModulePrefix+'"'),
+      serviceWorkerPath+" must cache feature modules when requested");
   }
-  for(const path of ["sw.js","mobile/mobile-sw.js"]){
-    const source=fs.readFileSync(new URL("./"+path,import.meta.url),"utf8");
-    assert.ok(source.includes("20261221-guestmode1"),path+" must rotate its static cache generation");
-  }
+  const workerSources=["sw.js","mobile/mobile-sw.js"].map(path=>
+    fs.readFileSync(new URL("./"+path,import.meta.url),"utf8")
+  );
+  const cacheGenerations=workerSources.map(source=>
+    source.match(/const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX \+ "([^"]+)"/)?.[1]
+  );
+  assert.ok(cacheGenerations[0],"desktop service worker must define a cache generation");
+  assert.ok(cacheGenerations[1],"mobile service worker must define a cache generation");
+  assert.equal(cacheGenerations[1],cacheGenerations[0],"desktop and mobile must use the same cache generation");
 });
 
 const env={};

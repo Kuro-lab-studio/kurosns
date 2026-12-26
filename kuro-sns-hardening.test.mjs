@@ -154,9 +154,8 @@ test("desktop and mobile call screens use the responsive Teams-inspired meeting 
   assert.ok(html.includes('id="kuroCallParticipantList"'),target.html+" participant list");
   assert.ok(html.includes('id="kuroCallChatForm"'),target.html+" meeting chat composer");
   assert.ok(html.includes('id="kuroCallSettingsPanel"'),target.html+" meeting settings panel");
-  assert.match(html,/kuro-call-meeting\.css\?v=20261224-teamscallui5/,target.html+" meeting stylesheet");
-  if(target.mobile)assert.match(html,/href="\.\/assets\/css\/kuro-call-meeting\.css/,target.html+" mobile stylesheet root");
-  else assert.match(html,/href="\/assets\/css\/kuro-call-meeting\.css/,target.html+" desktop stylesheet root");
+  const meetingStylesheetUrl=(target.mobile?"./assets/css/kuro-call-meeting.css":"/assets/css/kuro-call-meeting.css")+"?v=20261224-teamscallui5";
+  assert.ok(loader.includes(`"calls": "${meetingStylesheetUrl}"`),target.loader+" lazy meeting stylesheet URL");
   assert.match(html,/kuro-sns-feature-loader\.js\?v=\d{8}-[a-z0-9]+/,target.html+" refreshed feature loader");
   assert.ok(loader.includes("features/calls.js?v=20261224-teamscallui4"),target.loader+" current call module import");
   assert.ok(css.includes("#kuroCallOverlay .kuro-meeting-workspace{display:flex"),target.css+" flex meeting workspace");

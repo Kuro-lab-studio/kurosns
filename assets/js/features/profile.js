@@ -497,7 +497,8 @@ export async function loadProfile(options={}){
     if(u.commonFollowing.length>4)relation.appendChild(h('span','', 'ほか'+(u.commonFollowing.length-4)+'人'));
   }
   const pl=$('#plink');pl.innerHTML='';
-  if(u.link){const a=h('a','lnk','Webサイト');a.href=u.link;a.target='_blank';a.rel='noopener noreferrer';pl.appendChild(a)}
+  const webLink=/^https?:\/\//i.test(String(u.link||'').trim())?String(u.link).trim():'';
+  if(webLink){const a=h('a','lnk','Webサイト');a.href=webLink;a.target='_blank';a.rel='noopener noreferrer';pl.appendChild(a)}
   const socialLabels={x:'X',instagram:'Instagram',github:'GitHub',youtube:'YouTube',discord:'Discord',tiktok:'TikTok'};
   for(const [key,value] of Object.entries(u.socials||{})){
     if(!socialLabels[key]||!/^https:\/\//i.test(String(value||'')))continue;

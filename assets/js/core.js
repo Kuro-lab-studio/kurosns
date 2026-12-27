@@ -812,9 +812,11 @@ const RemoteAPI={
     return R('GET','/me');
   },
   signup:async b=>{
+    const displayName=String(b.displayName||b.name||'').trim();
     const username=String(b.username||'').trim();
     const email=String(b.email||'').trim().toLowerCase();
     const password=String(b.password||'');
+    if(!displayName||displayName.length>40)throw new Error('表示名は1〜40文字で入力してください。');
     if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))throw new Error('有効なメールアドレスを入力してください。');
     if(!/^[A-Za-z0-9_]{3,24}$/.test(username))throw new Error('ユーザーネームは半角英数字と_の3〜24文字で入力してください。');
     if(password.length<8||password.length>72)throw new Error('パスワードは8〜72文字で入力してください。');
@@ -826,7 +828,7 @@ const RemoteAPI={
     if(!gateResponse.ok||!gatePayload.success||!gatePayload.token)throw new Error(gatePayload.message||gatePayload.error||'認証保護サービスで確認できませんでした。再度お試しください。');
     const response=await fetch(SUPABASE_PROXY_BASE+'/functions/v1/username-auth',{
       method:'POST',headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
-      body:JSON.stringify({action:'register',clientApp:'kuro-sns',identity:username,username,email,password,gateToken:gatePayload.token})
+      body:JSON.stringify({action:'register',clientApp:'kuro-sns',identity:username,username,displayName,email,password,gateToken:gatePayload.token})
     });
     const result=await response.json().catch(()=>({}));
     if(!response.ok||!result.session||!result.session.access_token||!result.session.refresh_token)throw new Error(result.error||result.message||'アカウントを作成できませんでした。');
@@ -3977,9 +3979,11 @@ function bindLocalLoginForm(){
   });
 }
 sub('#signupform',async()=>{
+  const displayName=$('#signup-name').value.trim();
   const username=$('#signup-username').value.trim();
   const email=$('#signup-email').value.trim().toLowerCase();
   const password=$('#signup-password').value;
+  if(!displayName||displayName.length>40)return toast('表示名は1〜40文字で入力してください');
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)||email.length>254)return toast('有効なメールアドレスを入力してください');
   if(!/^[A-Za-z0-9_]{3,24}$/.test(username))return toast('ユーザーネームは半角英数字と_の3〜24文字で入力してください');
   if(password.length<8||password.length>72)return toast('パスワードは8〜72文字で入力してください');
@@ -3987,7 +3991,7 @@ sub('#signupform',async()=>{
   const button=$('#signupform [data-submit]');if(button)button.disabled=true;
   try{
     IS_GUEST=false;
-    ME=await API.signup({username,email,password});clearLoginPrompt();enter();
+    ME=await API.signup({displayName,username,email,password});clearLoginPrompt();enter();
     toast('KURO共通アカウントを作成しました');
   }catch(err){IS_GUEST=true;ME={...GUEST_PROFILE};syncGuestChrome();showLoginPrompt();console.error(err);toast('新規登録に失敗しました: '+err.message)}
   finally{if(button)button.disabled=false}

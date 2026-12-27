@@ -117,6 +117,7 @@ Deno.serve(async (req: Request) => {
     const password = String(body?.password || "");
     const gateToken = String(body?.gateToken || "");
     const registrationEmail = norm(body?.email);
+    const displayName = String(body?.displayName ?? body?.name ?? "").trim();
     const clientApp = String(body?.clientApp || "");
     if (clientApp && clientApp !== "kuro-sns") return reply({ error: "不正な認証リクエストです。" }, 400, origin);
     if (clientApp === "kuro-sns" && origin !== "https://kurosns.cc.cd" && origin !== "https://www.kurosns.cc.cd" && origin !== "https://kurolab.cc.cd" && origin !== "https://kuro2.cc.cd") return reply({ error: "Origin not allowed" }, 403, origin);
@@ -164,6 +165,9 @@ Deno.serve(async (req: Request) => {
 
     if (action === "register") {
       const username = identity;
+      if (!displayName || displayName.length > 40) {
+        return reply({ error: "表示名は1〜40文字で入力してください。" }, 400, origin);
+      }
       if (!registrationEmail || registrationEmail.length > 254 || !EMAIL_PATTERN.test(registrationEmail)) {
         return reply({ error: "有効なメールアドレスを入力してください。" }, 400, origin);
       }
@@ -177,6 +181,7 @@ Deno.serve(async (req: Request) => {
         password,
         email_confirm: true,
         user_metadata: {
+          name: displayName,
           username,
           handle: username,
           kuro_username_login: true,
@@ -208,7 +213,7 @@ Deno.serve(async (req: Request) => {
           const inserted = await admin.from("profiles").upsert({
             id: user.id,
             username,
-            display_name: username,
+            display_name: displayName,
             bio: "",
           }, { onConflict: "id", ignoreDuplicates: true }).select("id,username").maybeSingle();
           if (inserted.error) throw inserted.error;
@@ -218,6 +223,19 @@ Deno.serve(async (req: Request) => {
         }
         if (profile.error || !profile.data || norm(profile.data.username) !== username.toLowerCase()) {
           throw profile.error || new Error("共通プロフィールを作成できませんでした。");
+        }
+
+        // The Auth trigger may have inserted a fallback display name first.
+        // Always persist the exact name supplied by the registration form.
+        const savedProfile = await admin.from("profiles")
+          .update({ display_name: displayName })
+          .eq("id", user.id)
+          .select("id,username,display_name")
+          .maybeSingle();
+        if (savedProfile.error || !savedProfile.data ||
+            norm(savedProfile.data.username) !== username.toLowerCase() ||
+            savedProfile.data.display_name !== displayName) {
+          throw savedProfile.error || new Error("プロフィールの表示名を保存できませんでした。");
         }
         const signedIn = await anonClient.auth.signInWithPassword({ email: authEmail, password });
         if (signedIn.error || !signedIn.data?.session) throw signedIn.error || new Error("セッションを作成できませんでした。");

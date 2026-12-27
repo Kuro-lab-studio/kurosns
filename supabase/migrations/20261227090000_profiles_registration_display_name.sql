@@ -33,6 +33,19 @@ BEGIN
 END;
 $function$;
 
+
+
+-- Keep the public display name independent from the login username.
+CREATE OR REPLACE FUNCTION public.sync_profile_username_alias()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path TO ''
+AS $function$
+BEGIN
+  RETURN NEW;
+END;
+$function$;
+
 -- Recover only names already supplied in Auth metadata; leave other profiles intact.
 UPDATE public.profiles AS p
 SET display_name = LEFT(BTRIM(u.raw_user_meta_data ->> 'name'), 40),

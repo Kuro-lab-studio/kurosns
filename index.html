@@ -1757,8 +1757,11 @@ body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;
     </section>
     <section id="auth-signup-panel" class="auth-panel" aria-labelledby="auth-tab-signup" hidden>
       <h2>アカウントを作成</h2>
-      <p class="auth-description">ユーザーネームとパスワードを設定してKUROを始めましょう。</p>
+      <p class="auth-description">表示名・ユーザーネーム・パスワードを設定してKUROを始めましょう。</p>
       <div id="signupform" class="auth-form">
+        <label for="signup-name">表示名
+          <input id="signup-name" type="text" required maxlength="40" autocomplete="name" placeholder="プロフィールに表示する名前">
+        </label>
         <label for="signup-email">メールアドレス
           <input id="signup-email" type="email" required maxlength="254" autocomplete="email" inputmode="email" placeholder="name@example.com">
         </label>

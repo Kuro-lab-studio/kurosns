@@ -1868,16 +1868,16 @@ body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;
       <p class="auth-description">必要な情報を入力してKURO SNSを始めましょう。</p>
       <div id="signupform" class="auth-form">
         <label for="signup-name">表示名
-          <input id="signup-name" required maxlength="30" autocomplete="name" placeholder="表示名">
+          <input id="signup-name" type="text" required maxlength="40" autocomplete="name" placeholder="表示名">
         </label>
         <label for="signup-email">メールアドレス
           <input id="signup-email" type="email" required autocomplete="email" placeholder="name@example.com">
         </label>
-        <label for="signup-password">パスワード（6文字以上）
-          <input id="signup-password" type="password" required minlength="6" autocomplete="new-password" placeholder="パスワード">
+        <label for="signup-password">パスワード（8文字以上）
+          <input id="signup-password" type="password" required minlength="8" maxlength="72" autocomplete="new-password" placeholder="パスワード">
         </label>
         <label for="signup-password-confirm">パスワード（確認）
-          <input id="signup-password-confirm" type="password" required minlength="6" autocomplete="new-password" placeholder="もう一度入力">
+          <input id="signup-password-confirm" type="password" required minlength="8" maxlength="72" autocomplete="new-password" placeholder="もう一度入力">
         </label>
         <button type="button" class="auth-primary" data-submit>メールアドレスで登録</button>
       </div>

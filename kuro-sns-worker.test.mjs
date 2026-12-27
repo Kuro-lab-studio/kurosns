@@ -2915,7 +2915,7 @@ test("POST /stories stores story body, media and an exact 30-day expiration",asy
   method:"POST",
   headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
   body:JSON.stringify({text:"テストストーリー",img:"https://res.cloudinary.com/example/image/upload/story.png"})
- }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:socialDb});
+ }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:socialDb,CLOUDINARY_CLOUD_NAME:"example"});
  assert.equal(response.status,201);
  const data=await response.json();
  assert.equal(data.uid,USER_ID);
@@ -4819,4 +4819,33 @@ test("profile notification pagination does not broadcast a partial first page af
  assert.equal(response.status,200);
  assert.equal(recipients.length,0);
  assert.ok(calls.some(call=>call.url.pathname==="/rest/v1/follows"&&call.headers.range==="1000-1999"));
+});
+
+test("security: profile website, story image URL and upload types are validated",()=>{
+ const worker=fs.readFileSync(new URL("./kuro-sns-worker.js",import.meta.url),"utf8");
+ assert.match(worker,/link:cleanPublicUrl\(row\.website\)/);
+ assert.ok(worker.includes('if(b.img&&!cloudinaryMediaFromUrl(String(b.img),env.CLOUDINARY_CLOUD_NAME))return bad('));
+ const match=worker.match(/const UPLOAD_OTHER_MIME_TYPES=(\/.*\/);/);
+ assert.ok(match,"upload allow-list must exist");
+ const allow=eval(match[1]);
+ for(const ok of ["audio/mpeg","application/pdf","text/plain","application/zip","application/vnd.openxmlformats-officedocument.wordprocessingml.document"])assert.ok(allow.test(ok),ok);
+ for(const bad of ["text/html","image/svg+xml","application/javascript","application/octet-stream","application/x-msdownload","text/xml"])assert.ok(!allow.test(bad),bad);
+ assert.ok(worker.includes("UPLOAD_OTHER_MIME_TYPES.test(contentType)"));
+ for(const root of ["assets","mobile/assets"]){
+  const profile=fs.readFileSync(new URL("./"+root+"/js/features/profile.js",import.meta.url),"utf8");
+  assert.ok(profile.includes("const webLink=/^https?:"),root+" profile must check the website scheme");
+  assert.ok(!profile.includes("a.href=u.link"),root+" must not use the raw website value");
+ }
+});
+
+test("security: POST /stories rejects image URLs that are not the app's own Cloudinary uploads",async t=>{
+ mockSupabaseProfiles(t);
+ for(const img of ["https://evil.example/track.png","javascript:alert(1)","https://res.cloudinary.com/other-cloud/image/upload/a.png"]){
+  const response=await worker.fetch(new Request("https://example.test/api/stories",{
+   method:"POST",
+   headers:{authorization:"Bearer verified-access-token","content-type":"application/json"},
+   body:JSON.stringify({text:"x",img})
+  }),{SUPABASE_URL,SUPABASE_ANON_KEY,DB_SOCIAL:new FakeD1(),CLOUDINARY_CLOUD_NAME:"example"});
+  assert.equal(response.status,400,img);
+ }
 });

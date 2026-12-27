@@ -625,6 +625,7 @@ const RemoteAPI={
     return R('GET','/me');
   },
   signup:async b=>{
+    if(!supabaseAuth)throw new Error('Supabase Auth SDKを読み込めませんでした。ページを再読み込みしてください');
     const displayName=String(b.displayName||b.name||'').trim();
     const username=String(b.username||b.handle||'').trim();
     const email=String(b.email||'').trim().toLowerCase();
@@ -645,7 +646,6 @@ const RemoteAPI={
     });
     const result=await response.json().catch(()=>({}));
     if(!response.ok||!result.session||!result.session.access_token||!result.session.refresh_token)throw new Error(result.error||result.message||'アカウントを作成できませんでした。');
-    if(!supabaseAuth)throw new Error('Supabase Auth SDKを読み込めませんでした。ページを再読み込みしてください。');
     const {data,error}=await supabaseAuth.auth.setSession({access_token:result.session.access_token,refresh_token:result.session.refresh_token});
     if(error)throw error;
     storeAuthSession(data&&data.session||result.session);

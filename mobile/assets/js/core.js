@@ -625,18 +625,30 @@ const RemoteAPI={
     return R('GET','/me');
   },
   signup:async b=>{
-    if(!supabaseAuth)throw new Error('Supabase Auth SDKを読み込めませんでした。ページを再読み込みしてください');
-    const {data,error}=await supabaseAuth.auth.signUp({
-      email:String(b.email||'').trim(),
-      password:String(b.password||''),
-      options:{
-        data:{name:String(b.name||'').trim(),handle:String(b.handle||'').trim()},
-        emailRedirectTo:window.location.origin+window.location.pathname
-      }
+    const displayName=String(b.displayName||b.name||'').trim();
+    const username=String(b.username||b.handle||'').trim();
+    const email=String(b.email||'').trim().toLowerCase();
+    const password=String(b.password||'');
+    if(!displayName||displayName.length>40)throw new Error('表示名は1〜40文字で入力してください。');
+    if(!/^[A-Za-z0-9_]{3,24}$/.test(username))throw new Error('ユーザーネームは半角英数字と_の3〜24文字で入力してください。');
+    if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email))throw new Error('有効なメールアドレスを入力してください。');
+    if(password.length<8||password.length>72)throw new Error('パスワードは8〜72文字で入力してください。');
+    const gateResponse=await fetch(API_BASE+'/auth-gate',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({operation:'issue',authAction:'register',identity:username})
     });
+    const gatePayload=await gateResponse.json().catch(()=>({}));
+    if(!gateResponse.ok||!gatePayload.success||!gatePayload.token)throw new Error(gatePayload.message||gatePayload.error||'認証保護サービスで確認できませんでした。再度お試しください。');
+    const response=await fetch(SUPABASE_PROXY_BASE+'/functions/v1/username-auth',{
+      method:'POST',headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey},
+      body:JSON.stringify({action:'register',clientApp:'kuro-sns',identity:username,username,displayName,email,password,gateToken:gatePayload.token})
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.session||!result.session.access_token||!result.session.refresh_token)throw new Error(result.error||result.message||'アカウントを作成できませんでした。');
+    if(!supabaseAuth)throw new Error('Supabase Auth SDKを読み込めませんでした。ページを再読み込みしてください。');
+    const {data,error}=await supabaseAuth.auth.setSession({access_token:result.session.access_token,refresh_token:result.session.refresh_token});
     if(error)throw error;
-    if(!data.session||!data.session.access_token)return {requiresEmailConfirmation:true};
-    storeAuthSession(data.session);
+    storeAuthSession(data&&data.session||result.session);
     return R('GET','/me');
   },
   logout:async()=>{
@@ -4082,15 +4094,15 @@ sub('#signupform',async()=>{
   const email=$('#signup-email').value.trim();
   const password=$('#signup-password').value;
   const confirmation=$('#signup-password-confirm').value;
-  if(name.length<1)return toast('表示名を入力してください');
+  if(name.length<1||name.length>40)return toast('表示名は1〜40文字で入力してください');
   if(!email||!$('#signup-email').checkValidity())return toast('正しいメールアドレスを入力してください');
-  if(password.length<6)return toast('パスワードは6文字以上で入力してください');
+  if(password.length<8||password.length>72)return toast('パスワードは8〜72文字で入力してください');
   if(password!==confirmation)return toast('確認用パスワードが一致しません');
   if(!REMOTE)return toast('サーバー接続が確認できないため、現在は新規登録できません');
   const handle=generateAutoHandle();
   try{
     IS_GUEST=false;
-    const result=await API.signup({name,handle,email,password});
+    const result=await API.signup({displayName:name,handle,email,password});
     if(result&&result.requiresEmailConfirmation){
       IS_GUEST=true;ME={...GUEST_PROFILE};syncGuestChrome();
       $('#lhandle').value=email;

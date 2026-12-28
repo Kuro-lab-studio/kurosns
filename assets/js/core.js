@@ -883,7 +883,24 @@ const RemoteAPI={
   createCommunityEvent:(id,b)=>R('POST','/communities/'+id+'/events',b),
   rsvpCommunityEvent:(id,status)=>R('POST','/community-events/'+id+'/rsvp',{status}),
   editChMessage:(c,m,t)=>R('PATCH','/channels/'+c+'/messages/'+m,{text:t}),deleteChMessage:(c,m)=>R('DELETE','/channels/'+c+'/messages/'+m),
-  changePassword:(o,n)=>R('POST','/me/password',{old:o,new:n}),deleteAccount:pw=>R('DELETE','/me',{password:pw}),
+  changePassword:(o,n)=>R('POST','/me/password',{old:o,new:n}),
+  deleteAccount:async({password='',confirmation=''}={})=>{
+    if(!supabaseAuth||!REMOTE_API_ENABLED)throw new Error('Supabase認証の準備ができていません。');
+    const {data:sessionData}=await supabaseAuth.auth.getSession().catch(()=>({data:null}));
+    const accessToken=String(sessionData?.session?.access_token||token||'');
+    if(!accessToken)throw new Error('ログイン状態を確認できません。再ログインしてください。');
+    const response=await fetch(SUPABASE_PROXY_BASE+'/functions/v1/delete-account',{
+      method:'POST',
+      headers:{'Content-Type':'application/json',apikey:KURO_CONFIG.supabaseAnonKey,Authorization:'Bearer '+accessToken},
+      body:JSON.stringify({password:String(password||''),confirmation:String(confirmation||'')})
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||result.success!==true)throw new Error(result.error||result.message||'アカウントを削除できませんでした。');
+    try{await supabaseAuth.auth.signOut({scope:'local'})}catch(_){}
+    token='';kuroTokenSyncAt=0;
+    try{localStorage.removeItem('kuro-sns-token')}catch(_){}
+    return {success:true};
+  },
   communityReadUsers:(channelId,messageId)=>R('GET','/channels/'+encodeURIComponent(channelId)+'/messages/'+encodeURIComponent(messageId)+'/readers'),
   chMessages:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:50,...(cursor||{})}).toString()),chMessagesAfter:(i,cursor)=>R('GET','/channels/'+i+'/messages?'+new URLSearchParams({limit:60,...(cursor||{})}).toString()),sendChMessage:(i,b)=>R('POST','/channels/'+i+'/messages',b),
   reactChMessage:(ch,id,emoji)=>R('PUT','/channels/'+ch+'/messages/'+id+'/reactions',{emoji}),

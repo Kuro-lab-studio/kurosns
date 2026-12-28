@@ -55,8 +55,11 @@ async function createKuroIdGateIdentity(value: string) {
 async function consumeGate(action: string, identity: string, gateToken: string, origin: string | null, clientApp = "") {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (origin) headers.Origin = origin;
+  // kuro2.cc.cd is the active public host with the KURO SNS Worker /api route.
+  // Calling the api.kurosns.cc.cd custom hostname from Supabase Edge Runtime can fail
+  // with ENETUNREACH in some egress paths; use the routed public hostname consistently.
   const gateUrl = clientApp === "kuro-sns"
-    ? "https://api.kurosns.cc.cd/api/auth-gate"
+    ? "https://kuro2.cc.cd/api/auth-gate"
     : CLOUDFLARE_URL + "/api/kuro-auth/gate";
   const response = await fetch(gateUrl, {
     method: "POST",

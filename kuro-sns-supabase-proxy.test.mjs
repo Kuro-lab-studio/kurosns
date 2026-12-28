@@ -81,6 +81,28 @@ test("Username auth proxy forwards the validated origin to the Supabase Edge Fun
   assert.equal(captured.headers.get("origin"),"https://kurolab.cc.cd");
   assert.equal(captured.headers.get("apikey"),env.SUPABASE_ANON_KEY);
 });
+test("Account deletion Edge Function is proxied with the calling user's JWT",async t=>{
+  const originalFetch=globalThis.fetch;
+  let captured;
+  globalThis.fetch=async(input,init={})=>{
+    captured={url:new URL(typeof input==="string"?input:input.url),headers:new Headers(init.headers||{}),method:init.method,body:init.body};
+    return new Response(JSON.stringify({success:true}),{status:200,headers:{"content-type":"application/json"}});
+  };
+  t.after(()=>{globalThis.fetch=originalFetch});
+  const deleteEnv={...env,ALLOWED_ORIGIN:"https://kurosns.cc.cd,https://www.kurosns.cc.cd,https://kuro2.cc.cd"};
+  const response=await worker.fetch(new Request("https://worker.example/api/supabase-proxy/functions/v1/delete-account",{
+    method:"POST",
+    headers:{origin:"https://kurosns.cc.cd",authorization:"Bearer real-user-access-token","content-type":"application/json"},
+    body:JSON.stringify({confirmation:"削除する"})
+  }),deleteEnv);
+  assert.equal(response.status,200);
+  assert.equal(captured.url.pathname,"/functions/v1/delete-account");
+  assert.equal(captured.method,"POST");
+  assert.equal(captured.headers.get("authorization"),"Bearer real-user-access-token");
+  assert.equal(captured.headers.get("origin"),"https://kurosns.cc.cd");
+  assert.equal(captured.headers.get("apikey"),env.SUPABASE_ANON_KEY);
+});
+
 test("Follows proxy allows authenticated reads, counts, inserts, and deletes only",async t=>{
   const originalFetch=globalThis.fetch;
   const calls=[];

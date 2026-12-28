@@ -8,6 +8,8 @@ ALLOWED_ORIGIN = "https://kurosns.cc.cd,https://www.kurosns.cc.cd,https://kuro2.
 VAPID_PUBLIC_KEY = "BN3fQ4-nQyE5a60n8UY0VWvk-mjtyOnMcfq7UvT5sXSIZPuwzQi7D01Dit-EJiZeRx1Tb5k73P4a2Dad_MtaElw"
 VAPID_SUBJECT = "mailto:admin@kurosns.cc.cd"
 RATE_LIMITS_REQUIRED = "true"
+AUTH_GATE_TEMPORARY_ATTEMPT_LIMIT = "20"
+AUTH_GATE_TEMPORARY_LIMIT_UNTIL = "2026-12-28T06:30:00.000Z"
 
 [[d1_databases]]
 binding = "DB_POSTS"

@@ -107,7 +107,10 @@ export function loadSettingsPage(){
   $('#settings-logout').onclick=()=>$('#logoutbtn').click();
   const deleteAccountButton=$('#settings-delete-account');
   if(deleteAccountButton){
-    deleteAccountButton.hidden=IS_GUEST||!ME||!ME.id;
+    const canDeleteAccount=!IS_GUEST&&!!(ME&&ME.id);
+    deleteAccountButton.hidden=!canDeleteAccount;
+    const deleteAccountEntry=deleteAccountButton.closest('[data-settings-entry]');
+    if(deleteAccountEntry)deleteAccountEntry.hidden=!canDeleteAccount;
     deleteAccountButton.onclick=openAccountDeleteDialog;
   }
   setupKuroMotionSettings();

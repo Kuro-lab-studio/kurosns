@@ -1104,6 +1104,7 @@ async function handleSupabaseProxy(request,env){
  const authRoute=/^\/auth\/v1\/[A-Za-z0-9/_-]+$/.test(path);
  const profileRoute=path==="/rest/v1/profiles"&&["GET","POST","PATCH"].includes(method);
  const usernameAuthRoute=path==="/functions/v1/username-auth"&&method==="POST";
+ const deleteAccountFunctionRoute=path==="/functions/v1/delete-account"&&method==="POST";
  const followsRoute=path==="/rest/v1/follows"&&["GET","HEAD","POST","DELETE"].includes(method);
  // External-account access is scoped to the exact tables used by the profile UI.
  // Supabase RLS remains the authority for ownership and public visibility.
@@ -1113,7 +1114,7 @@ async function handleSupabaseProxy(request,env){
  const externalAccountVerificationFunctionRoute=path==="/functions/v1/external-account-verification"&&method==="POST";
  const pushSubscriptionsRoute=path==="/rest/v1/push_subscriptions"&&["POST","DELETE"].includes(method);
  const sendChatPushRoute=path==="/functions/v1/send-chat-push"&&["GET","POST"].includes(method);
- if(!(authRoute&&["GET","POST","PUT","PATCH","DELETE"].includes(method))&&!profileRoute&&!followsRoute&&!externalAccountsRoute&&!externalAccountVerificationsRoute&&!externalAccountVerificationFunctionRoute&&!usernameAuthRoute&&!pushSubscriptionsRoute&&!sendChatPushRoute&&!avatarUploadRoute&&!avatarPublicReadRoute)return bad("Supabase proxy route is not allowed",404);
+ if(!(authRoute&&["GET","POST","PUT","PATCH","DELETE"].includes(method))&&!profileRoute&&!followsRoute&&!externalAccountsRoute&&!externalAccountVerificationsRoute&&!externalAccountVerificationFunctionRoute&&!usernameAuthRoute&&!deleteAccountFunctionRoute&&!pushSubscriptionsRoute&&!sendChatPushRoute&&!avatarUploadRoute&&!avatarPublicReadRoute)return bad("Supabase proxy route is not allowed",404);
  const headers=new Headers();
  for(const name of ["accept","content-type","prefer","range","x-client-info","x-supabase-api-version","accept-profile","content-profile","cache-control","x-upsert","x-file-size","x-metadata"]){
   const value=request.headers.get(name);if(value)headers.set(name,value);

@@ -975,6 +975,7 @@ html.dark{color-scheme:dark;background:var(--bg)}
 .settings-view .settings-choice[aria-pressed="true"]{background:var(--card);color:var(--accent);box-shadow:0 1px 3px rgba(20,20,43,.14)}
 .settings-blocked-row #settings-blocked{margin-top:9px}
 #settings-logout .settings-link-icon,#settings-logout b{color:var(--danger,#B42318)}
+.settings-delete-link,.settings-delete-link .settings-link-icon{color:var(--danger,#B42318)}
 #settings-push-controls{padding:0 16px 14px 60px!important}
 .settings-nav{display:none}
 .settings-no-results{padding:28px 8px;text-align:center;color:var(--muted);font-size:13px}
@@ -2100,6 +2101,13 @@ body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;
         <div class="settings-entry" data-settings-entry="ログアウト サインアウト">
           <button type="button" class="settings-link" id="settings-logout"><span class="settings-link-icon"><svg class="i"><use href="#log-out"/></svg></span><span><b>ログアウト</b></span><span class="settings-chevron">›</span></button>
         </div>
+        <div class="settings-entry" data-settings-entry="アカウント削除 退会 完全削除">
+          <button type="button" class="settings-link settings-delete-link" id="settings-delete-account" hidden>
+            <span class="settings-link-icon" aria-hidden="true">!</span>
+            <span><b>アカウントを削除</b><small>KURO共通アカウントとプロフィールを完全に削除</small></span>
+            <span class="settings-chevron">›</span>
+          </button>
+        </div>
       </section>
       <div class="settings-prototype-note">通知・ミュート設定はアカウントに保存されます。テーマと投稿表示はこの端末ごとの設定です。</div>
       <div id="settings-no-results" class="settings-no-results" hidden>一致する設定がありません。</div>
@@ -2234,8 +2242,8 @@ body.kuro-mobile-app .compose-dialog{width:100%;height:100dvh;max-height:100dvh;
  <div class="kuro-meeting-mini-controls"><button type="button" id="kuroCallMiniMic" disabled>マイク準備中</button><button type="button" id="kuroCallMiniCamera" hidden disabled>カメラ準備中</button><button type="button" class="restore" id="kuroCallMiniRestore">会議に戻る</button><button type="button" class="end" id="kuroCallMiniEnd">終了</button></div>
 </div>
 
-<script src="./assets/js/kuro-sns-feature-loader.js?v=20261226-secfix1"></script>
-<script src="./assets/js/core.js?v=20261227-displayname1"></script>
+<script src="./assets/js/kuro-sns-feature-loader.js?v=20261228-accountdelete1"></script>
+<script src="./assets/js/core.js?v=20261228-accountdelete1"></script>
 
 
 

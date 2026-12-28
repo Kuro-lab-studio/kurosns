@@ -1668,7 +1668,7 @@ function makeAuthGateEnv(extra={}){
      async list(options={}){return new Map([...values.entries()].filter(([name])=>name.startsWith(options.prefix||"")) )},
      async transaction(callback){return callback(this)}
     };
-    hubs.set(key,new RealtimeHub({storage},{}));
+    hubs.set(key,new RealtimeHub({storage},extra));
    }
    return {fetch:(input,init={})=>hubs.get(key).fetch(input instanceof Request?input:new Request(input,init))};
   }

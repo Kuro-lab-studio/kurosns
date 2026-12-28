@@ -1653,7 +1653,7 @@ test("GET /channels/:id/messages/:messageId/readers loads community reader profi
  assert.ok(readers[0].name);
 });
 
-function makeAuthGateEnv(){
+function makeAuthGateEnv(extra={}){
  const hubs=new Map();
  const REALTIME={
   idFromName:name=>String(name),
@@ -1673,7 +1673,7 @@ function makeAuthGateEnv(){
    return {fetch:(input,init={})=>hubs.get(key).fetch(input instanceof Request?input:new Request(input,init))};
   }
  };
- return {ALLOWED_ORIGIN:"https://kurosns.cc.cd",REALTIME};
+ return {ALLOWED_ORIGIN:"https://kurosns.cc.cd",REALTIME,...extra};
 }
 
 test("POST /auth-gate issues a one-time proof before Supabase authentication and binds it to the client IP",async()=>{
@@ -1719,6 +1719,26 @@ test("POST /auth-gate rate-limits each client IP independently",async()=>{
  for(let i=0;i<8;i++)assert.equal((await issue("203.0.113.12")).status,200);
  assert.equal((await issue("203.0.113.12")).status,429);
  assert.equal((await issue("203.0.113.13")).status,200);
+});
+
+test("POST /auth-gate temporarily raises the per-IP limit and restores the default after expiry",async()=>{
+ const activeEnv=makeAuthGateEnv({
+  AUTH_GATE_TEMPORARY_ATTEMPT_LIMIT:"20",
+  AUTH_GATE_TEMPORARY_LIMIT_UNTIL:"2099-01-01T00:00:00.000Z"
+ });
+ const issue=(env,ip)=>worker.fetch(new Request("https://example.test/api/auth-gate",{
+  method:"POST",headers:{origin:env.ALLOWED_ORIGIN,"content-type":"application/json","CF-Connecting-IP":ip},
+  body:JSON.stringify({operation:"issue",authAction:"login",identity:"test_user"})
+ }),env);
+ for(let i=0;i<20;i++)assert.equal((await issue(activeEnv,"203.0.113.20")).status,200);
+ assert.equal((await issue(activeEnv,"203.0.113.20")).status,429);
+
+ const expiredEnv=makeAuthGateEnv({
+  AUTH_GATE_TEMPORARY_ATTEMPT_LIMIT:"20",
+  AUTH_GATE_TEMPORARY_LIMIT_UNTIL:"2000-01-01T00:00:00.000Z"
+ });
+ for(let i=0;i<8;i++)assert.equal((await issue(expiredEnv,"203.0.113.21")).status,200);
+ assert.equal((await issue(expiredEnv,"203.0.113.21")).status,429);
 });
 
 

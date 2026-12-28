@@ -1789,7 +1789,8 @@ test("KURO SNS login uses the production authentication gate and uses Supabase u
  assert.ok(authFunction.includes("createKuroIdGateIdentity"));
  assert.ok(authFunction.includes(String.raw`const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;`));
  assert.ok(authFunction.includes("clientApp === \"kuro-sns\""));
- assert.ok(authFunction.includes("api.kurosns.cc.cd/api/auth-gate"));
+ assert.ok(authFunction.includes("https://kuro2.cc.cd/api/auth-gate"));
+ assert.equal(authFunction.includes("api.kurosns.cc.cd/api/auth-gate"),false);
  assert.ok(authFunction.includes("https://kurosns.cc.cd"));
 });
 

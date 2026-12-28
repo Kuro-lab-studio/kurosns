@@ -44,6 +44,39 @@ function setupSettingsLayout(){
   syncSettingsNav();
 }
 
+function openAccountDeleteDialog(){
+  if(IS_GUEST||!ME||!ME.id){toast('ログインしてから操作してください');return}
+  dlg('アカウントを削除',(box,close)=>{
+    const warning=h('p','hint','これはKURO共通アカウントの完全削除です。KURO SNSだけでなく、同じアカウントを使うサービスにもログインできなくなります。削除は取り消せません。');
+    const password=inp('',72,'現在のパスワード（必要なアカウントの場合）');
+    password.type='password';password.autocomplete='current-password';
+    const confirmation=inp('',20,'削除する と入力');
+    confirmation.autocomplete='off';
+    const status=h('small','hint','メール・パスワード登録の場合は現在のパスワードが必要です。外部ログインのみの場合は、15分以内に再ログインしてから実行してください。');
+    const remove=bx('アカウントを完全に削除','danger',async()=>{
+      if(confirmation.value.trim()!=='削除する'){
+        status.textContent='確認欄に「削除する」と正確に入力してください。';
+        status.style.color='var(--danger,#B42318)';
+        return;
+      }
+      remove.disabled=true;
+      status.style.color='';
+      status.textContent='アカウントとプロフィールを削除しています…';
+      try{
+        await API.deleteAccount({password:password.value,confirmation:confirmation.value.trim()});
+        close();
+        window.location.assign(window.location.pathname.startsWith('/mobile')?'/mobile/':'/');
+      }catch(error){
+        status.textContent=error&&error.message||'アカウントを削除できませんでした。';
+        status.style.color='var(--danger,#B42318)';
+        remove.disabled=false;
+      }
+    });
+    remove.style.color='#fff';
+    box.append(warning,fld('現在のパスワード',password),fld('最終確認',confirmation),status,row(bx('キャンセル','ghost',close),remove));
+  },true);
+}
+
 export function loadSettingsPage(){
   const themeBox=$('#settings-theme'),densityBox=$('#settings-density'),blockedBox=$('#settings-blocked');
   if(!themeBox||!densityBox||!blockedBox)return;
@@ -72,6 +105,11 @@ export function loadSettingsPage(){
   if(search){search.value='';search.oninput=()=>{const q=search.value.trim().toLowerCase();let shown=0;$$('[data-settings-group]').forEach(group=>{let count=0;group.querySelectorAll('[data-settings-entry]').forEach(entry=>{const visible=!q||entry.dataset.settingsEntry.toLowerCase().includes(q)||entry.textContent.toLowerCase().includes(q);entry.hidden=!visible;if(visible)count++});group.hidden=count===0;if(count)shown+=count});$('#settings-no-results').hidden=shown!==0;syncSettingsNav();};}
   $('#settings-profile').onclick=()=>{viewHandle=null;go('profile')};
   $('#settings-logout').onclick=()=>$('#logoutbtn').click();
+  const deleteAccountButton=$('#settings-delete-account');
+  if(deleteAccountButton){
+    deleteAccountButton.hidden=IS_GUEST||!ME||!ME.id;
+    deleteAccountButton.onclick=openAccountDeleteDialog;
+  }
   setupKuroMotionSettings();
   setupSettingsLayout();
   blockedBox.replaceChildren(h('small','hint','ブロック一覧を読み込んでいます…'));

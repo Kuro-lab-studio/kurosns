@@ -36,7 +36,7 @@ function setupSettingsLayout(){
     const text=h('span','settings-nav-text');text.append(h('b',null,(entry.querySelector('b')||{}).textContent||''));
     if(sub)text.appendChild(h('small',null,sub.textContent));
     item.append(icon?icon.cloneNode(true):h('span','settings-link-icon'),text);
-    const direct=entry.querySelector('a.settings-link,#settings-profile,#settings-logout');
+    const direct=entry.querySelector('a.settings-link,#settings-profile,#settings-logout,#settings-delete-account');
     item.onclick=()=>{if(direct)direct.click();else select(entry)};
     nav.appendChild(item);
   });

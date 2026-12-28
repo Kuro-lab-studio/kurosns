@@ -1,6 +1,9 @@
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
 const now=()=>Date.now(), id=()=>crypto.randomUUID();
 const STORY_LIFETIME_MS=24*60*60*1000;
+// Temporary login gate relief: 20 requests per IP / 10 minutes until 2026-12-28 15:30 JST.
+// The standard cap remains 8 and resumes automatically after the configured expiry.
+
 const STICKER_ASSET_PREFIX="https://cprvpphlfpmiegjiutjn.supabase.co/storage/v1/object/public/kuro-store-assets/stickers/";
 const STICKER_CLOUDINARY_ORIGIN="https://res.cloudinary.com";
 const STICKER_CLOUDINARY_PATH_PREFIX="/obh7ipic/image/upload/";
@@ -5836,7 +5839,10 @@ export class RealtimeHub {
     await tx.put("auth:attempts",{windowStartedAt,attempts});
     const existing=await tx.list({prefix:"auth:token:"});
     for(const [key,value] of existing)if(!value||Number(value.expiresAt)<=now)await tx.delete(key);
-    if(attempts>8)return {limited:true};
+    const configuredLimit=Number(this.env.AUTH_GATE_TEMPORARY_ATTEMPT_LIMIT);
+    const temporaryLimitUntil=Date.parse(String(this.env.AUTH_GATE_TEMPORARY_LIMIT_UNTIL||""));
+    const maxAttempts=Number.isInteger(configuredLimit)&&configuredLimit>8&&configuredLimit<=50&&Number.isFinite(temporaryLimitUntil)&&now<temporaryLimitUntil?configuredLimit:8;
+    if(attempts>maxAttempts)return {limited:true};
     await tx.put("auth:token:"+tokenHash,{identityHash,authAction,expiresAt});
     return {limited:false};
    });

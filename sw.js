@@ -1,5 +1,5 @@
 const KURO_STATIC_CACHE_PREFIX = "kuro-sns-shell-";
-const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261227-displayname1";
+const KURO_STATIC_CACHE_NAME = KURO_STATIC_CACHE_PREFIX + "20261228-accountdelete1";
 const KURO_APP_DOCUMENT_URL = "/";
 const KURO_LAZY_MODULE_PATH_PREFIX = "/assets/js/features/";
 const KURO_LOCAL_API_PATH = "/assets/js/core-local-api.js";
@@ -9,8 +9,8 @@ const KURO_APP_SHELL_ASSETS = [
   "/manifest.webmanifest",
   "/auth/kuro-auth.css?v=20261207shared",
   "/kuro-sns-config.js?v=20261214-kuro2-same-origin3",
-  "/assets/js/kuro-sns-feature-loader.js?v=20261226-secfix1",
-  "/assets/js/core.js?v=20261227-displayname1",
+  "/assets/js/kuro-sns-feature-loader.js?v=20261228-accountdelete1",
+  "/assets/js/core.js?v=20261228-accountdelete1",
   "/logo/kurolab_icon_maru_48.png",
   "/logo/kurolab_icon_toumei_160.png",
   "/push-icon.svg"

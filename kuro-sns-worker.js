@@ -1067,6 +1067,34 @@ export async function enforceApiWriteRateLimit(request,env,user){
  response.headers.set("retry-after",String(retryAfter));
  return response;
 }
+export async function enforceApiPublicReadRateLimit(request,env){
+ const method=String(request?.method||"").toUpperCase();
+ if(method!=="GET")return null;
+ const path=new URL(request.url).pathname.replace(/^\/api/,"").replace(/\/$/,"")||"/";
+ let rule=null;
+ if(path==="/hashtags/suggest")rule={bucket:"public-hashtags",limit:20,windowMs:60*1000};
+ else if(/^\/public\/users\/[^/]+$/.test(path))rule={bucket:"public-user-stats",limit:30,windowMs:60*1000};
+ else if(isGuestPublicReadRequest(request))rule={bucket:"public-reads",limit:120,windowMs:60*1000};
+ if(!rule)return null;
+ if(String(env?.RATE_LIMITS_REQUIRED||"").toLowerCase()!=="true")return null;
+ const ip=String(request.headers.get("CF-Connecting-IP")||"").trim();
+ if(!ip||ip.length>64)return json({error:"公開APIのリクエスト保護を利用できません。時間をおいて再度お試しください"},503);
+ if(!env.REALTIME||typeof env.REALTIME.idFromName!=="function"||typeof env.REALTIME.get!=="function"){
+  return json({error:"公開APIのリクエスト保護サービスを利用できません。時間をおいて再度お試しください"},503);
+ }
+ let decision;
+ try{
+  decision=await consumeApiRateLimit(env,"ip:"+ip,rule.bucket,rule.limit,rule.windowMs);
+ }catch(error){
+  console.error("[kuro-sns-public-read-limit] request check failed",String(error?.message||error).slice(0,180));
+  return json({error:"公開APIのリクエスト保護サービスでエラーが発生しました。時間をおいて再度お試しください"},503);
+ }
+ if(decision.allowed)return null;
+ const retryAfter=Math.max(1,Math.min(86400,Math.ceil(Number(decision.retryAfterSeconds)||1)));
+ const response=json({error:"リクエストが多すぎます。しばらく待ってから再度お試しください",retryAfterSeconds:retryAfter},429);
+ response.headers.set("retry-after",String(retryAfter));
+ return response;
+}
 async function cloudinarySha1Hex(value){
  const digest=await crypto.subtle.digest("SHA-1",new TextEncoder().encode(String(value)));
  return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
@@ -5568,6 +5596,8 @@ export default {async fetch(request,env,ctx){
   if(url.pathname==="/api/admin/user-social-stats")return cors(await handleKuroAdminUserSocialStats(request,env),request,env);
   if(url.pathname==="/api/internal/market-news")return cors(await handleInternalMarketNews(request,env),request,env);
   if(url.pathname==="/api/hashtags/suggest"&&request.method==="GET"){
+   const publicReadLimit=await enforceApiPublicReadRateLimit(request,env);
+   if(publicReadLimit)return cors(publicReadLimit,request,env);
    const query=normalizeHashtag(url.searchParams.get("q")||"").slice(0,30);
    const rows=await all(stmt(env.DB_POSTS,"SELECT body FROM posts WHERE parent_id IS NULL ORDER BY created_at DESC LIMIT 1500"));
    const counts=new Map();
@@ -5579,6 +5609,8 @@ export default {async fetch(request,env,ctx){
   }
   const publicProfileMatch=url.pathname.match(/^\/api\/public\/users\/([^/]+)$/);
   if(publicProfileMatch&&request.method==="GET"){
+   const publicReadLimit=await enforceApiPublicReadRateLimit(request,env);
+   if(publicReadLimit)return cors(publicReadLimit,request,env);
    const target=String(publicProfileMatch[1]||"");
    if(!PROFILE_UUID.test(target))return cors(bad("ユーザーIDが正しくありません",400),request,env);
    const [followers,following]=await Promise.all([
@@ -5593,6 +5625,10 @@ export default {async fetch(request,env,ctx){
   }
   const hasAuthorization=!!String(request.headers.get("authorization")||"").trim();
   const publicRead=!hasAuthorization&&!!env.SUPABASE_ANON_KEY&&isGuestPublicReadRequest(request);
+  if(publicRead){
+   const publicReadLimit=await enforceApiPublicReadRateLimit(request,env);
+   if(publicReadLimit)return cors(publicReadLimit,request,env);
+  }
   const user=publicRead
    ?{id:"",_accessToken:String(env.SUPABASE_ANON_KEY),email:"",name:"ゲスト",handle:"",avatar:""}
    :await auth(request,env);

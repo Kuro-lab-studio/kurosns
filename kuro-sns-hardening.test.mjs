@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { readJsonBody, readRequestBytesLimited, RealtimeHub, enforceApiWriteRateLimit } from "./kuro-sns-worker.js";
+import { readJsonBody, readRequestBytesLimited, RealtimeHub, enforceApiWriteRateLimit, enforceApiPublicReadRateLimit } from "./kuro-sns-worker.js";
 
 function makeRealtimeNamespace(){
  const instances=new Map();
@@ -79,6 +79,31 @@ test("write API rate limits apply per account and return Retry-After",async()=>{
 
  // A second account on the same IP has a separate account quota and remains below the IP cap.
  assert.equal(await enforceApiWriteRateLimit(request,env,{id:"user-two"}),null);
+});
+
+test("public read APIs enforce per-IP limits for expensive anonymous endpoints",async()=>{
+ const REALTIME=makeRealtimeNamespace();
+ const env={REALTIME,RATE_LIMITS_REQUIRED:"true"};
+ const request=new Request("https://example.test/api/hashtags/suggest?q=security",{
+  headers:{"CF-Connecting-IP":"203.0.113.25"}
+ });
+ for(let i=0;i<20;i++)assert.equal(await enforceApiPublicReadRateLimit(request,env),null);
+ const limited=await enforceApiPublicReadRateLimit(request,env);
+ assert.equal(limited.status,429);
+ assert.ok(Number(limited.headers.get("retry-after"))>=1);
+
+ const profileRequest=new Request("https://example.test/api/public/users/11111111-1111-4111-8111-111111111111",{
+  headers:{"CF-Connecting-IP":"203.0.113.26"}
+ });
+ for(let i=0;i<30;i++)assert.equal(await enforceApiPublicReadRateLimit(profileRequest,env),null);
+ assert.equal((await enforceApiPublicReadRateLimit(profileRequest,env)).status,429);
+});
+
+test("public read APIs fail closed when the rate-limit service or client IP is unavailable",async()=>{
+ const request=new Request("https://example.test/api/hashtags/suggest");
+ assert.equal((await enforceApiPublicReadRateLimit(request,{RATE_LIMITS_REQUIRED:"true",REALTIME:makeRealtimeNamespace()})).status,503);
+ const withIp=new Request(request.url,{headers:{"CF-Connecting-IP":"203.0.113.27"}});
+ assert.equal((await enforceApiPublicReadRateLimit(withIp,{RATE_LIMITS_REQUIRED:"true"})).status,503);
 });
 
 test("write API fails closed when rate limiting is required but its binding is missing",async()=>{
